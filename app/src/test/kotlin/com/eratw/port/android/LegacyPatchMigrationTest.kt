@@ -196,7 +196,9 @@ class LegacyPatchMigrationTest {
     fun `留档源编译失败——不迁移保留旧档且本次导入照常成功并点名原因`() {
         val tmp = tempDir()
         val mods = modsDir(tmp)
-        // 老用户盘：一个坏留档源（定义 base 同名函数 A_ONE ⇒ I6 编译拒绝）+ 并集旧档。
+        // 老用户盘：一个坏留档源（调用 base 函数省略实参 ⇒ I6-④ 整包编译硬拒）+ 并集旧档。
+        // 2026-11-26 KI-GLOBAL-DIM：函数外全局 #DIM 已放行；函数体内形态会命中文件级容错门
+        // （见 BAD_SOURCE KDoc），两者都不能当「整包失败」夹具。
         File(mods, "K16_BAD.ERB").writeBytes(BAD_SOURCE.toByteArray(Charsets.UTF_8))
         val union = File(mods, ModImportController.UNION_PATCH_NAME).apply { writeBytes(byteArrayOf(0)) }
 
@@ -212,8 +214,8 @@ class LegacyPatchMigrationTest {
             detail.parseWarnings.any { it.contains("存量 .patch 未迁移") },
         )
         assertTrue(
-            "告警带出编译失败原因（撞名 A_ONE）：${detail.parseWarnings}",
-            detail.parseWarnings.any { it.contains("A_ONE") },
+            "告警带出编译失败判据与定位（I6-④ 省略实参 ⇒ A_DEF + 文件:行号）：${detail.parseWarnings}",
+            detail.parseWarnings.any { it.contains("A_DEF") && it.contains("K16_BAD.ERB") },
         )
     }
 
@@ -275,12 +277,13 @@ class LegacyPatchMigrationTest {
     }
 
     // ------------------------------------------------------------------
-    // 判据 5：关态 —— 总闸缺省仍 false，迁移不触碰总闸、产物在关态不被消费
+    // 判据 5：关态零消费 —— 总闸缺省已按主人裁定翻 true，但显式关态路径仍不消费产物；
+    // 迁移不依赖开关，关态导入照样产包。
     // ------------------------------------------------------------------
 
     @Test
-    fun `关态零变化——总闸缺省 false 未改且迁移不依赖开关仍产包`() {
-        assertFalse("Mod 运行总闸缺省仍 false", UiPrefs.DEFAULT_MOD_RUNTIME)
+    fun `关态零消费——显式关态仍不装载且迁移不依赖开关仍产包`() {
+        assertTrue("Mod 运行总闸缺省已按裁定翻 true", UiPrefs.DEFAULT_MOD_RUNTIME)
         val tmp = tempDir()
         val mods = modsDir(tmp)
         File(mods, "K16_A.ERB").writeBytes(SOURCE_A.toByteArray(Charsets.UTF_8))
@@ -305,8 +308,20 @@ class LegacyPatchMigrationTest {
         private const val SOURCE_B = "@B_B\nRETURN 0\n"
         private const val SOURCE_C = "@B_C\nRETURN 0\n"
 
-        /** 撞 base 同名函数 A_ONE ⇒ I6 编译拒绝（与 ModImportControllerTest「I6 三」同款夹具）。 */
-        private const val BAD_SOURCE = "@A_ONE\nRETURN 0\n"
+        /**
+         * 留档源编译失败的夹具 = **I6-④ 省略实参**硬拒（空 param-defaults 侧车 + 补丁调用
+         * base 函数 `A_DEF`（mini 侧车 3 形参）只给 1 个实参，PatchCompiler 步骤 12 抛）。
+         *
+         * 2026-11-26 KI-GLOBAL-DIM 改判后本夹具换过两次，血泪教训记在这里：
+         * - 函数外全局 `#DIM` 已放行，不能再当失败夹具；
+         * - **函数体内**全局侧 `#DIM` 的报错文案是「#DIM 解析失败（原版 CodeEE）」——
+         *   含「解析失败」四字 ⇒ 命中 `PatchCompiler.compile` 的文件级容错门
+         *   （`isTolerableParseFailure`），多源场景下只会丢掉该文件续编、整包照样成功。
+         *   实测拿它当「整包编译失败」夹具会静默变成「迁移成功」（warnings 全空 +
+         *   旧并集档被删）。
+         * I6-④ 的「省略了实参」不在容错词表内、也不按文件归因，是稳定整包硬拒。
+         */
+        private const val BAD_SOURCE = "@B_BAD\nCALL A_DEF(1)\nRETURN 0\n"
     }
 }
 

@@ -33,11 +33,11 @@ standalone on desktop.
 | `app` | Compose shell + assembly + packaging; settings, input bar, overlays, error reporting, update UI |
 | `platform` | Platform capabilities: asset unpacking / material import, save import-export, audio focus, fonts, settings storage (Android library) |
 | `render-canvas` | Android custom View: hit regions and drawing, consuming Kotera's display list |
+| `mod-host` | Mod host layer: ModStore, install & ordering, tri-lingual copy table, zip gate, diagnostics (pure JVM, consumed by `:platform` and `:app`) |
 | `buildSrc` | Packaging-time tasks and pure helpers: asset staging, corpus patches, erbc freshness, ART profile conversion |
 | `devtools/` | Release health checks, update manifest / delta tools, error-report triage, performance and on-device probes |
 | `tools/apkpack/` | APK content self-check: manifest / shards / STORED / compression accounting |
 | `tools/report-endpoint/` | Cloudflare Worker template for the error-report endpoint (placeholder domain and KV id) |
-| `docs/` | Design docs, golden-runbook, and an interactive prototype; indexed in [docs/README.md](docs/README.md) |
 | `badges/` | Fallback snapshot for the player-count / active-today badges (the README reads the live Worker shields endpoint directly, so refreshes are only minutes behind; CI keeps these JSON files fresh so the two badge lines can be pointed back to raw.githubusercontent if the endpoint fails or moves) |
 | `gradle/libs.versions.toml` | Single source for dependency coordinates and Android / Kotlin versions |
 

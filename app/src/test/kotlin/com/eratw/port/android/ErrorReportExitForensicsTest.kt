@@ -135,7 +135,7 @@ class ErrorReportExitForensicsTest {
     /**
      * ROM 的管控回收在系统那边只肯写「其它 / 自行退出」，判词全在备注原文里。
      *
-     * 五条形制逐字取自 2026-11-04 的内部收件箱样本（样本未随公开仓，617 份的
+     * 五条形制逐字取自 2026-11-04 收件箱（`/nonexistent/work-root/.tmp/report-20261104/raw-500`，617 份的
      * 500 份切片）的 `退出#0` 行；次数按该形状在切片里出现的**总次数**（跨报告类型）数，
      * 与 `ExitForensics.isOemManagedStop` 的出处表同源：
      * - `OTHER(13)` + `[UNKNOWN] stop com.eratw.port.android due to o-stop(40)`：18 次

@@ -51,16 +51,18 @@ from datetime import datetime
 from pathlib import Path
 
 # ---- 默认口径（与 plan §2.2 C-DEVICE-AB@1 冻结值一致）----
-# adb 缺省路径不写死个人机器：优先 ERATW_ADB，其次 ANDROID_HOME / ANDROID_SDK_ROOT，最后 PATH。
-DEFAULT_ADB = os.environ.get("ERATW_ADB", "")
+# adb 缺省路径冻结在 开发机 A 机（mem-4981-peak 波的取样装置）；别的机器（开发机 B 的 SDK 在
+# $ERATW_ROOT/.tooling/android-sdk）照抄这个缺省会直接「adb 不存在」。解析序见 default_adb_path。
+DEFAULT_ADB = r"/nonexistent/work-root/android-sdk/platform-tools/adb.exe"
 DEFAULT_SERIAL = "10ACCD2B4Y004PK"
 DEFAULT_PKG = "com.eratw.port.android"
 
 
 def default_adb_path() -> str:
-    """adb 缺省解析：ERATW_ADB → ANDROID_HOME / ANDROID_SDK_ROOT → PATH；都落空退 "adb"。
+    """adb 缺省解析：冻结路径 → ANDROID_HOME / ANDROID_SDK_ROOT → PATH；都落空退冻结值。
 
-    公开仓不内置个人机器路径；需要固定读数口径时显式给 --adb 或 ERATW_ADB。
+    冻结值排第一（本波基线就是在那台机上取的，读数可比性优先）；机器换了不要求每个
+    调用点都记得带 --adb，环境变量与 PATH 是本机本来就有的口径（env.sh 导 ANDROID_HOME）。
     """
     candidates = [
         DEFAULT_ADB,
@@ -71,7 +73,7 @@ def default_adb_path() -> str:
         if cand and os.path.isfile(cand):
             return cand
     found = shutil.which("adb")
-    return found or DEFAULT_ADB or "adb"
+    return found or DEFAULT_ADB
 
 # ③ 列判定正则（组长口径 + GameHost 标签 + ART/lmkd 兜底）
 LOG_HIT_RE = re.compile(

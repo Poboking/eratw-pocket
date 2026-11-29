@@ -74,9 +74,12 @@ class CanvasTapOutcomeAuditTest {
             "tap 不得退回裸 String?：那样 snappedToBottom 就丢了（C4 的老账）",
         )
         assertTrue(
-            Regex("""data class TapOutcome\(val hit: String\?, val snappedToBottom: Boolean\)""")
-                .containsMatchIn(src),
-            "TapOutcome 的字段就是 hit + snappedToBottom，别换成别的判据",
+            Regex(
+                """data class TapOutcome\(\s*val hit: String\?,\s*""" +
+                    """val snappedToBottom: Boolean,\s*""" +
+                    """val swallowedByOverlay: Boolean = false,?\s*\)""",
+            ).containsMatchIn(src),
+            "TapOutcome 的字段是 hit + snappedToBottom + swallowedByOverlay(缺省 false)，别换成别的判据",
         )
     }
 

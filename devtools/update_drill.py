@@ -25,7 +25,7 @@
    `https://…invalid/…`（照过生产归一与拒明文那两道闸），只有 socket 绑到 127.0.0.1 的
    一次性端口上。注入点在演练自己的传输函数里，生产侧一个字节都没改。
 3. 自签 https 那条路要么让演练自己关掉证书校验（正好是要禁的「给明文/降校验开口子」的形状），
-   要么依赖 `openssl` 现造证书（本机有、其它开发机与任何 CI 不保证有），把 selftest 变成
+   要么依赖 `openssl` 现造证书（本机有、开发机 B 机与任何 CI 不保证有），把 selftest 变成
    「看机器」。TLS 本身不是本波任何一条判据，所以不引进新依赖。
 
 ## 演练的判定层从哪来（不许「拿 Python 的想象冒充 Kotlin」）
@@ -73,9 +73,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ANDROID_ROOT = os.path.dirname(HERE)
-# 公开分仓布局：core-vm 在姐妹仓 Kotera；可用 ERATW_KCORE_ROOT 覆盖。
-KCORE_ROOT = (os.environ.get("ERATW_KCORE_ROOT") or
-              os.path.join(os.path.dirname(ANDROID_ROOT), "Kotera"))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
@@ -87,15 +84,15 @@ from update_drill_mock_mirror import (  # 同目录：本地 mock 镜像与两�
     HttpTransport, MockMirror, serve, stop)
 
 CORE_UPDATE = os.path.join(
-    KCORE_ROOT, "core-vm", "src", "main", "kotlin", "com", "eratw", "port", "core", "update")
+    ANDROID_ROOT, "core-vm", "src", "main", "kotlin", "com", "eratw", "port", "core", "update")
 APP_ANDROID = os.path.join(
     ANDROID_ROOT, "app", "src", "main", "kotlin", "com", "eratw", "port", "android")
 PLATFORM_STORAGE = os.path.join(
     ANDROID_ROOT, "platform", "src", "main", "kotlin", "com", "eratw", "port", "platform", "storage")
 CORE_DIAG = os.path.join(
-    KCORE_ROOT, "core-vm", "src", "main", "kotlin", "com", "eratw", "port", "core", "diag")
+    ANDROID_ROOT, "core-vm", "src", "main", "kotlin", "com", "eratw", "port", "core", "diag")
 TEST_UPDATE = os.path.join(
-    KCORE_ROOT, "core-vm", "src", "test", "kotlin", "com", "eratw", "port", "core", "update")
+    ANDROID_ROOT, "core-vm", "src", "test", "kotlin", "com", "eratw", "port", "core", "update")
 
 DEFAULT_SIGN_KEY = os.path.join(
     os.environ.get("ERATW_ROOT", ""), "local.update-signing", "k1-private.pk8.pem")
@@ -3628,7 +3625,13 @@ def resolve_sign_key(explicit):
     """私钥只接路径：内容不进日志、不进任何产物。缺省找共享根里那把 k1。"""
     if explicit:
         return explicit
-    root = os.environ.get("ERATW_ROOT", "")
+    root = os.environ.get("ERATW_ROOT")
+    if not root:
+        case = {"haruki": "/nonexistent/work-root",
+                "homejia": "/nonexistent/work-root"}.get(
+                    ("haruki" if "haruki" in socket.gethostname().lower() else
+                     "homejia" if socket.gethostname().lower().startswith("homejia") else ""))
+        root = case or ""
     candidate = os.path.join(root, "local.update-signing", "k1-private.pk8.pem") if root else ""
     return candidate if candidate and os.path.isfile(candidate) else ""
 

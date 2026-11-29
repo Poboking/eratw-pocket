@@ -15,7 +15,7 @@ package com.eratw.port.platform.input
  * - `IsWaitingEnterKey` 只对 `EnterKey` / `AnyKey` 两种等待为真（`EmueraConsole.cs:324-343`），
  *   `INPUT` / `INPUTS` 的整数、字符串取值等待**不在**其中 —— 原版在等数值时点空白也不提交。
  *
- * ## 移植侧判据（取保守口径，内部契约未随公开仓发布）
+ * ## 移植侧判据（组长取保守口径，见 `docs/agent/CONTRACT-Q2.md` §2.8）
  * 只有「宿主就绪 + 无覆盖层 + 正等回车/任意键 + 未命中按钮」四件同时成立才补。
  * 三点取舍：
  * - **输入等待不补**：`INPUT` / `INPUTS` 的数值与字符串等待不补空串，避免误提交空值

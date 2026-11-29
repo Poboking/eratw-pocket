@@ -33,18 +33,20 @@ kotlin {
     }
 }
 
-// 字体随包：把 Kotera :render 的成品与度量表拷进本模块 assets，避免 1.1 MB 二进制在仓内出现第二份。
+// 字体随包：把 :render 的成品与度量表拷进本模块 assets，避免二进制在仓内出现第二份。
 // AGP 的 assets 合并任务挂在 preBuild 之后，所以这里只需让 preBuild 依赖同步任务。
+// 字体目录属于引擎仓（同级检出 ../Kotera）。
+val engineFontDir = rootProject.layout.projectDirectory.dir("../Kotera/render/src/main/resources/fonts")
 val renderFontAssets = layout.buildDirectory.dir("generated/renderFontAssets")
 val syncRenderFonts = tasks.register<Sync>("syncRenderFonts") {
-    from(rootProject.file("../Kotera/render/src/main/resources/fonts"))
+    from(engineFontDir)
     into(renderFontAssets.map { it.dir("fonts") })
 }
 android.sourceSets.getByName("main").assets.srcDir(renderFontAssets)
 tasks.named("preBuild").configure { dependsOn(syncRenderFonts) }
 
 dependencies {
-    // 对外暴露 ConsoleScreen / DisplayList 类型，app 不必再单独依赖 Kotera 的 :render
+    // 对外暴露 ConsoleScreen / DisplayList 类型，app 不必再单独依赖 :render
     api("com.eratw.port:render")
     // `:render` 对 `:core-vm` 是 implementation，但它的**公共 API** 里出现了 core 类型
     // （`GraphicsLayer.cbgLayers: List<CbgLayerSnapshot>`、`ScreenScene.cbgLayers` —— CBG 图层的

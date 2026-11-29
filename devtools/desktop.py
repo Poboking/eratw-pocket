@@ -48,10 +48,8 @@ from contextlib import ExitStack
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-ANDROID_ROOT = SCRIPT_DIR.parent            # eratw-pocket 检出根
-# 公开分仓布局：引擎侧 vmdbg 在姐妹仓 Kotera；可用 ERATW_KCORE_ROOT 覆盖。
-KCORE_ROOT = Path(os.environ.get("ERATW_KCORE_ROOT") or (ANDROID_ROOT.parent / "Kotera"))
-VMDBG_CP = str(KCORE_ROOT / "tools" / "vmdbg" / "build" / "install" / "vmdbg" / "lib" / "*")
+ANDROID_ROOT = SCRIPT_DIR.parent            # eratw-android 检出根
+VMDBG_CP = str(ANDROID_ROOT / "tools" / "vmdbg" / "build" / "install" / "vmdbg" / "lib" / "*")
 MAIN_KT = "com.eratw.port.vmdbg.MainKt"
 
 CREATE_NO_WINDOW = 0x08000000
@@ -100,11 +98,16 @@ def extract_xmx(rest: list[str]) -> tuple[str, list[str]]:
 
 
 def eratw_root() -> str:
-    """共享根只从 ERATW_ROOT 取，公开仓不内置任何个人机器路径。"""
+    """与 AGENTS §1 / SKILL §1 同源的主机名解析（前缀通配，未知主机不猜）。"""
     env = os.environ.get("ERATW_ROOT")
     if env:
         return env
-    sys.exit("共享根未知：请设 ERATW_ROOT 环境变量后重跑")
+    host = socket.gethostname()
+    if host.lower().startswith("haruki"):
+        return "/nonexistent/work-root"
+    if host.upper().startswith("开发机 B"):
+        return "/nonexistent/work-root"
+    sys.exit(f"未知主机 {host}：请设 ERATW_ROOT 环境变量后重跑")
 
 
 def resolve_java() -> str:
@@ -129,7 +132,10 @@ def default_erbc() -> str:
     env = os.environ.get("ERATW_ERBC_DIR")
     if env:
         return env
-    sys.exit("erbc 产物路径未知：请 --erbc <erbc.v1 目录> 或设 ERATW_ERBC_DIR")
+    root = eratw_root()
+    if root.startswith("D:") or root.startswith("d:"):
+        return "/nonexistent/work-root/erbc-perf3/erbc.v1"
+    sys.exit("erbc 产物路径未知（开发机 A 机无缺省）：请 --erbc <erbc.v1 目录> 或设 ERATW_ERBC_DIR")
 
 
 def active_corpus_dir_name() -> str:
@@ -142,14 +148,14 @@ def active_corpus_dir_name() -> str:
     缺 PyYAML / 表坏 = 直接退出（不猜目录名）：调试装置静默指到退役根，读出来的 CSV 槽数
     与脚本不符会让后续判据全变成「文件不存在」的空转。
     """
-    spec = KCORE_ROOT / "specs" / "engine-profiles.yaml"
+    spec = ANDROID_ROOT / "specs" / "engine-profiles.yaml"
     try:
         import yaml  # type: ignore
     except ImportError:
         sys.exit(f"读语料身份需要 PyYAML：先 pip install pyyaml（{spec} 是生成物，"
                  "devtools/desktop.py 不再内联语料根名）")
     if not spec.is_file():
-        sys.exit(f"语料身份表不存在：{spec}（姐妹仓 Kotera 里 devtools/gen_engine_profiles.py 的生成物，先重生成）")
+        sys.exit(f"语料身份表不存在：{spec}（devtools/gen_engine_profiles.py 的生成物，先重生成）")
     with open(spec, "r", encoding="utf-8") as fh:
         try:
             doc = yaml.safe_load(fh)
@@ -269,7 +275,7 @@ def do_sweep(rest: list[str]) -> int:
 
     procs: list[tuple[int, subprocess.Popen, Path]] = []
     # 日志句柄由 ExitStack 收口（W5-misc 第 3 条之二）：旧写法 open 之后从不 close，
-    # 而拉起循环中途会抛（`default_erbc()` 在 Haruki 机上 sys.exit、vmdbg 未安装时
+    # 而拉起循环中途会抛（`default_erbc()` 在 开发机 A 机上 sys.exit、vmdbg 未安装时
     # sys.exit、子进程 fork 失败）—— 已打开的句柄全留在进程里，Windows 上父进程不退
     # 这些 .log 就一直被占着，随后的「读日志尾巴」与人工删除都撞拒绝访问。
     with ExitStack() as stack:

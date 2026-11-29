@@ -8,6 +8,7 @@ import android.util.Log
 import android.util.LruCache
 import com.eratw.port.core.host.ImageDecoderHost
 import com.eratw.port.core.host.ResourceFileHost
+import com.eratw.port.core.mod.resolveSafePackageAsset
 import com.eratw.port.core.image.PngImage
 import com.eratw.port.render.memory.PixelPreflight
 import java.io.File
@@ -37,6 +38,14 @@ class ResourceCsvHost(
     private val gameRoot: File,
     private val decoder: ImageDecoderHost,
 ) : ResourceFileHost {
+
+    /**
+     * 覆盖素材安全闸（宿主唯一实现）：与 SoundResourcePaths / EraA3AssetOverlay 聚合口
+     * 共用 resolveSafePackageAsset 单源判据 —— 符号链接逃逸、canonical 越界、超字节上限
+     * 一律拒（返回 false ⇒ 消费面回落官方）。新增覆盖消费面只许走同一判据。
+     */
+    override fun isOverrideAssetSafe(packageId: String, modName: String): Boolean =
+        resolveSafePackageAsset(gameRoot, packageId, modName) != null
 
     override fun listCsvFiles(): List<String> {
         val root = File(gameRoot, RESOURCES_DIR)
@@ -396,7 +405,7 @@ class ResourceCsvHost(
  *
  * 官方 `AppContents.cs:118` / `:135` / `:191` 都靠 `File.Exists(r.FilePath)` 放行，
  * Windows NTFS 大小写不敏感 ⇒ CSV 写 `102_COM.webp`、盘上是 `102_com.webp` 也照样
- * 能开。Android 的 ext4/f2fs 大小写敏感，原样拼接就是 11-11 Haruki 模拟器首启
+ * 能开。Android 的 ext4/f2fs 大小写敏感，原样拼接就是 11-11 开发机 A 模拟器首启
  * logcat 里那 72 条 `BitmapFactory ... ENOENT`（13 个唯一路径，零真缺资源）。
  *
  * 三条口径：

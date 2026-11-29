@@ -9,6 +9,7 @@ import com.eratw.port.modapi.ArchetypeDecl
 import com.eratw.port.modapi.EraMod
 import com.eratw.port.modapi.ModContext
 import com.eratw.port.modapi.ModManifest
+import com.eratw.port.modapi.OuterRoundDomainProvider
 import com.eratw.port.modlivingworld.CharacterDeclarations
 import com.eratw.port.modlivingworld.CharacterMod
 import com.eratw.port.modlivingworld.EventMod
@@ -39,6 +40,14 @@ import org.junit.Test
  * - 判据 5：关态零接触（总闸短路 = 无会话 = 无外轮 = 无仲裁日志）。
  */
 class ModArbitrationRoundWireTest {
+
+    /**
+     * 无停用标记的游戏根（目录不存在 ⇒ 停用集为空 ⇒ providers 走全量分支）。
+     * 批2-3 起 [ModCarrierRegistry.providers] 需要 gameRoot 才能读 mods/rt2/ 的标记。
+     */
+    private fun noMarkersRoot(): File =
+        File(System.getProperty("java.io.tmpdir"), "eratw-modcarrier-" + System.nanoTime())
+
 
     private val logs: MutableList<String> = mutableListOf()
 
@@ -80,7 +89,7 @@ class ModArbitrationRoundWireTest {
      * manifest 一一对应；缺一件 = 该包 fail-closed active=false，`生产构造缝`用例同款形状）。
      */
     private fun writeBuiltinManifests(root: Path) {
-        for (packageId in ModCarrierRegistry.providers().map { it.first }) {
+        for (packageId in ModCarrierRegistry.providers(noMarkersRoot()).map { it.first }) {
             val manifest = File("src/main/assets/mods/rt2/$packageId.manifest")
             assertTrue(
                 "内置 RT2 manifest 缺席（先跑 generateBuiltinRt2Manifest）：${manifest.path}",
@@ -94,10 +103,13 @@ class ModArbitrationRoundWireTest {
      * 傍晚域 mod（判据 1/4 的载体）：onLoad 注册一个候选 + 处理器；开关位供旁路 / 炸点
      * 形态切换。actor 用裸 EntityId——管线不校验 actor 存在性（handler 解析只看注册表）。
      */
-    private class EveningMod : EraMod {
+    private class EveningMod : EraMod, OuterRoundDomainProvider {
         var executed: Int = 0
         var provideEmpty: Boolean = false
         var throwInHandler: Boolean = false
+
+        /** W2-2D：外轮域由载体自声明（宿主不再硬编码），本 mod 只参与傍晚域。 */
+        override fun outerRoundDomains(): List<String> = listOf(CharacterDeclarations.DOMAIN_EVENING)
 
         override fun onLoad(context: ModContext) {
             context.actions.provide(CharacterDeclarations.DOMAIN_EVENING) { _ ->
@@ -134,8 +146,11 @@ class ModArbitrationRoundWireTest {
      * 分层傍晚域 mod（判据 4 的载体）：三个候选——高层胜者、低层（吃 PRIORITY_LOST）、
      * 带未注册约束键的高层（吃 CONSTRAINT_FALSE）——淘汰原因码逐条进 DECISION 诊断环。
      */
-    private class RankedEveningMod : EraMod {
+    private class RankedEveningMod : EraMod, OuterRoundDomainProvider {
         var executed: Int = 0
+
+        /** W2-2D：外轮域由载体自声明（宿主不再硬编码），本 mod 只参与傍晚域。 */
+        override fun outerRoundDomains(): List<String> = listOf(CharacterDeclarations.DOMAIN_EVENING)
 
         override fun onLoad(context: ModContext) {
             context.actions.provide(CharacterDeclarations.DOMAIN_EVENING) { _ ->
@@ -277,7 +292,7 @@ class ModArbitrationRoundWireTest {
     fun `判据2 decisionDriver宿主注入 外轮胜者handler期间嵌套轮同键吃RESERVATION_CONFLICT`() {
         val root = tempGameRoot()
         writeBuiltinManifests(root)
-        val providers = ModCarrierRegistry.providers()
+        val providers = ModCarrierRegistry.providers(noMarkersRoot())
         val character = providers.mapNotNull { it.second as? CharacterMod }.single()
         val session = attach(root, VariableStore(), providers)!!
 
@@ -316,7 +331,7 @@ class ModArbitrationRoundWireTest {
     fun `判据3 生产真仲裁装配后仲裁参与不再降级且收口清缝`() {
         val root = tempGameRoot()
         writeBuiltinManifests(root)
-        val providers = ModCarrierRegistry.providers()
+        val providers = ModCarrierRegistry.providers(noMarkersRoot())
         val character = providers.mapNotNull { it.second as? CharacterMod }.single()
         val event = providers.mapNotNull { it.second as? EventMod }.single()
 

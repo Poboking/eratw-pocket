@@ -21,13 +21,16 @@ import com.eratw.port.core.stmt.SharpStmt
 import com.eratw.port.core.stmt.Statement
 import com.eratw.port.core.stmt.SymbolTable
 import com.eratw.port.platform.storage.ModStore
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.nio.charset.Charset
 import java.nio.file.Files
 import java.util.zip.ZipEntry
@@ -163,9 +166,14 @@ class ModImportControllerTest {
 
         ModPackageInventory.gcOrphans(rt2, mods)
 
-        for (name in ModPackageInventory.memberNames(packageId)) {
+        // 非代码包的真实导入产物五件俱全（见 importedArtifactNames）；`.codeid` 只属代码包。
+        for (name in importedArtifactNames(packageId)) {
             assertTrue("源仍在 mods/ ⇒ $name 不得被 GC", File(rt2, name).isFile)
         }
+        assertFalse(
+            "普通口上包不得产生代码身份侧车",
+            File(rt2, packageId + ModPackageInventory.CODE_ID_EXTENSION).exists(),
+        )
     }
 
     @Test
@@ -214,14 +222,75 @@ class ModImportControllerTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `I6 二——全局 DIM 补丁被编译期拒绝且文案含文件与行号`() {
+    fun `KI-GLOBAL-DIM——函数外全局 DIM 补丁导入成功且落产物（旧 I6 二反转）`() {
+        // 2026-11-26 改判：因幡帝包 ERH 头文件的函数外全局 `#DIM` 是 PC 原版正道，
+        // 不再整包拒（CONTRACT-KI-GLOBAL-DIM.md）。旧用例断言 Failed(COMPILE) 已反转。
         val tmp = tempDir()
         val controller = controllerIn(tmp, contextOf())
-        val badSource = "#DIM GLOBAL_COUNT = 5\n\n@B_GLOBAL\nRETURN 0\n"
+        val src = "#DIM G_BIG, 5\n\n@B_GLOBAL\nRETURN 0\n"
+        val outcome = controller.import(listOf(PickedModFile("KOJO_GLOBAL.ERB", src.toByteArray(Charsets.UTF_8))))
+
+        val detail = (outcome as? ModImportOutcome.Imported)?.detail
+            ?: throw AssertionError("函数外全局 #DIM 应放行导入，实为 $outcome")
+        val packageId = controller.packageIdFor(listOf("KOJO_GLOBAL.ERB"))
+        val rt2 = File(File(tmp, "mods"), "rt2")
+        assertTrue("补丁产物必须落盘", File(rt2, "$packageId.erbm").isFile)
+        // 全局 #DIM 必须随 manifest 落到 descriptor.globalDims（运行期 declare 的输入）。
+        val descriptor = ManifestCodec.decode(File(rt2, "$packageId.manifest").readBytes())
+        assertTrue(
+            "函数外全局 #DIM 必须进 manifest.globalDims，实际: ${descriptor.globalDims}",
+            descriptor.globalDims.any {
+                it.name.equals("G_BIG", ignoreCase = true) && it.dims.contentEquals(intArrayOf(5))
+            },
+        )
+    }
+
+    @Test
+    fun `KI-GLOBAL-DIM——SAVEDATA与CONST全局声明随manifest保真（因幡帝包形态）`() {
+        // 因幡帝海外版 V8 的 ERH 头文件形态：#DIM CONST + #DIMS SAVEDATA + #DIMS 普通串变量。
+        val tmp = tempDir()
+        val controller = controllerIn(tmp, contextOf())
+        val src = """
+            #DIM CONST K53C_TEST = 42
+            #DIMS SAVEDATA K53_CHILD_PERSONALITY, 4
+            #DIMS K53_2_接触部位
+            @B_KOJO
+            RETURN 0
+        """.trimIndent() + "\n"
+        val outcome = controller.import(listOf(PickedModFile("K53_DIM.ERB", src.toByteArray(Charsets.UTF_8))))
+        val detail = (outcome as? ModImportOutcome.Imported)?.detail
+            ?: throw AssertionError("因幡帝形态的全局 DIM 声明应放行，实为 $outcome")
+        val packageId = controller.packageIdFor(listOf("K53_DIM.ERB"))
+        val descriptor = ManifestCodec.decode(
+            File(File(File(tmp, "mods"), "rt2"), "$packageId.manifest").readBytes(),
+        )
+        assertTrue(
+            "SAVEDATA 全局串变量必须保真进 globalDims：${descriptor.globalDims}",
+            descriptor.globalDims.any {
+                it.name.equals("K53_CHILD_PERSONALITY", ignoreCase = true) && it.isStr && it.isSavedata
+            },
+        )
+        assertTrue(
+            "普通全局串变量必须保真：${descriptor.globalDims}",
+            descriptor.globalDims.any { it.name == "K53_2_接触部位" && it.isStr },
+        )
+        assertTrue(
+            "CONST 声明也要带进 globalDims 供对账：${descriptor.globalDims}",
+            descriptor.globalDims.any { it.name.equals("K53C_TEST", ignoreCase = true) && it.isConst },
+        )
+    }
+
+    @Test
+    fun `KI-GLOBAL-DIM——函数内全局侧 DIM 仍编译期拒绝且文案含文件与行号`() {
+        // 函数内 GLOBAL/SAVEDATA/CHARADATA 仍是原版装载错误（UserDefinedVariableData.cs:171-175），
+        // 不随本波放宽。保留一条真失败夹具，供失败面（I5/I7）继续可测。
+        val tmp = tempDir()
+        val controller = controllerIn(tmp, contextOf())
+        val badSource = "@B_GLOBAL\n#DIM GLOBAL G_SIDE, 1\nRETURN 0\n"
         val outcome = controller.import(listOf(PickedModFile("KOJO_BAD.ERB", badSource.toByteArray(Charsets.UTF_8))))
 
         val failed = outcome as? ModImportOutcome.Failed
-            ?: throw AssertionError("全局 #DIM 必须被拒绝，实为 $outcome")
+            ?: throw AssertionError("函数内 GLOBAL #DIM 必须被拒绝，实为 $outcome")
         assertEquals(ModImportFailureKind.COMPILE, failed.kind)
         assertTrue(
             "错误文案必须带文件名（I7 可定位）：${failed.message}",
@@ -229,21 +298,29 @@ class ModImportControllerTest {
         )
         assertTrue(
             "错误文案必须带人读行号：${failed.message}",
-            failed.message.contains(":1") || failed.message.contains("第 1 行") || failed.message.contains("行:1"),
+            failed.message.contains(":2") || failed.message.contains("第 2 行") || failed.message.contains("行:2"),
         )
-        assertTrue("全局 #DIM 不落产物（I5）", !File(File(tmp, "mods"), "KOJO_BAD.patch").exists())
+        val packageId = controller.packageIdFor(listOf("KOJO_BAD.ERB"))
+        assertTrue("拒绝的补丁不落产物（I5）", !File(File(File(tmp, "mods"), "rt2"), "$packageId.erbm").exists())
     }
 
     @Test
-    fun `I6 三——补丁定义 base 已有同名函数被拒绝并点名`() {
+    fun `KI-2 补丁定义 base 已有同名函数不再拒绝_按覆盖装载导入成功`() {
+        // 2026-11-23 KI 改判（BOARD KI-2）：撞 base 同名不再编译期拒绝（原 I6-② 反转），
+        // 端到端导入成功落盘；覆盖告警随导入结果 parseWarnings 呈现。
         val tmp = tempDir()
         val controller = controllerIn(tmp, contextOf())
-        val badSource = "@A_ONE\nRETURN 0\n"
-        val outcome = controller.import(listOf(PickedModFile("KOJO_DUP.ERB", badSource.toByteArray(Charsets.UTF_8))))
-        val failed = outcome as? ModImportOutcome.Failed
-            ?: throw AssertionError("base 同名函数必须被拒绝，实为 $outcome")
-        assertEquals(ModImportFailureKind.COMPILE, failed.kind)
-        assertTrue("要点名撞名函数：${failed.message}", failed.message.contains("A_ONE"))
+        val dupSource = "@A_ONE\nRETURN 0\n"
+        val outcome = controller.import(listOf(PickedModFile("KOJO_DUP.ERB", dupSource.toByteArray(Charsets.UTF_8))))
+        val imported = outcome as? ModImportOutcome.Imported
+            ?: throw AssertionError("撞名包必须导入成功，实为 $outcome")
+        // 步骤 5 覆盖告警受玩家配置门控（DUPLICATED FUNCTIONS WARNING 缺省上下文 = 关）；
+        // 降级清单告警（ABI 未校验）不受门控，禁静默 —— 两条断言分别钉住。
+        val warnings = imported.detail.parseWarnings
+        assertTrue(
+            "降级清单告警点名 ABI 未校验：${warnings}",
+            warnings.any { it.contains("A_ONE") && it.contains("ABI 未校验") },
+        )
     }
 
     @Test
@@ -321,6 +398,41 @@ class ModImportControllerTest {
         val failed = outcome as? ModImportOutcome.Failed
             ?: throw AssertionError("空文件必须被拒，实为 $outcome")
         assertEquals(ModImportFailureKind.STORAGE, failed.kind)
+    }
+
+    @Test
+    fun `源面预算——20 MiB 纯源包被源预算拒，文案是源超限而非整包超限`() {
+        val tmp = tempDir()
+        val controller = controllerIn(tmp, contextOf())
+        // 三个文件（7+7+6 MiB）而不是一个超大文件：单条目闸（8 MiB）与整包闸（64 MiB）都必须放行，
+        // 只剩源面预算（16 MiB）能拦——测的正是「其他两道闸都管不住」的那条 OOM 路径。
+        val sizes = listOf(7, 7, 6).map { it * 1024 * 1024 }
+        val total = ModImportLimits.totalBytesOf(sizes)
+        assertTrue(
+            "前提：合计 $total 必须超过源预算 ${ModImportLimits.SOURCE_TOTAL_BYTES}",
+            total > ModImportLimits.SOURCE_TOTAL_BYTES,
+        )
+        assertTrue(
+            "前提：单条目必须都在 8 MiB 闸内",
+            sizes.all { it.toLong() <= ModZipGuard.MAX_ENTRY_BYTES },
+        )
+        assertTrue(
+            "前提：合计必须不越过整包闸，否则被整包闸先拦、测不到源预算",
+            total <= ModImportLimits.ARCHIVE_TOTAL_BYTES,
+        )
+
+        val picked = sizes.mapIndexed { i, bytes -> PickedModFile("BIG_$i.ERB", ByteArray(bytes) { 120.toByte() }) }
+        val failed = controller.import(picked) as? ModImportOutcome.Failed
+            ?: throw AssertionError("20 MiB 纯源包必须被源预算拒")
+
+        assertEquals(ModImportFailureKind.STORAGE, failed.kind)
+        assertTrue("文案必须点明「源文件合计」：${failed.message}", failed.message.contains("源文件合计"))
+        assertTrue("文案必须点明「源面上限」：${failed.message}", failed.message.contains("源面上限"))
+        assertFalse(
+            "不得误报成整包超限（那是解包总闸的文案，会把玩家引去缩包而不是拆源）",
+            failed.message.contains("整包解压后超过上限"),
+        )
+        assertFalse("拒绝发生在落盘之前，盘上零残留", File(File(tmp, "mods"), "BIG_0.ERB").exists())
     }
 
     // ------------------------------------------------------------------
@@ -629,11 +741,13 @@ class ModImportControllerTest {
     }
 
     @Test
-    fun `zip 导入——加密位条目折成 STORAGE（JDK 不解密，读取期抛错）`() {
+    fun `zip 导入——只置本地头加密位、中央目录没声明 ⇒ 认不出加密族仍折 STORAGE`() {
         val tmp = tempDir()
         val controller = controllerIn(tmp, contextOf())
         // 手术置位 ZIP APPNOTE §4.3.7 的 general purpose bit 0（加密位）：
         // local file header 的布局是 signature(4) + version(2) + flags(2)，flags 在 offset 6 小端。
+        // 注意这里**只改本地头**、中央目录照旧声明「未加密」——[ModZipCrypto.inspect] 以中央
+        // 目录为准，认不出加密族 ⇒ 走原来那条「解包失败」面。真加密包的三态见下面三条用例。
         val zip = zipOf("KOJO.ERB" to patchSource.toByteArray(Charsets.UTF_8)).copyOf()
         zip[6] = (zip[6].toInt() or 0x01).toByte()
         val outcome = controller.import(listOf(PickedModFile("locked.zip", zip)))
@@ -641,6 +755,56 @@ class ModImportControllerTest {
             ?: throw AssertionError("加密 zip 必须失败，实为 $outcome")
         assertEquals(ModImportFailureKind.STORAGE, failed.kind)
         assertTrue("文案要点名 zip：${failed.message}", failed.message.contains("locked.zip"))
+    }
+
+    // ------------------------------------------------------------------
+    // 加密 zip 三态（KI-ZIP-PWD）：无密码 / 密码错 / 密码对
+    // 夹具 = 7-Zip 产的 AES-256 包（见 ModZipCryptoTest 的说明：真工具产物，非自造加密器）
+    // ------------------------------------------------------------------
+
+    private fun encryptedFixture(): ByteArray {
+        val stream = javaClass.getResourceAsStream("/zipcrypto/aes256.zip")
+            ?: throw AssertionError("缺夹具 aes256.zip")
+        return stream.use { it.readBytes() }
+    }
+
+    @Test
+    fun `zip 导入——加密包没给密码时单列 PASSWORD 类并点名 zip`() {
+        val tmp = tempDir()
+        val controller = controllerIn(tmp, contextOf())
+        val outcome = controller.import(listOf(PickedModFile("kojo-locked.zip", encryptedFixture())))
+        val failed = outcome as? ModImportOutcome.Failed ?: throw AssertionError("无密码必须失败，实为 $outcome")
+        assertEquals(ModImportFailureKind.PASSWORD, failed.kind)
+        assertTrue("文案要点名 zip：${failed.message}", failed.message.contains("kojo-locked.zip"))
+        assertTrue("文案要说明需要密码：${failed.message}", failed.message.contains("密码"))
+        assertFalse("失败不落产物（I5）", File(tmp, "mods/rt2").listFiles().orEmpty().isNotEmpty())
+    }
+
+    @Test
+    fun `zip 导入——密码不对仍是 PASSWORD 类，但文案换成「密码不对」`() {
+        val tmp = tempDir()
+        val controller = controllerIn(tmp, contextOf())
+        val outcome = controller.import(
+            listOf(PickedModFile("kojo-locked.zip", encryptedFixture())),
+            password = "definitely-wrong",
+        )
+        val failed = outcome as? ModImportOutcome.Failed ?: throw AssertionError("密码错必须失败，实为 $outcome")
+        assertEquals(ModImportFailureKind.PASSWORD, failed.kind)
+        assertTrue("文案要点名「密码不对」：${failed.message}", failed.message.contains("密码不对"))
+        assertTrue("文案要点名加密族（玩家好回去核对发布帖）：${failed.message}", failed.message.contains("AES-256"))
+    }
+
+    @Test
+    fun `zip 导入——密码对上就一路到 Imported（解密→解包→编译→落盘）`() {
+        val tmp = tempDir()
+        val controller = controllerIn(tmp, contextOf())
+        val outcome = controller.import(
+            listOf(PickedModFile("kojo-locked.zip", encryptedFixture())),
+            password = "gege1234",
+        )
+        val imported = outcome as? ModImportOutcome.Imported ?: throw AssertionError("密码对必须导入成功，实为 $outcome")
+        assertEquals("夹具里唯一的 ERB 条目", listOf("M_KOJO_K99_CRYPTO.ERB"), imported.detail.sourceFileNames)
+        assertTrue("产物要真落盘", File(tmp, "mods/rt2/${imported.detail.patchFileName}").isFile)
     }
 
     @Test
@@ -657,10 +821,80 @@ class ModImportControllerTest {
         assertEquals(ModImportFailureKind.STORAGE, failed.kind)
     }
 
+    // ------------------------------------------------------------------
+    // 非 zip 容器（KI-ARCHIVE-GUIDE）：识别 + 指路，不解包
+    // ------------------------------------------------------------------
+
+    /** RAR5 的魔数前 8 字节（[ModArchiveFormats] 只按扩展名判，内容是什么在这里不重要）。 */
+    private fun rarMagic(): ByteArray = "Rar!\u001a\u0007\u0001\u0000".toByteArray(Charsets.ISO_8859_1)
+
+    @Test
+    fun `非 zip 容器——选区只有 rar 时单列 ARCHIVE 并点名容器族与文件`() {
+        val tmp = tempDir()
+        val controller = controllerIn(tmp, contextOf())
+        val outcome = controller.import(listOf(PickedModFile("kojo_v2.rar", rarMagic())))
+        val failed = outcome as? ModImportOutcome.Failed
+            ?: throw AssertionError("RAR 不该走编译链，实为 $outcome")
+        assertEquals(ModImportFailureKind.ARCHIVE, failed.kind)
+        assertTrue("文案要点名文件：${failed.message}", failed.message.contains("kojo_v2.rar"))
+        assertTrue("文案要点名容器族：${failed.message}", failed.message.contains("RAR"))
+        assertFalse(
+            "识别阶段就失败 ⇒ 盘上零产物（不写源、不写 .erbm）",
+            File(tmp, "mods").walkTopDown().any { it.isFile },
+        )
+    }
+
+    @Test
+    fun `非 zip 容器——7z 与 tar_gz 各自点名自己的族`() {
+        val cases = listOf(
+            "pack.7z" to "7z",
+            "pack.tar.gz" to "gzip",
+        )
+        for ((name, label) in cases) {
+            val tmp = tempDir()
+            val controller = controllerIn(tmp, contextOf())
+            val outcome = controller.import(listOf(PickedModFile(name, byteArrayOf(1, 2, 3))))
+            val failed = outcome as? ModImportOutcome.Failed
+                ?: throw AssertionError("$name 不该走编译链，实为 $outcome")
+            assertEquals("$name 的失败类", ModImportFailureKind.ARCHIVE, failed.kind)
+            assertTrue("$name 要报出自己的族名：${failed.message}", failed.message.contains(label))
+        }
+    }
+
+    @Test
+    fun `非 zip 容器——混合选择里被跳过的那只上告警，可编译源照常导入`() {
+        val tmp = tempDir()
+        val controller = controllerIn(tmp, contextOf())
+        val outcome = controller.import(
+            listOf(
+                PickedModFile("extra.rar", rarMagic()),
+                PickedModFile("KOJO_PATCH.ERB", patchSource.toByteArray(Charsets.UTF_8)),
+            ),
+        )
+        val detail = (outcome as? ModImportOutcome.Imported)?.detail
+            ?: throw AssertionError("有可编译源就该成功，实为 $outcome")
+        assertEquals("跳过的容器不进源清单", listOf("KOJO_PATCH.ERB"), detail.sourceFileNames)
+        assertTrue(
+            "跳过必须留痕（不静默少一块）：${detail.parseWarnings}",
+            detail.parseWarnings.any { it.contains("extra.rar") && it.contains("RAR") },
+        )
+    }
+
+    @Test
+    fun `非 zip 容器判据按扩展名——同样的 rar 字节改叫 ERB 不走 ARCHIVE 面`() {
+        val tmp = tempDir()
+        val controller = controllerIn(tmp, contextOf())
+        // 反向证明：闸门判的是**文件名**（玩家选中的是什么），不是魔数。改叫 .ERB 之后
+        // 它按普通源进编译链，失败也只会是编译/存储，不该是「这是 RAR 压缩包」。
+        val outcome = controller.import(listOf(PickedModFile("KOJO_RENAMED.ERB", rarMagic())))
+        val failed = outcome as? ModImportOutcome.Failed ?: return
+        assertTrue("改名后不该再报 ARCHIVE：${failed.message}", failed.kind != ModImportFailureKind.ARCHIVE)
+    }
+
     /**
      * 跨卡指路（2026-11）：素材包被选进「补丁（MOD）导入」卡时，报错要指向「素材导入」卡。
      * 判定口径与 [com.eratw.port.platform.storage.ResourcePackStore] 的投放合同同源（resources/sound 段、
-     * 根级 BGI.csv / 背景图 / 游戏bgm，允许一层外层包裹），见 [ModZip.looksLikeAssetPack]。
+     * 根级 BGI.csv / 背景图 / 游戏bgm，允许一层外层包裹），见 [ModZipAssetProbe.looksLikeAssetPack]。
      */
     @Test
     fun `zip 导入——素材包被选进补丁卡时指路到素材导入`() {
@@ -683,21 +917,21 @@ class ModImportControllerTest {
         )
         // 判定口径本身（素材卡投放合同同源）：resources/sound 段任意深度都算；根级与一层包裹的
         // BGI.csv / 背景图 / 游戏bgm 也算。纯文本包与坏字节不算（坏 zip 不在此分叉改写失败面）。
-        assertTrue("resources 段", ModZip.looksLikeAssetPack(zip))
+        assertTrue("resources 段", ModZipAssetProbe.looksLikeAssetPack(zip))
         assertTrue(
             "sound 段",
-            ModZip.looksLikeAssetPack(zipOf("sound/游戏bgm/家/1.MP3" to byteArrayOf(9))),
+            ModZipAssetProbe.looksLikeAssetPack(zipOf("sound/游戏bgm/家/1.MP3" to byteArrayOf(9))),
         )
-        assertTrue("根级 BGI.csv", ModZip.looksLikeAssetPack(zipOf("BGI.csv" to ByteArray(1))))
+        assertTrue("根级 BGI.csv", ModZipAssetProbe.looksLikeAssetPack(zipOf("BGI.csv" to ByteArray(1))))
         assertTrue(
             "一层包裹的 resources",
-            ModZip.looksLikeAssetPack(zipOf("eratw-master/resources/a.png" to ByteArray(1))),
+            ModZipAssetProbe.looksLikeAssetPack(zipOf("eratw-master/resources/a.png" to ByteArray(1))),
         )
         assertTrue(
             "一层包裹的背景图",
-            ModZip.looksLikeAssetPack(zipOf("pack/背景图/a.png" to ByteArray(1))),
+            ModZipAssetProbe.looksLikeAssetPack(zipOf("pack/背景图/a.png" to ByteArray(1))),
         )
-        assertTrue("根级游戏bgm", ModZip.looksLikeAssetPack(zipOf("游戏bgm/家/1.MP3" to ByteArray(1))))
+        assertTrue("根级游戏bgm", ModZipAssetProbe.looksLikeAssetPack(zipOf("游戏bgm/家/1.MP3" to ByteArray(1))))
     }
 
     @Test
@@ -715,11 +949,11 @@ class ModImportControllerTest {
         )
         assertTrue("文案要点名 zip：${failed.message}", failed.message.contains("empty_pack.zip"))
         assertFalse("不得误报成素材包：${failed.message}", failed.message.contains("素材包"))
-        assertFalse("纯 readme 不算素材包", ModZip.looksLikeAssetPack(zip))
-        assertFalse("空字节不算素材包", ModZip.looksLikeAssetPack(ByteArray(0)))
+        assertFalse("纯 readme 不算素材包", ModZipAssetProbe.looksLikeAssetPack(zip))
+        assertFalse("空字节不算素材包", ModZipAssetProbe.looksLikeAssetPack(ByteArray(0)))
         assertFalse(
             "坏 zip 不算素材包（不把解包失败改写成另一种失败）",
-            ModZip.looksLikeAssetPack("这不是 zip 字节".toByteArray(Charsets.UTF_8)),
+            ModZipAssetProbe.looksLikeAssetPack("这不是 zip 字节".toByteArray(Charsets.UTF_8)),
         )
     }
 
@@ -773,7 +1007,15 @@ class ModImportControllerTest {
         val failed = outcome as? ModImportOutcome.Failed
             ?: throw AssertionError("ERH 应过存储闸、折成编译失败，实为 $outcome")
         assertEquals(ModImportFailureKind.COMPILE, failed.kind)
-        assertTrue("源应已留档（save 在 compile 前）", File(File(tmp, "mods"), "HEADER.ERH").isFile)
+        // A4/A-5 改钉：旧断言钉的是「save 在 compile 前」（编译失败也把本次坏源写进留档面），
+        // 语义来源是旧实现 `ModImportController.kt:348-357` 的顺序而非任何 C#/契约 —— 原版 Emuera
+        // 无此 Android 留档面（新语义的契约依据 = 本群任务书 A-5「失败导入已改源面不回滚」+
+        // A4「源留档纳入事务或结果页明说源已更新」）。现实现把 save 移到编译成功之后
+        // （ModImportController.kt ①（后置）段）：编译失败 ⇒ 留档源一个字节未动。
+        assertFalse(
+            "A4：编译失败不得改留档源面（旧断言钉 save-before-compile，已按 A-5 改钉）",
+            File(File(tmp, "mods"), "HEADER.ERH").isFile,
+        )
     }
 
     @Test
@@ -839,9 +1081,9 @@ class ModImportControllerTest {
     // （与语料装载用例同口径——变量缺失不生成、也不计入 skipped）。
     // ------------------------------------------------------------------
 
-    /** 语料根（只读）：环境变量 ERATW_INTEGRATION_PACK 指向的路径；包缺失时用例体跳过。 */
+    /** 语料根（只读）：worker 机的绝对路径；包缺失时用例体跳过。 */
     private val realPackRoot: File? =
-        System.getenv("ERATW_INTEGRATION_PACK")?.let(::File)?.takeIf { it.isDirectory }
+        File("""/nonexistent/work-root\群友整合包\整合内容\蕾米莉亚色情特化v1.3""").takeIf { it.isDirectory }
 
     /**
      * 真实包内存 zip 化 → 导入链解包口：条目全解出、displayName = zip 内相对路径、
@@ -934,7 +1176,646 @@ class ModImportControllerTest {
         return compiler.build(groups.first().first)
     }
 
+    // ------------------------------------------------------------------
+    // BU（lane-upgrade）：导入时识别「新增 / 重装 / 版本变化」，并把「设置与数据保留」说清
+    // ------------------------------------------------------------------
+
+    /** 本次导入必须成功（失败把 outcome 打进断言消息，便于定位）。 */
+    private fun importedDetailOf(outcome: ModImportOutcome): ImportedPatchDetail =
+        (outcome as? ModImportOutcome.Imported)?.detail
+            ?: throw AssertionError("导入应成功，实为 $outcome")
+
+    /** 盘上同包旧 manifest（导入前读版本的那一件）。 */
+    private fun installedManifestOf(tmp: File, packageId: String): File =
+        File(
+            File(File(tmp, "mods"), ModRuntimeAssembly.RT2_MANIFEST_DIR_NAME),
+            packageId + ModPackageInventory.MANIFEST_EXTENSION,
+        )
+
+    /** 把盘上旧 manifest 的 version 改写成指定值（模拟旧版产物 / 作者发来的未来版本号）。 */
+    private fun rewriteInstalledVersion(tmp: File, packageId: String, version: String) {
+        val manifest = installedManifestOf(tmp, packageId)
+        val descriptor = ManifestCodec.decode(manifest.readBytes())
+        manifest.writeBytes(ManifestCodec.encode(descriptor.copy(version = version)))
+    }
+
+    /**
+     * [controller] 导入同源补丁（单一落盘名恒定 ⇒ 同 packageId，第二次起走「覆盖同包」）。
+     */
+    private fun importPatchSource(controller: ModImportController): ImportedPatchDetail =
+        importedDetailOf(
+            controller.import(
+                listOf(PickedModFile(PATCH_DISK_NAME, patchSource.toByteArray(Charsets.UTF_8))),
+            ),
+        )
+
+    /** rt2 下残留的临时 / 备份名（正常路径必须为空）。 */
+    private fun rt2ResidueOf(tmp: File): List<String> =
+        File(File(tmp, "mods"), ModRuntimeAssembly.RT2_MANIFEST_DIR_NAME)
+            .list()
+            ?.filter { it.contains(".tmp-") || it.contains(".bak-") }
+            ?: emptyList()
+
+    @Test
+    fun `版本读数——首次安装为新增且成功页整行不出`() {
+        val tmp = tempDir()
+        val detail = importPatchSource(controllerIn(tmp, contextOf()))
+
+        assertEquals(ImportVersionChange.FirstInstall, detail.versionChange)
+        assertNull(
+            "首次安装没有可比较的旧版本，成功页不应凭空多一行读数",
+            detail.versionChangeSummaryLine(ModImportCopy.ZH),
+        )
+    }
+
+    @Test
+    fun `版本读数——同版本重导判重装并明说设置与数据保留`() {
+        val tmp = tempDir()
+        importPatchSource(controllerIn(tmp, contextOf()))
+        val again = importPatchSource(controllerIn(tmp, contextOf()))
+
+        assertEquals(ImportVersionChange.Reinstall("1"), again.versionChange)
+        val zh = again.versionChangeSummaryLine(ModImportCopy.ZH)
+            ?: throw AssertionError("重装必须有读数行")
+        assertTrue("必须点名重装：$zh", zh.contains("重装"))
+        assertTrue("必须带版本号：$zh", zh.contains("v1"))
+        assertTrue("必须明说设置与数据保留：$zh", zh.contains("设置与数据保留"))
+        // 三语同挂：EN/JA 档都取得到同一语义的行（措辞不再抄中文）。
+        assertTrue(again.versionChangeSummaryLine(ModImportCopy.EN)!!.contains("Reinstalled"))
+        assertTrue(again.versionChangeSummaryLine(ModImportCopy.JA)!!.contains("再インストール"))
+    }
+
+    @Test
+    fun `版本读数——旧版本更小时原样显示 vOld 到 vNew`() {
+        val tmp = tempDir()
+        val controller = controllerIn(tmp, contextOf())
+        importPatchSource(controller)
+        val packageId = controller.packageIdFor(listOf(PATCH_DISK_NAME))
+        rewriteInstalledVersion(tmp, packageId, "0.9")
+
+        val upgraded = importPatchSource(controllerIn(tmp, contextOf()))
+
+        assertEquals(ImportVersionChange.Changed("0.9", "1"), upgraded.versionChange)
+        val zh = upgraded.versionChangeSummaryLine(ModImportCopy.ZH)
+            ?: throw AssertionError("版本变化必须有读数行")
+        assertTrue("旧版本原样：$zh", zh.contains("v0.9"))
+        assertTrue("新版本原样：$zh", zh.contains("v1"))
+        assertTrue("必须明说设置与数据保留：$zh", zh.contains("设置与数据保留"))
+    }
+
+    @Test
+    fun `版本读数——降级不拦且原样显示 v2 到 v1`() {
+        val tmp = tempDir()
+        val controller = controllerIn(tmp, contextOf())
+        importPatchSource(controller)
+        val packageId = controller.packageIdFor(listOf(PATCH_DISK_NAME))
+        rewriteInstalledVersion(tmp, packageId, "2.0")
+
+        // 不发明 semver 排序：旧 2.0 → 新 1.0 与升级同形，导入必须成功（不拦回滚）。
+        val downgraded = importPatchSource(controllerIn(tmp, contextOf()))
+
+        assertEquals(ImportVersionChange.Changed("2.0", "1"), downgraded.versionChange)
+        val zh = downgraded.versionChangeSummaryLine(ModImportCopy.ZH)
+            ?: throw AssertionError("降级同样出读数行")
+        assertTrue("降级也原样显示旧版本：$zh", zh.contains("v2.0"))
+        assertTrue("降级也原样显示新版本：$zh", zh.contains("v1"))
+    }
+
+    @Test
+    fun `版本读数——旧 manifest 缺失时按首次安装处理`() {
+        val tmp = tempDir()
+        val controller = controllerIn(tmp, contextOf())
+        importPatchSource(controller)
+        val packageId = controller.packageIdFor(listOf(PATCH_DISK_NAME))
+        assertTrue("删掉旧 manifest 造缺失", installedManifestOf(tmp, packageId).delete())
+
+        val detail = importPatchSource(controllerIn(tmp, contextOf()))
+
+        assertEquals(ImportVersionChange.FirstInstall, detail.versionChange)
+        assertNull(detail.versionChangeSummaryLine(ModImportCopy.ZH))
+    }
+
+    @Test
+    fun `版本读数——旧 manifest 坏掉时按首次安装处理且不拦导入`() {
+        val tmp = tempDir()
+        val controller = controllerIn(tmp, contextOf())
+        importPatchSource(controller)
+        val packageId = controller.packageIdFor(listOf(PATCH_DISK_NAME))
+        installedManifestOf(tmp, packageId).writeBytes(byteArrayOf(0, 1, 2, 3))
+
+        // 坏 manifest 不能让新包被拒收：⑤ 落盘本来就会把旧档原地替换掉。
+        val detail = importPatchSource(controllerIn(tmp, contextOf()))
+
+        assertEquals(ImportVersionChange.FirstInstall, detail.versionChange)
+        assertTrue("新 manifest 必须已落盘", installedManifestOf(tmp, packageId).isFile)
+    }
+
+    @Test
+    fun `版本读数——新版本号缺失当重装且走无版本格式`() {
+        assertEquals(ImportVersionChange.Reinstall(""), versionChangeOf("1", ""))
+        assertEquals(ImportVersionChange.Reinstall(""), versionChangeOf("", ""))
+        assertEquals(ImportVersionChange.Reinstall("1"), versionChangeOf("", "1"))
+        val detail = ImportedPatchDetail(
+            patchFileName = "kojo-00000000.erbm",
+            functionCount = 1,
+            instructionCount = 1,
+            entryFunction = "B_HELLO",
+            sourceFileNames = listOf(PATCH_DISK_NAME),
+            parseWarnings = emptyList(),
+            versionChange = ImportVersionChange.Reinstall(""),
+        )
+        assertEquals("重装：设置与数据保留", detail.versionChangeSummaryLine(ModImportCopy.ZH))
+    }
+
+    @Test
+    fun `设置保留——重装后 settings 文件仍在且逐字节不变`() {
+        val tmp = tempDir()
+        val controller = controllerIn(tmp, contextOf())
+        importPatchSource(controller)
+        val packageId = controller.packageIdFor(listOf(PATCH_DISK_NAME))
+        val rt2 = File(File(tmp, "mods"), ModRuntimeAssembly.RT2_MANIFEST_DIR_NAME)
+        val values = mapOf("volume" to "80", "theme" to "dark")
+        assertTrue("测试前置：设置应写入成功", ModSettingsStore.write(rt2, packageId, values))
+        val settings = ModSettingsStore.settingsFile(rt2, packageId)
+        val before = settings.readBytes()
+
+        val again = importPatchSource(controllerIn(tmp, contextOf()))
+
+        assertEquals(ImportVersionChange.Reinstall("1"), again.versionChange)
+        assertTrue("升级/重装不得删设置文件", settings.isFile)
+        assertArrayEquals("设置内容必须逐字节不变", before, settings.readBytes())
+        assertEquals(values, ModSettingsStore.read(rt2, packageId))
+    }
+
+    @Test
+    fun `设置保留——版本变化重导后旧资源备份不残留为新包成员`() {
+        val tmp = tempDir()
+        val controller = controllerIn(tmp, contextOf())
+        val packageId = controller.packageIdFor(listOf(PATCH_DISK_NAME))
+        val v1 = zipOf(
+            PATCH_DISK_NAME to patchSource.toByteArray(Charsets.UTF_8),
+            "$packageId.assets/old.png" to byteArrayOf(1, 2, 3),
+        )
+        importedDetailOf(controller.import(listOf(PickedModFile("kojo_mod_v1.ZIP", v1))))
+        rewriteInstalledVersion(tmp, packageId, "0.9")
+
+        val v2 = zipOf(
+            PATCH_DISK_NAME to patchSource.toByteArray(Charsets.UTF_8),
+            "$packageId.assets/new.png" to byteArrayOf(7, 7, 7),
+        )
+        val detail = importedDetailOf(controller.import(listOf(PickedModFile("kojo_mod_v2.ZIP", v2))))
+
+        assertEquals(ImportVersionChange.Changed("0.9", "1"), detail.versionChange)
+        val assets = File(
+            File(File(tmp, "mods"), ModRuntimeAssembly.RT2_MANIFEST_DIR_NAME),
+            packageId + ModPackageInventory.ASSET_DIR_SUFFIX,
+        )
+        assertTrue("新版资源应在", File(assets, "new.png").isFile)
+        assertFalse("旧版资源必须被整目录替换", File(assets, "old.png").exists())
+        assertTrue("资源备份/临时目录不得残留：${rt2ResidueOf(tmp)}", rt2ResidueOf(tmp).isEmpty())
+        // 四件套俱全即「包成员」；.bak- 残留不得混进成员名单。代码身份侧车不产生。
+        for (name in importedArtifactNames(packageId)) {
+            assertTrue("重导后成员应俱全：$name", File(File(tmp, "mods"), "rt2/$name").isFile)
+        }
+        assertFalse(
+            "普通口上包重导后也不得有代码身份侧车",
+            File(File(tmp, "mods"), "rt2/${packageId + ModPackageInventory.CODE_ID_EXTENSION}").exists(),
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // 判据 7：代码产物面（ADR-013 D1）接线——zip 根 code.mod → mods/rt2/code/<pkg>/<sha16>.mod
+    // ------------------------------------------------------------------
+
+    /** 构造一份合法 `.mod` 包字节（ADR-013 D1：classes.dex + manifest.json）。 */
+    private fun codeModZip(packageId: String): ByteArray =
+        zipOf(
+            "classes.dex" to byteArrayOf(0x64, 0x65, 0x78, 0x0a),
+            "manifest.json" to
+                """{"packageId":"$packageId","version":"1","apiVersion":1}""".toByteArray(Charsets.UTF_8),
+        )
+
+    /** `eratw-pack.json` 最小声明（schema + packageId + 可解析 version）。 */
+    private fun packMetaJson(packageId: String): ByteArray =
+        """{"schema":1,"packageId":"$packageId","version":"1.0"}""".toByteArray(Charsets.UTF_8)
+
+    /**
+     * 非代码包的真实导入产物五件（写序与导入链同源）：`.sources` / `.sources.sha256` /
+     * `.manifest` / `.erbm` / `.assetmap`。代码身份侧车 `.codeid` 只属带 `code.mod` 的包，
+     * 故这里显式列出，不走 [ModPackageInventory.memberNames]（「全部包成员」名单）。
+     */
+    private fun importedArtifactNames(packageId: String): List<String> = listOf(
+        packageId + ModPackageInventory.SOURCES_EXTENSION,
+        packageId + ModPackageInventory.FINGERPRINT_EXTENSION,
+        packageId + ModPackageInventory.MANIFEST_EXTENSION,
+        packageId + ModPackageInventory.MODULE_EXTENSION,
+        packageId + ModPackageInventory.ASSETMAP_EXTENSION,
+    )
+
+    @Test
+    fun `代码产物面——带合法 code 产物的 zip 导入成功后 code 目录有只读产物`() {
+        val tmp = tempDir()
+        val controller = controllerIn(tmp, contextOf())
+        val packageId = controller.packageIdFor(listOf(PATCH_DISK_NAME))
+        val codeBytes = codeModZip(packageId)
+        val zip = zipOf(
+            PATCH_DISK_NAME to patchSource.toByteArray(Charsets.UTF_8),
+            CODE_MOD_ENTRY to codeBytes,
+        )
+        importedDetailOf(controller.import(listOf(PickedModFile("kojo_code.ZIP", zip))))
+        val rt2 = File(File(tmp, "mods"), ModRuntimeAssembly.RT2_MANIFEST_DIR_NAME)
+        val artifacts = ModCodeStore(rt2).list(packageId)
+        assertEquals("code/ 下应有 1 份产物", 1, artifacts.size)
+        assertArrayEquals("产物字节 = 包内 code.mod 条目", codeBytes, artifacts.single().file.readBytes())
+        assertFalse("产物必须只读", artifacts.single().file.canWrite())
+        assertTrue("正常路径不得残留 tmp：${rt2ResidueOf(tmp)}", rt2ResidueOf(tmp).isEmpty())
+    }
+
+    @Test
+    fun `代码产物面——声明身份与内层 manifest 不符时整包 IDENTITY 失败且不落代码产物`() {
+        val tmp = tempDir()
+        val controller = controllerIn(tmp, contextOf())
+        // 新语义（身份一致化）：`eratw-pack.json` 的 packageId 是代码包的运行期身份，声明在场
+        // 时以它为准；内层 manifest 必须与它一致 —— 不一致 = IDENTITY，不再与内容派生的磁盘 id 比。
+        val zip = zipOf(
+            PATCH_DISK_NAME to patchSource.toByteArray(Charsets.UTF_8),
+            PACK_META_ENTRY_NAME to packMetaJson(DECLARED_CODE_ID),
+            CODE_MOD_ENTRY to codeModZip("kojo-deadbeef"),
+        )
+        val outcome = controller.import(listOf(PickedModFile("kojo_bad.ZIP", zip)))
+        val failure = outcome as? ModImportOutcome.Failed
+            ?: throw AssertionError("代码产物身份与声明不符应整包失败，实为 $outcome")
+        assertEquals(ModImportFailureKind.IDENTITY, failure.kind)
+        val rt2 = File(File(tmp, "mods"), ModRuntimeAssembly.RT2_MANIFEST_DIR_NAME)
+        assertFalse("失败不得落下任何代码产物文件", File(rt2, "code").walkTopDown().any { it.isFile })
+        assertTrue("失败不得残留 tmp：${rt2ResidueOf(tmp)}", rt2ResidueOf(tmp).isEmpty())
+    }
+
+    @Test
+    fun `代码产物面——无声明时回退内层 manifest 身份并通过`() {
+        val tmp = tempDir()
+        val controller = controllerIn(tmp, contextOf())
+        val packageId = controller.packageIdFor(listOf(PATCH_DISK_NAME))
+        // 新语义：`eratw-pack.json` 未声明 packageId ⇒ 运行期身份回退内层 manifest 的 packageId，
+        // 与内容派生的磁盘 id 无关 —— 故这里用与磁盘 id 不同的内层身份也应当通过并写进身份侧车。
+        val innerId = "kojo-deadbeef"
+        val zip = zipOf(
+            PATCH_DISK_NAME to patchSource.toByteArray(Charsets.UTF_8),
+            CODE_MOD_ENTRY to codeModZip(innerId),
+        )
+        importedDetailOf(controller.import(listOf(PickedModFile("kojo_fallback.ZIP", zip))))
+        val rt2 = File(File(tmp, "mods"), ModRuntimeAssembly.RT2_MANIFEST_DIR_NAME)
+        assertEquals(
+            "身份侧车应记回退后的内层身份（磁盘命名空间仍是 kojo-<8hex>）",
+            CodeIdSidecar.Bound(innerId),
+            ModCodeIdentity.read(rt2, packageId),
+        )
+        assertEquals("代码产物仍按磁盘命名空间落盘", 1, ModCodeStore(rt2).list(packageId).size)
+        assertTrue("正常路径不得残留 tmp：${rt2ResidueOf(tmp)}", rt2ResidueOf(tmp).isEmpty())
+    }
+
+    @Test
+    fun `代码产物面——普通口上包零副作用：不建 code 目录`() {
+        val tmp = tempDir()
+        val controller = controllerIn(tmp, contextOf())
+        importPatchSource(controller)
+        val rt2 = File(File(tmp, "mods"), ModRuntimeAssembly.RT2_MANIFEST_DIR_NAME)
+        assertFalse("没有 code.mod 的普通包不得新建 code/", File(rt2, "code").exists())
+    }
+
+    @Test
+    fun `代码产物面——只有 code 产物没有口上源的 zip 整包拒导（STORAGE）`() {
+        val tmp = tempDir()
+        val controller = controllerIn(tmp, contextOf())
+        val zip = zipOf(CODE_MOD_ENTRY to codeModZip("kojo-1a2b3c4d"))
+        val outcome = controller.import(listOf(PickedModFile("kojo_asset.ZIP", zip)))
+        val failure = outcome as? ModImportOutcome.Failed
+            ?: throw AssertionError("无口上源却声明代码产物应整包失败，实为 $outcome")
+        assertEquals(ModImportFailureKind.STORAGE, failure.kind)
+    }
+
+    // ------------------------------------------------------------------
+    // 判据 8：⑤‴ 角色模板落盘失败——旁挂媒体暂存面必须随失败整树回收（M1-001）
+    // ------------------------------------------------------------------
+
+    /** `eratw-pack.json` 带 `resources` 声明（媒体面随包投递）的最小元数据。 */
+    private val mediaPackMetaJson =
+        "{\"schema\":1,\"packageId\":\"eratw.demo\",\"version\":\"1.0\",\"resources\":\"demo\"}"
+
+    private val mediaPng = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3)
+
+    @Test
+    fun `角色模板落盘失败——媒体暂存目录随失败整树回收不留tmp`() {
+        val tmp = tempDir()
+        val controller = controllerIn(tmp, contextOf())
+        val zip = zipOf(
+            "KOJO_MEDIA_C.ERB" to "@B_HELLO_MC\nCALL A_ONE(3)\nRETURN 0\n".toByteArray(Charsets.UTF_8),
+            PACK_META_ENTRY_NAME to mediaPackMetaJson.toByteArray(Charsets.UTF_8),
+            "resources/mod/demo/a.png" to mediaPng,
+            "CSV/Chara/Chara999.csv" to "番号,999,\n".toByteArray(Charsets.UTF_8),
+        )
+        val packageId = controller.packageIdFor(listOf("KOJO_MEDIA_C.ERB"))
+        // 用一个普通文件占住 `<pkg>.chara` 落盘路径：⑤‴ 的 ensureArtifactDir 建不出目录必抛
+        // IOException——可控地走进 chara 落盘失败路径，不靠磁盘故障注入。
+        val rt2 = File(File(tmp, "mods"), ModRuntimeAssembly.RT2_MANIFEST_DIR_NAME)
+        val charaBlocker = File(rt2, packageId + ".chara")
+        assertTrue(charaBlocker.parentFile!!.mkdirs() || charaBlocker.parentFile!!.isDirectory)
+        charaBlocker.writeBytes(byteArrayOf(1))
+
+        val outcome = controller.import(listOf(PickedModFile("kojo_media_c.ZIP", zip)))
+
+        val failure = outcome as? ModImportOutcome.Failed
+            ?: throw AssertionError("chara 落盘路径被文件占住应整包 STORAGE 失败，实为 $outcome")
+        assertEquals(ModImportFailureKind.STORAGE, failure.kind)
+        assertTrue("失败消息不得为空：${failure.message}", failure.message.isNotEmpty())
+        assertEquals(
+            "失败必须把旁挂媒体暂存面一起回收（mods/rt2 不得留媒体 tmp 目录）：${rt2ResidueOf(tmp)}",
+            emptyList<String>(),
+            rt2ResidueOf(tmp),
+        )
+        assertFalse("回收不等于提交：媒体文件不得就位", File(tmp, "resources/mod/demo/a.png").exists())
+    }
+
+    // ------------------------------------------------------------------
+    // A1 负控：chara 落盘失败 ⇒ 四件套仍是旧版（前移后的 fail-closed 边界）
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `A1 负控——chara 落盘失败时四件套仍是首次导入的旧版且成功页不出现`() {
+        val tmp = tempDir()
+        val controller = controllerIn(tmp, contextOf())
+        val packageId = controller.packageIdFor(listOf(PATCH_DISK_NAME))
+        val rt2 = File(File(tmp, "mods"), ModRuntimeAssembly.RT2_MANIFEST_DIR_NAME)
+
+        // 首次导入（无 chara 模板）：四件套正常落盘，记下旧版四件字节。
+        val first = zipOf(PATCH_DISK_NAME to patchSource.toByteArray(Charsets.UTF_8))
+        importedDetailOf(controller.import(listOf(PickedModFile("kojo_a1_first.ZIP", first))))
+        val four = listOf(
+            packageId + ModPackageInventory.SOURCES_EXTENSION,
+            packageId + ModPackageInventory.FINGERPRINT_EXTENSION,
+            packageId + ModPackageInventory.MANIFEST_EXTENSION,
+            packageId + ModPackageInventory.MODULE_EXTENSION,
+        )
+        val oldBytes = four.map { File(rt2, it).readBytes() }
+        assertTrue("前置：四件套已落盘", four.all { File(rt2, it).isFile })
+
+        // 二次导入同包 + 带 chara 模板，但用普通文件占住 `<pkg>.chara` 落盘路径 ⇒
+        // ⑤‴ chara 相位抛 IOException。A1 前移后该相位在四件套提交**之前**，故四件套必须不动。
+        val second = zipOf(
+            PATCH_DISK_NAME to patchSource.toByteArray(Charsets.UTF_8),
+            "CSV/Chara/Chara999.csv" to "番号,999,\n".toByteArray(Charsets.UTF_8),
+        )
+        val charaBlocker = File(rt2, packageId + ".chara")
+        assertTrue(charaBlocker.parentFile!!.mkdirs() || charaBlocker.parentFile!!.isDirectory)
+        charaBlocker.writeBytes(byteArrayOf(1))
+
+        val outcome = controller.import(listOf(PickedModFile("kojo_a1_second.ZIP", second)))
+        assertTrue("chara 落盘失败必须整包失败，实为 $outcome", outcome is ModImportOutcome.Failed)
+
+        // 四件套逐字节仍是旧版：失败没有把本次产物换上去。
+        four.forEachIndexed { i, name ->
+            assertArrayEquals("A1：四件套第 $i 件 $name 必须仍是旧版", oldBytes[i], File(rt2, name).readBytes())
+        }
+        // 文案不再谎称「已回滚」：chara 失败走 artifactSaveFailedFormat，本就不含回滚字样。
+        val message = (outcome as ModImportOutcome.Failed).message
+        assertFalse("失败文案不得声称本次导入已回滚：$message", message.contains("已回滚"))
+    }
+
+    // ------------------------------------------------------------------
+    // A1 负控：四件套 commit 失败 ⇒ 代码产物面对称恢复、无坏引用（undo-log）
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `A1 负控——四件套提交失败时代码产物面恢复旧版且codeid与地址键自洽`() {
+        val tmp = tempDir()
+        val controller = controllerIn(tmp, contextOf())
+        val packageId = controller.packageIdFor(listOf(PATCH_DISK_NAME))
+        val rt2 = File(File(tmp, "mods"), ModRuntimeAssembly.RT2_MANIFEST_DIR_NAME)
+
+        // 首次导入 v1（旧版本）：代码产物 + .codeid 落盘成功。
+        val first = zipOf(
+            PATCH_DISK_NAME to patchSource.toByteArray(Charsets.UTF_8),
+            PACK_META_ENTRY_NAME to packMetaJson(V1_RUNTIME_ID),
+            CODE_MOD_ENTRY to codeV1Bytes(V1_RUNTIME_ID),
+        )
+        importedDetailOf(controller.import(listOf(PickedModFile("kojo_face_v1.ZIP", first))))
+        val oldArtifacts = ModCodeStore(rt2).list(packageId).map { it.file.readBytes() }
+        val oldNames = ModCodeStore(rt2).list(packageId).map { it.file.name }
+        assertEquals("前置：旧版代码产物 1 件", 1, oldArtifacts.size)
+        val oldIdentity = ModCodeIdentity.read(rt2, packageId)
+        assertEquals("前置：.codeid 记 v1 身份", CodeIdSidecar.Bound(V1_RUNTIME_ID), oldIdentity)
+
+        // 二次导入 v2 + 注入四件套 commit 失败（第一次换名就抛）。commit 前 v2 代码产物已
+        // finalize（写新 .codeid + prune 旧 v1），失败支必须靠 undo-log 把 v1 与旧 .codeid 写回。
+        val second = zipOf(
+            PATCH_DISK_NAME to patchSource.toByteArray(Charsets.UTF_8),
+            PACK_META_ENTRY_NAME to packMetaJson(V2_RUNTIME_ID),
+            CODE_MOD_ENTRY to codeV2Bytes(V2_RUNTIME_ID),
+        )
+        var moveCalls = 0
+        val failingMove: (File, File) -> Unit = { _, _ ->
+            moveCalls++
+            throw IOException("注入：四件套提交第 $moveCalls 次换名失败")
+        }
+        val outcome = controller.import(listOf(PickedModFile("kojo_face_v2.ZIP", second)), fourPieceMove = failingMove)
+        assertTrue("四件套提交失败必须整包失败，实为 $outcome", outcome is ModImportOutcome.Failed)
+        assertTrue("注入缝必须真的触发了 commit 换名", moveCalls > 0)
+
+        // 判据：代码产物面回到 v1（字节 + 地址键名逐字），.codeid 与地址键自洽（仍指 v1 身份）。
+        val afterArtifacts = ModCodeStore(rt2).list(packageId)
+        assertEquals("失败后代码产物仍是 1 件 v1（新地址键成孤儿不得留）", 1, afterArtifacts.size)
+        assertEquals("失败后地址键名回到旧版", oldNames, afterArtifacts.map { it.file.name })
+        assertArrayEquals("失败后代码产物字节回到旧版", oldArtifacts.single(), afterArtifacts.single().file.readBytes())
+        assertEquals("失败后 .codeid 回到旧身份（无坏引用）", oldIdentity, ModCodeIdentity.read(rt2, packageId))
+        // 四件套也逐字节是旧版（A1 前移 + 事务回滚）。
+        val four = listOf(
+            packageId + ModPackageInventory.SOURCES_EXTENSION,
+            packageId + ModPackageInventory.FINGERPRINT_EXTENSION,
+            packageId + ModPackageInventory.MANIFEST_EXTENSION,
+            packageId + ModPackageInventory.MODULE_EXTENSION,
+        )
+        assertTrue("失败后四件套仍全在", four.all { File(rt2, it).isFile })
+        assertFalse("成功页判据：失败 outcome 不是 Imported", outcome is ModImportOutcome.Imported)
+    }
+
+    /** 与 [codeModZip] 同形、仅 dex 字节不同的 v1/v2 代码产物，确保 sha 地址键不同。 */
+    private fun codeV1Bytes(packageId: String): ByteArray = codeModZipWithDex(packageId, byteArrayOf(1, 1, 1, 1))
+    private fun codeV2Bytes(packageId: String): ByteArray = codeModZipWithDex(packageId, byteArrayOf(2, 2, 2, 2))
+    private fun codeModZipWithDex(packageId: String, dex: ByteArray): ByteArray = zipOf(
+        "classes.dex" to dex,
+        "manifest.json" to
+            """{"packageId":"$packageId","version":"1","apiVersion":1}""".toByteArray(Charsets.UTF_8),
+    )
+
+    // ------------------------------------------------------------------
+    // B1 取消（裁定 A）：边界停 / 过写盘边界无效 / 折成取消事件（不落失败面）
+    // ------------------------------------------------------------------
+
+    /**
+     * 带取消令牌的控制器，并在**真实链自己进入 [stage] 时**请求取消。
+     *
+     * 用进度出口来触发，而不是睡线程或定时器：相位进入是确定性事件，用例因此没有时间窗，
+     * 也不会因为机器快慢而偶发（判定发生在链内，不是测试内）。
+     */
+    private fun controllerThatCancelsAt(tmp: File, stage: ModImportStage): ModImportController {
+        val token = ModImportCancellation()
+        return ModImportController(
+            modStore = ModStore(File(tmp, "mods")),
+            baseSource = { contextOf() },
+            gameRoot = tmp,
+            onProgress = { progress -> if (progress.stage == stage) token.request() },
+            cancellation = token,
+        )
+    }
+
+    @Test
+    fun `取消在编译相位生效——抛取消异常且 mods 下零产物`() {
+        val tmp = tempDir()
+        val controller = controllerThatCancelsAt(tmp, ModImportStage.COMPILE)
+        try {
+            controller.import(listOf(PickedModFile(PATCH_DISK_NAME, patchSource.toByteArray(Charsets.UTF_8))))
+            fail("编译相位请求的取消必须在下一个相位边界抛出（判据①：取消后盘上零残留）")
+        } catch (expected: ModImportCancelledException) {
+            // 预期：取消是控制流，不是 ModImportOutcome.Failed（失败面归"包坏了"）
+        }
+        val mods = File(tmp, "mods")
+        assertFalse("取消后不许留留档源", File(mods, PATCH_DISK_NAME).exists())
+        assertFalse("取消后不许建 mods/rt2 产物", File(mods, "rt2").exists())
+    }
+
+    @Test
+    fun `取消过晚——写盘段之后再请求无效 导入照常成功`() {
+        val tmp = tempDir()
+        val controller = controllerThatCancelsAt(tmp, ModImportStage.WRITE)
+        val outcome = controller.import(listOf(PickedModFile(PATCH_DISK_NAME, patchSource.toByteArray(Charsets.UTF_8))))
+        assertTrue(
+            "过了写盘边界的取消必须无效（判据②）：盘上已是新包，报取消就是撒谎。实为 $outcome",
+            outcome is ModImportOutcome.Imported,
+        )
+        val packageId = controller.packageIdFor(listOf(PATCH_DISK_NAME))
+        val rt2 = File(File(tmp, "mods"), "rt2")
+        assertTrue(
+            "取消作废后产物照常落齐（.erbm + manifest）",
+            File(rt2, packageId + ModPackageInventory.MODULE_EXTENSION).isFile &&
+                File(rt2, packageId + ModPackageInventory.MANIFEST_EXTENSION).isFile,
+        )
+    }
+
+    @Test
+    fun `取消经 dispatcher 折成 ImportCancelled 事件 不产失败事件`() {
+        val tmp = tempDir()
+        val controller = controllerThatCancelsAt(tmp, ModImportStage.COMPILE)
+        val request = ModImportRequest(
+            picked = listOf(PickedModFile(PATCH_DISK_NAME, patchSource.toByteArray(Charsets.UTF_8))),
+            readErrors = emptyList(),
+            copy = ModImportCopy.ZH,
+            modRuntimeEnabled = true,
+            codeGateEnabled = true,
+        )
+        val event = modImportEventFor(request, controller, null)
+        assertTrue(
+            "取消必须折成 ImportCancelled（不产失败事件、不产结果事件）。实为 $event",
+            event is ModImportEvent.ImportCancelled,
+        )
+    }
+
+    @Test
+    fun `批导入的封印只作用于当前一项 后续项仍可取消`() {
+        val tmp = tempDir()
+        val token = ModImportCancellation()
+        var unpackSeen = 0
+        val controller = ModImportController(
+            modStore = ModStore(File(tmp, "mods")),
+            baseSource = { contextOf() },
+            gameRoot = tmp,
+            onProgress = { progress ->
+                // 第 2 项开始解包时才请求取消：此时第 1 项早已整条跑完（子令牌封印过、父令牌没有）。
+                if (progress.stage == ModImportStage.UNPACK && ++unpackSeen == 2) token.request()
+            },
+            cancellation = token,
+        )
+        val outcome = controller.importBatch(
+            listOf(
+                PickedModFile("A.zip", zipOf("A_PATCH.ERB" to patchSource.toByteArray(Charsets.UTF_8))),
+                PickedModFile("B.zip", zipOf("B_PATCH.ERB" to patchSource.toByteArray(Charsets.UTF_8))),
+            ),
+        )
+        assertTrue("第 2 项必须被取消（第 1 项封印令牌不许连坐后续项）", outcome.cancelled)
+        assertEquals("第 1 项已独立提交，不回退", 1, outcome.succeededCount)
+        assertEquals("取消项不入 items（取消不是失败，也不产生事务结果）", 1, outcome.items.size)
+        assertEquals("留下的那一项是第 1 个包", "A.zip", outcome.items.single().zipName)
+    }
+
+    // ------------------------------------------------------------------
+    // C2 前置依赖（装入前体检）：门口拒 / 盘上零改动 / 装上前置后可导 / 声明随产物进 manifest
+    // ------------------------------------------------------------------
+
+    /** 带 `requires` 声明的口上包 zip（声明面与源同包，导入端只读 pack.json）。 */
+    private fun depZip(requiresJson: String): ByteArray = zipOf(
+        "A_PATCH.ERB" to patchSource.toByteArray(Charsets.UTF_8),
+        "eratw-pack.json" to
+            """{"schema":1,"packageId":"author.depmod","version":"1","requires":[$requiresJson]}"""
+                .toByteArray(Charsets.UTF_8),
+    )
+
+    @Test
+    fun `缺前置在门口拒绝——DEPENDENCY 盘上零改动 装上前置后同一包可导`() {
+        val tmp = tempDir()
+        val controller = controllerIn(tmp, contextOf())
+        val mods = File(tmp, "mods")
+        val rt2 = File(mods, "rt2")
+
+        // ① 缺前置：拒在编译之前 ⇒ 源留档与 rt2 产物都不许出现（fail-closed、零落盘）。
+        val rejected = controller.import(listOf(PickedModFile("dep.zip", depZip("\"eratw.nope\""))))
+        val failure = rejected as? ModImportOutcome.Failed
+            ?: throw AssertionError("缺前置必须被拒（fail-closed），实为 $rejected")
+        assertEquals(ModImportFailureKind.DEPENDENCY, failure.kind)
+        assertTrue("文案要点名缺的是哪个包：${failure.message}", failure.message.contains("eratw.nope"))
+        assertFalse("拒装时不许留档源", File(mods, "A_PATCH.ERB").exists())
+        assertFalse("拒装时不许建 mods/rt2", rt2.exists())
+
+        // ② 装上前置：盘上出现该 packageId 的 manifest 即算在场（在场口径 = 已装 manifest 的
+        // packageId）。用一次真实导入的 descriptor 改身份写出，避免手拼 manifest 格式。
+        val plain = controller.import(listOf(PickedModFile("A_PATCH.ERB", patchSource.toByteArray(Charsets.UTF_8))))
+        val detail = (plain as? ModImportOutcome.Imported)?.detail
+            ?: throw AssertionError("自身包应能导入，实为 $plain")
+        val ownId = detail.patchFileName.removeSuffix(ModPackageInventory.MODULE_EXTENSION)
+        val ownManifest = File(rt2, ownId + ModPackageInventory.MANIFEST_EXTENSION)
+        val descriptor = ManifestCodec.decode(ownManifest.readBytes())
+        File(rt2, "eratw.nope" + ModPackageInventory.MANIFEST_EXTENSION)
+            .writeBytes(ManifestCodec.encode(descriptor.copy(packageId = "eratw.nope")))
+
+        // ③ 同一个包再导：前置在场 ⇒ 放行，且声明随产物进 manifest（装配期同源判据的输入面）。
+        val accepted = controller.import(listOf(PickedModFile("dep.zip", depZip("\"eratw.nope\""))))
+        assertTrue("前置在场后同一个包必须可导，实为 $accepted", accepted is ModImportOutcome.Imported)
+        val written = ManifestCodec.decode(ownManifest.readBytes())
+        assertEquals("依赖声明必须原样随产物进 manifest", listOf("eratw.nope"), written.requires)
+    }
+
+    @Test
+    fun `依赖声明无法解析时同样在门口拒绝——DEPENDENCY 且盘上零改动`() {
+        val tmp = tempDir()
+        val controller = controllerIn(tmp, contextOf())
+        // 非字符串条目（`[123]`）：形状就坏了，连「猜着放行」的余地都没有 —— 读不准不能退化空依赖。
+        val rejected = controller.import(listOf(PickedModFile("dep.zip", depZip("123"))))
+        val failure = rejected as? ModImportOutcome.Failed
+            ?: throw AssertionError("坏依赖声明必须被拒（读不准就不能猜着放行），实为 $rejected")
+        assertEquals(ModImportFailureKind.DEPENDENCY, failure.kind)
+        assertTrue("文案要点名是声明坏了：${failure.message}", failure.message.contains("requires"))
+        assertFalse("拒装时不许建 mods/rt2", File(File(tmp, "mods"), "rt2").exists())
+    }
+
     private companion object {
+        /** 补丁唯一落盘名：同一常量 ⇒ 同一 packageId，第二次起就是「覆盖同包」。 */
+        private const val PATCH_DISK_NAME = "KOJO_PATCH.ERB"
+
+        /** A1 负控两版代码产物的运行期身份（声明在 pack.json，写进 .codeid），必须不同。 */
+        private const val V1_RUNTIME_ID = "kojo-facev1"
+        private const val V2_RUNTIME_ID = "kojo-facev2"
+
+        /** 代码包运行期身份的声明值（`eratw-pack.json.packageId`）。 */
+        private const val DECLARED_CODE_ID = "author.codemod"
+
         /** 合成 base sha（64 位小写十六进制；装载端到端用例里与补丁头逐字一致）。 */
         private val BASE_SHA = "a".repeat(64)
     }

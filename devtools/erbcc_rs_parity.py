@@ -2,10 +2,7 @@
 # -*- coding: utf-8 -*-
 """erbcc Rust 化波的双跑对拍闸 + 每台机基准重生成 + ERBCC_CLASSPATH 产出方。
 
-RUST1-B `rust-gradle` 车道的入口脚本（内部契约文档未随公开仓发布）。
-
-公开分仓布局：`core-vm` / `render` / `tools/erbcc*` / `fixtures` 都在姐妹仓 `../Kotera`。
-本脚本的跨仓路径默认指向 `../Kotera`，可用环境变量 `ERATW_KCORE_ROOT` 覆盖。
+RUST1-B `rust-gradle` 车道的入口脚本（契约 `docs/agent/CONTRACT-RUST1.md` §7）。
 Kotlin 侧/`src/*.rs` 一个字节都不碰：本脚本只是**编排 + 读数**，判据全部落在
 「两侧产物文件的 sha256 逐字节相等」上。
 
@@ -23,7 +20,7 @@ regen      在**当前机器**重跑并写回 tests/data/rust-manifest/ 、tests
            rust-roundtrip 档的产出方是 tests/roundtrip_parity.rs 里的 regen_roundtrip_baseline
            格（显式开关 ERBCC_RS_REGEN_ROUNDTRIP=1 才写盘、dry 只打印；未置位时该格自跳过，
            默认闸逐字节行为不变）—— 本脚本只调用 cargo 并校验落盘，基准字节全部出自真 Kotlin 腿。
-           --lane rust-full 另录**本机**全量基准（../Kotera/tools/erbcc-rs/build/baseline/，不入库，
+           --lane rust-full 另录**本机**全量基准（tools/erbcc-rs/build/baseline/，不入库，
            约 80 s）：全量 compileCorpus 腿 + Kotlin `check` 原始 stdout（自动剥结尾 \r\n，
            -Pout/-Pcorpus 一律绝对化）—— 改过 core-vm 之后不补这一档，
            freshness_parity 的全量第二读数就红在一个旧 digest 上。
@@ -55,7 +52,7 @@ selftest   反向证明：造一个被篡改的「假 Rust 腿」与一条错的
   语料是 13 个 fixture 改名 `PARITY_*.ERB` 的副本（与 `tests/compile_parity.rs:37-51,72-75`
   同法），旁边补空 `CSV/`（Gradle 把 `<gameRoot>/CSV` 声明成输入）。
 
-## 环境（开发机，统一 ./gradlew）
+## 环境（开发机 A 机，AGENTS.md §5）
 
 `JAVA_HOME` 指到工具链 JDK；全量档 `--corpus` 用 `$ERATW_CORPUS`（必须指到 ERB 子树）。
 """
@@ -74,11 +71,8 @@ import time
 # ---------------------------------------------------------------- 路径常量
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-APP_ROOT = os.path.dirname(HERE)                       # <worktree>/eratw-pocket
-# 公开分仓布局：引擎侧工具/夹具在姐妹仓 Kotera；可用 ERATW_KCORE_ROOT 覆盖。
-KCORE_ROOT = (os.environ.get("ERATW_KCORE_ROOT") or
-              os.path.join(os.path.dirname(APP_ROOT), "Kotera"))
-RS_DIR = os.path.join(KCORE_ROOT, "tools", "erbcc-rs")
+APP_ROOT = os.path.dirname(HERE)                       # <worktree>/eratw-android
+RS_DIR = os.path.join(APP_ROOT, "tools", "erbcc-rs")
 DATA_DIR = os.path.join(RS_DIR, "tests", "data")
 MANIFEST_DATA = os.path.join(DATA_DIR, "rust-manifest")
 KERNEL_BASELINE = os.path.join(DATA_DIR, "rust-kernel", "parity-baseline-sha256.txt")
@@ -98,8 +92,8 @@ ROUNDTRIP_FILES = [
     "tamper/truncated-erbc.expect.txt",
 ]
 SMALL_CORPUS = os.path.join(MANIFEST_DATA, "corpus")
-GOLDEN_DIR = os.path.join(KCORE_ROOT, "fixtures", "golden")
-INSTALL_LIB = os.path.join(KCORE_ROOT, "tools", "erbcc", "build", "install", "erbcc", "lib")
+GOLDEN_DIR = os.path.join(APP_ROOT, "fixtures", "golden")
+INSTALL_LIB = os.path.join(APP_ROOT, "tools", "erbcc", "build", "install", "erbcc", "lib")
 GRADLEW_BAT = os.path.join(APP_ROOT, "gradlew.bat")
 DRIVER_BUILD = os.path.join(RS_DIR, "build", "parity-driver")   # 已 gitignore（build/）
 
@@ -109,9 +103,9 @@ THREE = FOUR[:3]
 
 MAIN_CLASS = "com.eratw.port.erbcc.MainKt"
 JVM_OPTS = ["-Dsun.stdout.encoding=UTF-8", "-Dsun.stderr.encoding=UTF-8"]
-COMPILE_HEAP_OPT = "-Xmx6g"          # 与 ../Kotera/tools/erbcc/build.gradle.kts:40 同尺
-INSTALL_DIST_HINT = "cd ../Kotera && ./gradlew --configure-on-demand :tools:erbcc:installDist"
-CARGO_BUILD_HINT = "cd ../Kotera/tools/erbcc-rs && cargo build --release --bin erbcc"
+COMPILE_HEAP_OPT = "-Xmx6g"          # 与 tools/erbcc/build.gradle.kts:40 同尺
+INSTALL_DIST_HINT = "./gradlew --configure-on-demand :tools:erbcc:installDist"
+CARGO_BUILD_HINT = "cd tools/erbcc-rs && cargo build --release --bin erbcc"
 
 # 与 tests/compile_parity.rs:37-51 同一张表（改名规则 :72-75）
 GOLDEN_NAMES = [
@@ -308,8 +302,39 @@ def first_byte_diff(a: bytes, b: bytes) -> int:
     return n if len(a) != len(b) else -1
 
 
-def compare_dirs(kotlin_dir: str, rust_dir: str, expect_file: str | None) -> None:
-    """四件套逐个 sha256 全等 + 可选 --expect 登记对照；红则抛 ParityFail（点名首个差异）。"""
+def firstdiff_exe() -> str | None:
+    """`firstdiff` 二进制的落点（Cargo release 目录，与 semdiff/erbcc 同处）。
+
+    没有就说清楚怎么产（`cargo build --release --bin firstdiff`），不静默降级成
+    「只报字节偏移」——降级会让调用方以为拿到了定位。
+    """
+    for cand in (
+        os.path.join(RS_DIR, "target", "release", "firstdiff.exe"),
+        os.path.join(RS_DIR, "target", "release", "firstdiff"),
+    ):
+        if os.path.isfile(cand):
+            return cand
+    return None
+
+
+def describe_first_diff(kotlin_dir: str, rust_dir: str) -> str:
+    """对不等的两腿产物跑 `firstdiff`，把「段/函数/pc/行/两侧指令字」拼进失败信息。"""
+    exe = firstdiff_exe()
+    if not exe:
+        return ("\n  首个差异定位需要 firstdiff：cargo build --release --bin firstdiff"
+                "（tools/erbcc-rs）")
+    r = run_capture([exe, kotlin_dir, rust_dir], cwd=APP_ROOT)
+    text = (decode(r.stdout) + decode(r.stderr)).strip()
+    if not text:
+        return f"\n  firstdiff 退出码 {r.returncode} 且无输出"
+    return "\n" + "\n".join("  " + line for line in text.splitlines())
+
+
+def compare_dirs(kotlin_dir: str, rust_dir: str, expect_file: str | None,
+                 first_diff: bool = False) -> None:
+    """四件套逐个 sha256 全等 + 可选 --expect 登记对照；红则抛 ParityFail（点名首个差异）。
+    `first_diff=True` 时再叠一层 `firstdiff` 定位（段/函数/pc/行/两侧指令字）。
+    """
     ka_rows = four_piece(kotlin_dir)
     ra_rows = four_piece(rust_dir)
     log("四件套读数（Kotlin 腿 vs Rust 腿）：")
@@ -330,8 +355,11 @@ def compare_dirs(kotlin_dir: str, rust_dir: str, expect_file: str | None) -> Non
             b = open(rp, "rb").read()
             off = first_byte_diff(a, b)
             detail = f"；首个字节差在偏移 {off}（A 长 {len(a)} / B 长 {len(b)}）"
+        locate = ""
+        if first_diff:
+            locate = describe_first_diff(kotlin_dir, rust_dir)
         raise ParityFail(
-            f"双跑不一致：{len(diffs)}/4 件不等，首个差异 = {first}{detail}\n"
+            f"双跑不一致：{len(diffs)}/4 件不等，首个差异 = {first}{detail}{locate}\n"
             f"  期望（Kotlin 腿）: {kp}\n  实际（Rust 腿）  : {rp}"
         )
     if expect_file:
@@ -404,7 +432,7 @@ def cmd_parity(ns: argparse.Namespace) -> int:
             fake_compile_leg(ns.rust_exe, corpus, r_dir)
         else:
             rust_compile_leg(rust_exe, classpath, corpus, r_dir, ns.limit, "parity")
-        compare_dirs(k_dir, r_dir, ns.expect)
+        compare_dirs(k_dir, r_dir, ns.expect, ns.first_diff)
     finally:
         if ns.keep:
             log(f"--keep：产物留在 {base_out}")
@@ -449,7 +477,7 @@ def cmd_classpath(ns: argparse.Namespace) -> int:
         log(SEPARATOR.join(jars))
     else:
         out_file = ns.out_file or winpath(os.path.join(
-            APP_ROOT, "build", "erbcc-rs-classpath.txt"))
+            APP_ROOT, "tools", "erbcc", "build", "erbcc-rs-classpath.txt"))
         os.makedirs(os.path.dirname(out_file), exist_ok=True)
         with open(out_file, "w", encoding="utf-8", newline="\n") as f:
             f.write("\n".join(jars) + "\n")
@@ -457,7 +485,7 @@ def cmd_classpath(ns: argparse.Namespace) -> int:
     log("接线：")
     if os.name == "nt":
         log('  cmd : set "ERBCC_CLASSPATH=' + (ns.out_file or winpath(os.path.join(
-            APP_ROOT, "build", "erbcc-rs-classpath.txt"))) + '"'
+            APP_ROOT, "tools", "erbcc", "build", "erbcc-rs-classpath.txt"))) + '"'
             if ns.mode != "direct" else '  cmd : set "ERBCC_CLASSPATH=' + SEPARATOR.join(jars) + '"')
         log('  bash: export ERBCC_CLASSPATH="<上面那条的值>"')
     return 0
@@ -806,7 +834,7 @@ def regen_rust_full(java: str, classpath: str, dry: bool) -> list[tuple[str, str
 
     两个实测坑在这里挡住（2026-11-01 收编 1101 挖虫波时各踩一次）：
     - `-Pout`/`-Pcorpus` 是**相对 `:tools:erbcc` 工程目录**解析的 —— 给相对 `-Pout` 会落成
-      `../Kotera/tools/erbcc/tools/erbcc-rs/build/...`，得手动搬。这里一律先 `abspath` 再 `winpath`。
+      `tools/erbcc/tools/erbcc-rs/build/...`，得手动搬。这里一律先 `abspath` 再 `winpath`。
     - Windows 上 Kotlin 的 stdout 结尾带 `\r\n`，而 `full_corpus_artifact_verdict_matches_kotlin`
       拿 `report.summary()`（无结尾换行）逐字节比 —— 不剥掉就差一个换行红。
     """
@@ -849,7 +877,7 @@ def regen_rust_full(java: str, classpath: str, dry: bool) -> list[tuple[str, str
 
 
 def display_rel(path: str) -> str:
-    """表格里显示成相对 Kotera `tools/erbcc-rs` 的路径（全量基准不在 tests/data 下）。"""
+    """表格里显示成相对 `tools/erbcc-rs` 的路径（全量基准不在 tests/data 下）。"""
     try:
         return os.path.relpath(path, RS_DIR).replace("\\", "/")
     except ValueError:
@@ -877,10 +905,10 @@ def cmd_regen(ns: argparse.Namespace) -> int:
         log(f"dry-run：{len(changed)} 个文件会与现状不同（未写盘）。")
     else:
         log(f"重生成完成：{len(all_rows)} 个基准文件写回，其中 {len(changed)} 个内容有变。")
-        log("下一步（闸 2 的实质自证）：cd ../Kotera/tools/erbcc-rs && cargo test --test digest_parity "
+        log("下一步（闸 2 的实质自证）：cd tools/erbcc-rs && cargo test --test digest_parity "
             "--test manifest_parity --test freshness_parity   # 期望 17/0，且上表全部「不变」或「仅路径行」")
         if ns.lane in ("all", "rust-roundtrip"):
-            log("下一步（rust-roundtrip 自证）：cd ../Kotera/tools/erbcc-rs && cargo test --test roundtrip_parity "
+            log("下一步（rust-roundtrip 自证）：cd tools/erbcc-rs && cargo test --test roundtrip_parity "
                 "  # 期望 17/0（16 格入库闸 + 开关格未置位自跳过），且上表 tamper 三件套**成套**「不变」")
         if ns.lane in ("all", "rust-manifest", "rust-kernel", "rust-roundtrip"):
             log("提醒：`compiler-digest` 变了 ⇒ 本机全量基准（gitignore 面）同样作废，"
@@ -1018,6 +1046,8 @@ def build_parser() -> argparse.ArgumentParser:
     pp.add_argument("--classpath-file", dest="classpath_file", help="同上，显式文件态")
     pp.add_argument("--rust-exe", help="覆盖 Rust CLI 路径（selftest 用它挂假腿）")
     pp.add_argument("--keep", action="store_true", help="保留临时产物（默认跑完删除）")
+    pp.add_argument("--first-diff", dest="first_diff", action="store_true",
+                    help="红时叠一层 firstdiff 定位（段/函数/pc/行/两侧指令字；需先 cargo build --release --bin firstdiff）")
     pp.set_defaults(fn=cmd_parity)
 
     rp = sub.add_parser("regen", help="在当前机器重生成 tests/data 基准并打印新旧 sha 对照")
@@ -1035,7 +1065,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     cp = sub.add_parser("classpath", help="ERBCC_CLASSPATH 的产出方（installDist → classpath 文件或直接串）")
     cp.add_argument("--mode", choices=["file", "direct"], default="file")
-    cp.add_argument("--out-file", dest="out_file", help="classpath 文件落点（默认本仓 build/erbcc-rs-classpath.txt）")
+    cp.add_argument("--out-file", dest="out_file", help="classpath 文件落点（默认 tools/erbcc/build/erbcc-rs-classpath.txt）")
     cp.add_argument("--no-build", action="store_true", help="跳过 :tools:erbcc:installDist（已确知产物新鲜时）")
     cp.set_defaults(fn=cmd_classpath)
 

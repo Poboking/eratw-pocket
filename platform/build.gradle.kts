@@ -43,6 +43,10 @@ kotlin {
 dependencies {
     // M5-A INPUT-BIND：手势/宏控制器直接复用 render/input 的预填-提交模型（纯 JVM）
     implementation("com.eratw.port:render")
+    // Wave 2A：Mod 领域纯 JVM 宿主机层。用 api 而不是 implementation —— 历史上
+    // `com.eratw.port.platform.storage.ModStore` 就在本模块的公开签名里，依赖 :platform 的
+    // 模块（含 :app）继续无感拿到它。模块间单向：:platform -> :mod-host -> :core-vm。
+    api(project(":mod-host"))
     // M5-B 起平台侧接 core 的音频接口（SoundSourceResolver / ChannelDecoder）与设置条目表；
     // core-vm 是纯 JVM 库，不反向依赖 platform，无环。
     implementation("com.eratw.port:core-vm")

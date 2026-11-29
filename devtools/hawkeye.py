@@ -28,7 +28,6 @@ from __future__ import annotations
 import base64
 import os
 import re
-import shutil
 import shlex
 import subprocess
 import sys
@@ -40,26 +39,32 @@ from PIL import Image, ImageChops
 def _shared_root() -> str:
     """共享根按主机名解析（AGENTS §1 同口径），环境变量 `ERATW_ROOT` 优先。
 
-    公开仓不内置个人机器路径：共享根只从 ERATW_ROOT 取，未设置时直接报错而不是猜路径。
+    2026-10-30 在 开发机 A 机实测：这里原先写死 开发机 B 的盘符（D 盘那个共享根），
+    在 C: 机上 `os.makedirs` 直接 PermissionError 退出 —— 工具在另一台机上根本起不来。
     """
     import platform
 
     env = os.environ.get("ERATW_ROOT")
     if env and os.path.isdir(env):
         return env
-    raise SystemExit("共享根未知：请设 ERATW_ROOT 环境变量后重跑")
+    host = platform.node().lower()
+    if host.startswith("haruki"):
+        return r"/nonexistent/work-root"
+    if host.startswith("homejia"):
+        return r"/nonexistent/work-root"
+    return r"/nonexistent/work-root"
 
 
 def _find_adb(root: str) -> str:
-    """adb 候选：共享根自带 → `ANDROID_HOME`/`ANDROID_SDK_ROOT` → PATH。"""
+    """adb 候选：仓库自带（开发机 B）→ `ANDROID_HOME`/`ANDROID_SDK_ROOT` → 本机实测路径。"""
+    import glob
+
     candidates = [os.path.join(root, ".tooling", "android-sdk", "platform-tools", "adb.exe")]
     for var in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
         home = os.environ.get(var)
         if home:
             candidates.append(os.path.join(home, "platform-tools", "adb.exe"))
-    found = shutil.which("adb")
-    if found:
-        candidates.append(found)
+    candidates += sorted(glob.glob(r"C:\Users\*\asdk\platform-tools\adb.exe"), key=len)
     for path in candidates:
         if os.path.isfile(path):
             return path

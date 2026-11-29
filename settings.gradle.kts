@@ -6,6 +6,7 @@
 // 模块：
 //   :render-canvas  Android 自绘 View 绑定（ConsoleScreen 命中/绘制）
 //   :platform       平台能力（资源解包 / 存档 / 音频 / 设置 / 字体绑定）
+//   :mod-host       Mod 宿主机层（ModStore / 三语文案表 / zip 闸 / 诊断面；纯 JVM）
 //   :app            Compose 壳层 + 装配 + 出包
 
 pluginManagement {
@@ -32,6 +33,8 @@ rootProject.name = "eratw-pocket"
 
 include(":render-canvas")
 include(":platform")
+// Mod 宿主机层：纯 kotlin.jvm，只吃 core-vm（依赖方向单向：platform / app 消费本模块）。
+include(":mod-host")
 include(":app")
 
 // 引擎仓：core-vm / render / tools:erbcc / sqlite-adapter / mod-* 都在这边。
@@ -47,5 +50,7 @@ includeBuild("../Kotera") {
         substitute(module("com.eratw.port:mod-family")).using(project(":mod-family"))
         substitute(module("com.eratw.port:mod-memory")).using(project(":mod-memory"))
         substitute(module("com.eratw.port:mod-livingworld")).using(project(":mod-livingworld"))
+        // 内置载体注册表由引擎仓扫描 @ModCarrier 生成，壳层只消费。
+        substitute(module("com.eratw.port:mod-registry")).using(project(":mod-registry"))
     }
 }

@@ -51,14 +51,22 @@ class RoutelessAssetFingerprintTest {
 
     @Test
     fun `family资产指纹逐字节不变`() {
-        // M5-4 刀 3 重钉后的首钉值（F2 路由声明 ABL/EXP/JUEL/CFLAG 进指纹渲染行）。
-        val pin = "a42e7277197d04de64822982c315cfb9d84a38290ca13c48452f8aaf61bdc509"
+        // 2026-11-29 重钉（追认 FAMDECOUPLE B4 `2ec8e0a05` 的资产变化，清主线既存红）：
+        // 该波把血统面并入 mod-family（`:mod-lineage` 作废），资产变量表 I3→I17 并新增
+        // linFather/linMother/linBirthDay/linGeneration/linBirthOrder/linGlobalBirthOrder，
+        // `LinkFingerprint.compute` 的 manifest 渲染行随之变化 —— 与本测试 KDoc 的判据
+        // （「资产被重钉时此处当场红」）一致。旧钉 a42e7277197d04de… 对应重钉前的资产。
+        // 该波只动资产声明段，实体/变量/内置面逐字节不变；同款先例 = 183467c72（memory 重钉）。
+        val pin = "ef913b72ba1c30cd8d93a238c309b43c7dac923e31ba8a5a7f6c57032c2b52a8"
         assertEquals(pin, fingerprintOf("eratw.family.manifest"))
     }
 
     @Test
     fun `memory资产指纹逐字节不变`() {
-        val pin = "970edd0cd58699048cbe62a7fdce10df412fe44b3207e2ad661b76dc598bcf52"
+        // MODDX4-B4（组装线）重钉：`@relationship-schemas` I1→I2 并追加 acquaintance 无向边声明，
+        // 派生资产 eratw.memory.manifest 的关系段随之变化 —— 指纹按新资产重钉；
+        // 该波只改声明面，实体/变量/内置面逐字节不变，故只有这一枚 pin 变动。
+        val pin = "6e63b1f26d9585fd2b958d843511b2717116781f4fdd35cfdb753ad2004f68da"
         assertEquals(pin, fingerprintOf("eratw.memory.manifest"))
     }
 

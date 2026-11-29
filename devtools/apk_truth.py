@@ -16,7 +16,7 @@ import subprocess
 
 # debug 章指纹（与 `pack_release.py` 的 `PINNED_DEBUG_SHA256` 同值）：debug 章与发布章互斥，
 # 装过 debug 章包的设备**装不上**发布包（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`）。
-# 实测（2026-11-01）：历史分发包里有相当一批就是 debug 章签的。
+# 实测（2026-11-01）：`/nonexistent/work-root/eratw-latest.apk` 那批 10-22 分发包就是 debug 章签的。
 PINNED_DEBUG_SHA256 = (
     "76b0aa436970ce200f05b97d3c268872aa1740da"
     "3c0c863f6190f0078fab4085"
@@ -114,6 +114,7 @@ def find_keytool():
         if os.path.isfile(hit):
             return hit
     for root in (os.environ.get("ERATW_ROOT", ""),
+                 "/nonexistent/work-root", "/nonexistent/work-root",
                  os.path.expanduser("~") + "/.jdks"):
         if root and os.path.isdir(root):
             hits = glob.glob(os.path.join(root, ".tooling", "jdk*", "bin", exe))

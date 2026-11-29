@@ -2,9 +2,6 @@
 # -*- coding: utf-8 -*-
 """RUST1 `rust-playable` 车道：Rust 腿产物装进自研引擎之后，到底能不能跑一局。
 
-公开分仓布局：`core-vm` / `render` / `tools/*` / `fixtures` 都在姐妹仓 `../Kotera`；
-本脚本的跨仓路径默认指向 `../Kotera`，可用环境变量 `ERATW_KCORE_ROOT` 覆盖。
-
 上一路 `rust-staging` 证的是「打包脚本认账」（`:app:stageGameAssets` 的 CMP-66/CMP-74）；
 本路证的是「**引擎认账**」：同一份语料由 Kotlin 腿与 Rust 腿各产一份 `erbc.v1/`，分别用
 桌面引擎（`:tools:vmdbg` 的装配链 + 一次性的引擎读数探针）装载并执行，逐项比引擎侧读数，
@@ -18,8 +15,8 @@ gate1   双腿装载同读数：两腿各产 erbc.v1（产法复用 devtools/erb
           · 装载是否成功（引擎自己的 ProgramLoader.loadMapped / BootMetadata.read /
             vmdbg 的会话装配）
           · 函数数 · 指令数 · 语句池条数
-          · 装载告警（条数 + 全文 sha + 原文，口径 = 环境变量 ERATW_GOLDEN_WARNINGS
-            指向的装载告警基准前两列「文件:行 | 文案」；真语料实测 0 条，非空对照见 gate1w）
+          · 装载告警（条数 + 全文 sha + 原文，口径 = docs/agent/golden-pc-loadwarnings.txt
+            的前两列「文件:行 | 文案」；真语料实测 0 条，非空对照见 gate1w）
           · `#DIM` 尺寸读数（global-dims / private-dims 计数、内容 sha、维数与 totalSize 和、
             以及引擎装配后 store 里真注册出来的变量名数 = vmdbg vars 的读数）
 gate1w  装载告警通道的「非空转」档：自造小语料（重复 `@FUNCTION` + `INPUTS`/`BINPUTS` 参数过多），
@@ -73,15 +70,15 @@ all     gate1 + gate1w + gate2 + gate3。
 - 配方耗尽于非终点等待点 = `Explore.kt:798` 的 BOOT_FAIL（本路据此把「走到第几步」当读数，
   而不是把「到没到第1日」当唯一判据）。
 - 告警渲染口径 = `LoadWarningsGoldenTest.render()` 的「文件:行 | 文案」两列
-  （基准由 `ERATW_GOLDEN_WARNINGS` 指向；基准第三列 `SRC:` 系采集脚本补注，不进判据）。
+  （基准 `docs/agent/golden-pc-loadwarnings.txt`；基准第三列 `SRC:` 系采集脚本补注，不进判据）。
 - 会话 RNG 种子钉死 20260226（`Cli.RAND_SEED`），同产物两次跑读数必须逐字一致（自检手段）。
 
-## 环境（开发机）
+## 环境（开发机 A 机）
 
 `JAVA_HOME` 指工具链 JDK；`ERATW_CORPUS` 必须指到语料的 ERB 子树；`ERATW_GAMEDIR` 指游戏根。
 桌面一律经 `devtools/desktop.py`（CREATE_NO_WINDOW，禁裸拉 java），堆挡位沿用它的 `-Xmx3g`。
 两个已知坑（都不在本路所有权内，只绕不改）：
-`desktop.py` 的 `resolve_paths` 会无条件求值 `default_erbc()`，开发机上即使显式给了
+`desktop.py` 的 `resolve_paths` 会无条件求值 `default_erbc()`，开发机 A 机上即使显式给了
 `--erbc` 也要求 `ERATW_ERBC_DIR` 有值（本脚本给子进程补这个 env，生效的仍是命令行参数）；
 `vmdbg vars "*"` 传显式 glob 时枚出 0 条，缺省形态（等价 `*`）才有读数，故取数用缺省。
 全量产物 `program.erbc` ≈ 329 MiB，一次装载（容器 + 49 MiB 侧车）实测约 2 s，
@@ -102,23 +99,20 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP_ROOT = os.path.dirname(HERE)
-# 公开分仓布局：引擎侧工具/夹具在姐妹仓 Kotera；可用 ERATW_KCORE_ROOT 覆盖。
-KCORE_ROOT = (os.environ.get("ERATW_KCORE_ROOT") or
-              os.path.join(os.path.dirname(APP_ROOT), "Kotera"))
 sys.path.insert(0, HERE)
 import erbcc_rs_parity as parity  # noqa: E402  已收口的双腿驱动：产腿只用它，不重写
 
-RS_BUILD = os.path.join(KCORE_ROOT, "tools", "erbcc-rs", "build", "rust-playable")
-DATA_OUT = os.path.join(KCORE_ROOT, "tools", "erbcc-rs", "tests", "data", "rust-playable")
-VMDBG_LIB = os.path.join(KCORE_ROOT, "tools", "vmdbg", "build", "install", "vmdbg", "lib")
+RS_BUILD = os.path.join(APP_ROOT, "tools", "erbcc-rs", "build", "rust-playable")
+DATA_OUT = os.path.join(APP_ROOT, "tools", "erbcc-rs", "tests", "data", "rust-playable")
+VMDBG_LIB = os.path.join(APP_ROOT, "tools", "vmdbg", "build", "install", "vmdbg", "lib")
 DESKTOP_PY = os.path.join(HERE, "desktop.py")
 SMALL_CORPUS = parity.SMALL_CORPUS
-# 装载告警基准是内部文件，不随公开仓发布；需要时显式给路径。
-GOLDEN_WARNINGS = (os.environ.get("ERATW_GOLDEN_WARNINGS") or "").strip()
+GOLDEN_WARNINGS = os.path.normpath(
+    os.path.join(APP_ROOT, "..", "docs", "agent", "golden-pc-loadwarnings.txt"))
 FOUR = parity.FOUR
 ERBC_DIR_NAME = parity.ERBC_DIR
 
-# 两类基准告警文案的模板（逐字取自 ERATW_GOLDEN_WARNINGS 指向文件的第二列）：
+# 两类基准告警文案的模板（逐字取自 docs/agent/golden-pc-loadwarnings.txt 的第二列）：
 #   函数"@G12_FUNC"已经被定义过(GOLDEN_12_SYMBOLS.ERB的39行)
 #   INPUTS命令:参数过多 / BINPUTS命令:参数过多
 GOLDEN_DUP_RE = re.compile(r'^函数"@[A-Z0-9_]+"已经被定义过\([^()]*的\d+行\)$')
@@ -507,7 +501,7 @@ def desktop_cmd(rest: list[str], erbc_dir: str, game: str, work: str,
             "--game", winpath(game), "--work", winpath(work), *rest]
     env = dict(os.environ)
     # desktop.py 的 resolve_paths 会**无条件**求值 default_erbc()/default_game()（字典字面量先算
-    # 值再看成员），开发机上 ERATW_ERBC_DIR 未设就直接 SystemExit —— 即便 --erbc 已显式给出。
+    # 值再看成员），开发机 A 机上 ERATW_ERBC_DIR 未设就直接 SystemExit —— 即便 --erbc 已显式给出。
     # 这里把两个变量补进子进程 env 喂掉那条缺省路径；真正生效的仍是命令行里的 --erbc/--game。
     env["ERATW_ERBC_DIR"] = winpath(erbc_dir)
     env["ERATW_GAMEDIR"] = winpath(game)
@@ -623,13 +617,11 @@ def build_warn_corpus(base: str) -> str:
 def golden_templates() -> tuple[list[str], list[str]]:
     """基准档的**前两列**（`文件:行 | 文案`）；第三列 `SRC:` 是采集脚本从夹具补的，不进判据。
 
-    出处 = `ERATW_GOLDEN_WARNINGS` 指向的文件与消费它的
-    `../Kotera/tools/erbcc/src/test/kotlin/com/eratw/port/erbcc/compile/LoadWarningsGoldenTest.kt`
+    出处 = `docs/agent/golden-pc-loadwarnings.txt` 与消费它的
+    `tools/erbcc/src/test/kotlin/com/eratw/port/erbcc/compile/LoadWarningsGoldenTest.kt`
     （render 口径 = 「文件:行 | 文案」）。
     返回 (重复定义文案表, 参数过多文案表)。
     """
-    if not GOLDEN_WARNINGS:
-        raise EnvFail("未设置 ERATW_GOLDEN_WARNINGS：装载告警基准是内部文件，不随公开仓发布")
     if not os.path.isfile(GOLDEN_WARNINGS):
         raise EnvFail(f"缺装载告警基准：{GOLDEN_WARNINGS}")
     rows = []
@@ -1273,7 +1265,7 @@ def _reg(name: str, lines: list[str]) -> str:
 
 def _stamp(corpus: str) -> list[str]:
     return [
-        "# erbcc-rs / rust-playable 车道登记：Rust 腿产物装进引擎后的实测读数（开发机）",
+        "# erbcc-rs / rust-playable 车道登记：Rust 腿产物装进引擎后的实测读数（开发机 A 机）",
         "# 产法：python devtools/verify_rust_erbc_playable.py all --register"
         "（或单独 gate1 / gate1w / gate2 / gate3）",
         f"# 时间：{time.strftime('%Y-%m-%d %H:%M:%S')}　语料：{winpath(corpus)}",
@@ -1309,7 +1301,7 @@ def write_gate1w_register(res: dict) -> None:
         f"两腿告警文本逐字相等：{res['warnings_equal']}",
         f"load_warnings_count {res['probe']['rust']['load_warnings_count']}　"
         f"sha256 {res['probe']['rust']['load_warnings_sha256']}",
-        "", "## 基准（ERATW_GOLDEN_WARNINGS）的第二列，逐行原样",
+        "", "## 基准（docs/agent/golden-pc-loadwarnings.txt）的第二列，逐行原样",
     ]
     for m in dup_tpl + arg_tpl:
         lines.append("基准 " + m)
@@ -1410,7 +1402,7 @@ def build_parser() -> argparse.ArgumentParser:
                        help="复用 build/rust-playable/ 下已存在的两腿产物（省一趟 30s 编译）")
         p.add_argument("--keep", action="store_true", help="保留临时产物（默认删除）")
         p.add_argument("--register", action="store_true",
-                       help="把读数写进 ../Kotera/tools/erbcc-rs/tests/data/rust-playable/（小档登记物）")
+                       help="把读数写进 tools/erbcc-rs/tests/data/rust-playable/（小档登记物）")
         return p
 
     g1 = common(sub.add_parser("gate1", help="双腿装载同读数（函数/语句/告警/#DIM）"))

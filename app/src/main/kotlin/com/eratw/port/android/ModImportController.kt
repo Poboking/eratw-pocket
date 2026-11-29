@@ -1,211 +1,16 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.compile.ConstantKeywordResolver
 import com.eratw.port.core.compile.PatchCompiler
-import com.eratw.port.core.data.csv.GameDataLoader
-import com.eratw.port.core.data.csv.UserKeywordTables
-import com.eratw.port.core.frontend.sizeConsts
-import com.eratw.port.core.loader.BootMetadata
 import com.eratw.port.core.loader.ModPatchLoader
-import com.eratw.port.core.loader.ProgramLoader
-import com.eratw.port.core.mod.ErbModuleContainer
+import com.eratw.port.core.mod.ModDx3AssetMap
 import com.eratw.port.core.mod.PatchImportTranscoder
 import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.stmt.SymbolTable
-import com.eratw.port.core.vars.DimParseConfig
-import com.eratw.port.core.vars.DimParser
-import com.eratw.port.core.expr.OperandType
-import com.eratw.port.core.frontend.ErbPreprocessor
-import com.eratw.port.core.frontend.RenameDictionary
 import com.eratw.port.platform.storage.ModStore
-import com.eratw.port.platform.storage.ResourcePackStore
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
+import com.eratw.port.modapi.ModApi
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
-import java.nio.ByteBuffer
-import java.nio.charset.Charset
-import java.nio.charset.CharacterCodingException
-import java.nio.charset.CodingErrorAction
-import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.zip.ZipException
-import java.util.zip.ZipInputStream
-
-/**
- * 一份 SAF 选中的口上源文件（R7-C5 导入链的输入）。
- *
- * [bytes] 是 SAF 流的完整字节（`ModStore.MAX_MOD_BYTES` 之内的口上文件量级远小于它，
- * 整份进堆可接受；更大的文件在 [com.eratw.port.android.UriNames.readBounded] 的读取口
- * 就被拦下）。zip 整包也以本形态进链：[ModImportController.import] 里按扩展名展开成
- * 条目源（[ModZip.unpack]），[displayName] 随之换成 zip 内条目的相对路径。
- */
-class PickedModFile(
-    /** SAF 的 DISPLAY_NAME（导入链用它过 [ModStore] 的文件名校验与排序）。 */
-    val displayName: String,
-    /** 文件字节（文本按 [text] 解码；口上 ERB/ERH 是文本文件）。 */
-    val bytes: ByteArray,
-    /** 是否来自 zip 整包展开（[ModImportController.import] 内部置位；直选文件恒 false）。 */
-    val fromArchive: Boolean = false,
-) {
-    /**
-     * 源文本（只在导入链里解码一次）：走 [ModSourceCodec]——严格 UTF-8 试解、解不动
-     * 回落 CP932（社区口上文件几乎全是 Shift-JIS 编码，无条件 UTF-8 会整份乱码）。
-     */
-    val text: String by lazy { ModSourceCodec.decode(bytes) }
-
-    /**
-     * 落盘留档名：zip 条目把相对路径切出主名（`sub/foo.ERB` → `foo.ERB`，`/` 与 `\`
-     * 双支持——个别 Windows 打包器用反斜杠写条目路径），直选文件名无分隔符原样返回。
-     * [ModStore] 的文件名合同禁分隔符，路径串只能活到这一步；切主名顺带消解 zip 条目
-     * 名里的 `../` 穿越（穿越段在最后一个分隔符之前）。直选文件不切：SAF 的
-     * DISPLAY_NAME 理论上不含分隔符，真出现就该让 [ModStore.validateName] 的防呆闸
-     * 报红，而不是静默把 `bad/name.ERB` 改名成 `name.ERB`。
-     */
-    internal val diskName: String
-        get() = if (fromArchive) displayName.substringAfterLast('/').substringAfterLast('\\') else displayName
-}
-
-/**
- * base 产物的编译上下文（[PatchCompiler] 的全部输入，R7-C1 定义的符号面）。
- *
- * 字段与 [PatchCompiler] 的构造参数一一对应：侧车 [metadata] + base 基线计数
- * [baseCounts] + base `program.erbc` 的 SHA-256（[baseSha256]，补丁头 `base-sha256`
- * 字段与 I3 身份校验同源）+ CSV 根（[csvDir]，灌解析期符号表；null = 没有 CSV 可灌，
- * 解析期只吃侧车与内建符号）。
- */
-class BaseCompileContext(
-    val metadata: BootMetadata,
-    val baseCounts: PatchCompiler.BaseCounts,
-    val baseSha256: String,
-    val csvDir: File?,
-)
-
-/**
- * base 编译上下文的读取口。抽象成接口只为单测：端到端单测注入手工构造的
- * [BaseCompileContext]（mini 侧车 + 合成计数），不需要真的准备 328 MB 的产物。
- *
- * **ADR-011 边界**：本接口的生产实现 [ProductionBaseCompileContextSource] 只被
- * [ModImportController.import]（用户导入动作的响应链）调用；启动路径
- * （[com.eratw.port.android.MainActivity] 的 onCreate / startGameOrDemo）与
- * 游戏循环不得触碰——那条纪律见 `docs/eratw-架构决策记录.md` 的 ADR-011。
- * R7-D1 任务①起导入动作的宿主是 [SettingsActivity]（设置页入口卡）。
- */
-fun interface BaseCompileContextSource {
-    /** 从游戏根读出 base 编译上下文。任何失败都由调用方折成导入失败上屏。 */
-    fun read(gameRoot: File): BaseCompileContext
-}
-
-/**
- * 生产实现：`erbc.v1` 的 `program.erbc`（mmap 装载取六个基线计数）+ `program.meta`
- * （侧车符号上下文）+ 流式 SHA-256。
- *
- * mmap 装载出的 [com.eratw.port.core.code.Program] 是方法局部量：六个计数读完即弃，
- * 映射与惰性语句池的文件句柄交给 GC 回收（真机 POSIX 无碍；Windows 单测里临时目录
- * 随测试结束删除，句柄在 GC 前挂着不影响断言）。
- *
- * 侧车与产物**配对性**由调用方约束：导入链读的是游戏根里的现成产物，若玩家中途换包，
- * 侧车与产物错位会在编译期以明确的错误暴露（补丁引用的函数名/常量对不上号），
- * 不做静默补偿。
- */
-object ProductionBaseCompileContextSource : BaseCompileContextSource {
-
-    override fun read(gameRoot: File): BaseCompileContext {
-        val dir = File(gameRoot, LoadPipeline.ARTIFACT_DIR)
-        val programFile = File(dir, LoadPipeline.PROGRAM_FILE)
-        val metaFile = File(dir, LoadPipeline.META_FILE)
-        if (!programFile.isFile) {
-            throw IOException("游戏产物缺失：${programFile.absolutePath}（先完成随包解包才能导入补丁）")
-        }
-        if (!metaFile.isFile) {
-            throw IOException("侧车缺失：${metaFile.absolutePath}（program.meta 必须与 program.erbc 配对存在）")
-        }
-        // 流式摘要：program.erbc 量级 328 MB，绝不整份读进堆再 digest。
-        val sha = fileSha256Hex(programFile)
-        val program = ProgramLoader.loadMapped(programFile.toPath())
-        val counts = PatchCompiler.BaseCounts(
-            instructionCount = program.instructionCount,
-            functionCount = program.functions.size,
-            statementCount = program.statementCount,
-            stringCount = program.stringCount,
-            longCount = program.constantCount,
-            exprCount = program.exprCount,
-        )
-        val metadata = BootMetadata.read(metaFile.toPath())
-        return BaseCompileContext(metadata, counts, sha, File(gameRoot, "CSV"))
-    }
-
-    /**
-     * 文件 SHA-256（64 位小写十六进制，[com.eratw.port.core.patch.PatchArtifacts.sha256Hex] 的流式变体）：
-     * 1 MiB 缓冲逐块喂，328 MB 的产物不整份进堆。
-     */
-    fun fileSha256Hex(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        Files.newInputStream(file.toPath()).use { input ->
-            val buffer = ByteArray(1 shl 20)
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        val sb = StringBuilder(64)
-        for (b in digest.digest()) {
-            val v = b.toInt() and 0xFF
-            sb.append(HEX_DIGITS[v ushr 4]).append(HEX_DIGITS[v and 0x0F])
-        }
-        return sb.toString()
-    }
-
-    private const val HEX_DIGITS = "0123456789abcdef"
-}
-
-/** 导入失败的类别（UI 报错页按它选标题；[UNEXPECTED] 是三态之外的内部兜底，禁静默）。 */
-enum class ModImportFailureKind {
-    /** 编译期拒绝（I6 四闸 / 解析失败 / 词法错误）。 */
-    COMPILE,
-
-    /** 补丁与 base 身份不符（I3；含落盘读回的头字段比对失败）。 */
-    IDENTITY,
-
-    /** 存储面失败（ModStore 拒收 / 目录建不出 / 落盘失败 / SAF 读取失败）。 */
-    STORAGE,
-
-    /** 未预期异常（防御兜底；文案带异常类名，绝不静默吞）。 */
-    UNEXPECTED,
-}
-
-/** 导入成功详情（UI 成功态与测试断言面）。 */
-data class ImportedPatchDetail(
-    /** 落盘的模块容器文件名（`mods/rt2/<packageId>.erbm`）。 */
-    val patchFileName: String,
-    /** 补丁新增函数数。 */
-    val functionCount: Int,
-    /** 补丁段新增指令数（绝对口径 − base）。 */
-    val instructionCount: Int,
-    /** 补丁入口函数名（补丁头 `entry-function` 字段，大写归一）。 */
-    val entryFunction: String,
-    /** 本次导入保存的源文件名（mods 里的 `.ERB`/`.ERH`；zip 条目如实列出 zip 内相对路径，按文件名序）。 */
-    val sourceFileNames: List<String>,
-    /** 编译期非致命告警（C1 的 level 1 语义；不影响成败）。 */
-    val parseWarnings: List<String>,
-    /**
-     * Mod 运行总闸未开时的状态说明（M2-4 裁定 7）：非 null 时成功页追加一行，
-     * 说明「导入内容要开启总闸后、重开一局才生效」。
-     */
-    val modRuntimeOffHint: String? = null,
-)
-
-/** 导入结果（[ModImportController.import] 的唯一出口；失败不抛，折成 [Failed] 上屏）。 */
-sealed interface ModImportOutcome {
-
-    /** 导入成功：补丁产物已落 `mods/`。 */
-    data class Imported(val detail: ImportedPatchDetail) : ModImportOutcome
-
-    /** 导入失败（UI 报错页原样展示 [message]，含函数名 + 文件:行的编译错误不截断）。 */
-    data class Failed(val kind: ModImportFailureKind, val message: String) : ModImportOutcome
-}
 
 /**
  * R7-C5 导入链（CONTRACT-R7-C §2/C5）：SAF 选 `.ERB`/`.ERH`/口上 zip 包 → zip 解包成
@@ -246,14 +51,84 @@ sealed interface ModImportOutcome {
  *
  * 未预料的异常走 [ModImportFailureKind.UNEXPECTED]（带异常类名，禁静默）。
  *
+ * ## 资源面（导入包可携带，Lane BH）
+ *
+ * 口上 zip 除了 `.ERB`/`.ERH` 源，还可以带**模块资源目录**：条目名形如
+ * `"<来源目录名>.assets/"`（来源目录名 = 模块包作者源码里的 `PACKAGE_ID`，例如
+ * `modgen pack-mod` 的产物），相对路径原样当资源名，落点一律**重挂**到本端算出的
+ * `mods/rt2/<packageId>.assets/`（`packageId` = 本次**编译产物**的包标识，等于 manifest
+ * 里的值，绝不从文件名/条目名反推；读取侧 = `core-vm` 的 `ModResourceStore`，名字规则与
+ * 4 MiB / 16 MiB 上限同源，作者可用 `tools/modgen` 的 `check-mod` 自检）。
+ *
+ * - 来源目录名 / 相对资源名非法：**跳过 + WARN**（进 [ImportedPatchDetail.parseWarnings]，
+ *   不静默、不让整包失败；重挂不放松名字校验，`..`/绝对路径/控制字符仍被挡）；
+ * - **重挂后跨来源同名冲突：整包拒导**（STORAGE 失败面点名冲突资源名与两个来源目录名，
+ *   绝不后写盖先写）；
+ * - 发生重挂时汇总一条 WARN 说明来源目录名；
+ * - 超单文件/超单包上限：**整面资源不导入** + WARN（比运行期更严，见 [ModImportAssets]）；
+ * - 原子落盘 + 重复导入按「包级替换」（新资源面整目录替换旧面）；任何失败零半套残留；
+ * - **纯资源包导入（MODDX3-A3 一期解锁）**：0 个 `.ERB`/`.ERH` + ≥1 条可收下（合法名 +
+ *   限额内）的 `<来源目录名>.assets/` 条目 + zip 根带可信 `eratw-pack.json`（schema=1 且
+ *   `packageId` 合法）的 zip，按**载体形态**（manifest-only，无 `.erbm`）单独成包导入：
+ *   manifest 由包元数据派生（`RT2MANIFEST/4`，零 [ManifestCodec] 改动；`packageId` =
+ *   [assetPackageIdFor]，显示名 = 自述包名），资源照旧重挂到 `mods/rt2/<packageId>.assets/`。
+ *   载体在链接期被五步链跳过（`ModChainAssembly` 单向配对只压「每 `.erbm` 必须有 manifest」
+ *   这一个方向）；孤儿 GC 以「`.sources` 空名单」识别载体形态（普通导入的 `.sources` 恒
+ *   非空，导入崩溃残留不可能命中此形）。三判据缺一（无可收下资源 / 无可信包元数据）维持
+ *   既有失败面（`zipNoEntriesFormat` / 素材包指路），fail-closed；成品包导入（zip 自带
+ *   `.manifest` + `.erbm`）仍是另一份导入合同，另行立项。
+ *
  * @param modStore 源 `.ERB` 的存储面（platform 已建好的 [ModStore]，只调用不修改）。
  * @param baseSource base 编译上下文读取口（生产 = [ProductionBaseCompileContextSource]）。
  * @param gameRoot 游戏根（[ModStore.modsDirFor] 的同源口径；base 上下文也从这里读）。
  */
 class ModImportController(
-    private val modStore: ModStore,
-    private val baseSource: BaseCompileContextSource,
-    private val gameRoot: File,
+    internal val modStore: ModStore,
+    internal val baseSource: BaseCompileContextSource,
+    internal val gameRoot: File,
+    /**
+     * 调用方（UI 线程）读好的第三方代码装载总闸快照（task-179），仅用于成功页的代码闸提示
+     * （[ImportedPatchDetail.codeGateHint]）。缺省 true = 读不到就当开：宁缺一条提示，也不许
+     * 误报「总闸关着」把玩家引到错误的修复动作上。放在构造器而不是 [import] 形参，是为了
+     * 不改那条已入 detekt baseline 的长签名（改签名会让整条存量违例重新上闸）。
+     */
+    private val codeGateEnabled: Boolean = true,
+    /**
+     * 进度出口（UI 线程外的唯一回传口）：每进入一个相位 / 推进一项就发一发
+     * [ModImportProgress]。null = 不需要进度（重编路径，以及既有单测）——整条链零开销。
+     *
+     * 放在构造器而不是 [import] 形参，是为了不把那条已入 detekt baseline 的长签名再拉长
+     * （与 [codeGateEnabled] 同一条口径）。
+     */
+    private val onProgress: ((ModImportProgress) -> Unit)? = null,
+    /**
+     * 协作式取消令牌（B1）：每次导入新建一个，由宿主（UI 线程）与导入线程共享。
+     *
+     * 非 null 时相位边界会检查取消（[ModImportProgressTracker.enter]），导入链在进入写盘段
+     * 时调 [ModImportCancellation.seal] 关闭窗口。null = 不可取消（SAF 之外的无 UI 入口：
+     * 重编、市场桥重尝、既有单测）——整条链零开销。
+     *
+     * 与 [onProgress] 同一条口径放在构造器而不是 [import] 形参：不改那条已入 detekt
+     * baseline 的长签名。
+     */
+    private val cancellation: ModImportCancellation? = null,
+    /**
+     * 批次级进度出口（B2）：每项开跑前报一次「第 [index] 个 / 共 [total] 个」（1 起算）。
+     *
+     * 与 [onProgress] 互补而不是重复：那个说「这一包走到哪个相位」，这个说「整批走到哪一包」。
+     * null = 不报（重编 / 单包导入 / 既有单测，零开销）——与 [onProgress] 同一条口径放构造器：
+     * 不改那条已冻结的长签名。
+     */
+    private val onBatchItem: ((index: Int, total: Int) -> Unit)? = null,
+    /**
+     * 批导入的共享编译上下文（D2）：非 null = 本实例是**某一批的项视图**，base 上下文 /
+     * 符号表 / 换名字典按 [ModBatchCompileCache] 的现盘戳复用；null = 单包导入，逐项现读
+     * （行为与 D2 之前逐字相同、零开销）。
+     *
+     * 与 [onProgress] / [cancellation] / [onBatchItem] 同一条口径放在构造器：不改那条已入
+     * detekt baseline 的长签名。
+     */
+    internal val sharedCompile: ModBatchCompileCache? = null,
 ) {
 
     /**
@@ -277,51 +152,148 @@ class ModImportController(
          * `writePackage` 回调显式传 false。见 ⑤′ 段（CONTRACT-RT2-M2LEGACY）。
          */
         legacyMigrationEnabled: Boolean = true,
+        /**
+         * 包清单的可选显式收窄声明（`pack.json` 的 `overrideFunctions`；市场面透传，
+         * SAF 直选无清单即缺省 `null`）。`null` = 未声明 ⇒ 覆盖名单按「模块函数名 ∩
+         * base 函数名（事件名除外）」自动推导；非 `null` = 声明须与实际可覆盖集逐一
+         * 相等，否则本次导入 COMPILE 失败（人话点名差在哪）。语义见
+         * [PatchImportTranscoder.OverrideInputs] 的 `allowList`。
+         */
+        declaredOverrides: List<String>? = null,
+        /**
+         * 加密 zip 的解压密码（壳层在「上次导入返回 [ModImportFailureKind.PASSWORD]」后
+         * 让玩家输入再重试）。null = 没密码：碰到加密包直接返回 PASSWORD 失败面，
+         * 不做任何猜测性尝试（ZipCrypto 的 1/256 校验字节碰巧命中会解出垃圾）。
+         */
+        password: String? = null,
+        /**
+         * 四件套提交的换名原语缝（A1 负控测试注入点）：生产不传（null）⇒ [ModArtifactTransaction.commit]
+         * 走它自己的 `moveIntoPlace` 默认；测试传入「第 N 次抛异常」的 move ⇒ 模拟提交中途失败，
+         * 验证代码产物面对称恢复。与 `commit` 的 `move` / `Staged.commit` 的 `deleteFile`
+         * 同款纯函数参数缝，无全局开关、无环境变量、无测试专用分支。
+         */
+        fourPieceMove: ((File, File) -> Unit)? = null,
     ): ModImportOutcome {
         if (files.isEmpty()) {
             return ModImportOutcome.Failed(ModImportFailureKind.STORAGE, copy.noFilesPicked)
         }
+        // 进度出口（UI 进度条的唯一来源）：相位推进只在本函数与 [compileToModule] 两处发生，
+        // 每一处都对应真实工作量——不为「让进度条动起来」插假步。
+        val progress = ModImportProgressTracker(onProgress, cancellation)
+        progress.enter(ModImportStage.UNPACK, files.size)
         // ---- ⓪ zip 整包展开（2026-11：SAF 现在也收口上 zip 包，解出 .ERB/.ERH 条目当普通源）----
         // 条目 displayName 保留 zip 内相对路径（排序与编译报错定位都用它），落盘留档时才切主名。
+        // 原始 zip 字节同时留一份：编译产出 packageId 之后，资源面（[ModImportAssets]）还要
+        // 从同包条目里捞 `"<packageId>.assets/"` 前缀的条目（Lane BH，源包顺带资源）。
         val flat = ArrayList<PickedModFile>(files.size)
-        for (f in files) {
+        val archiveZips = ArrayList<ByteArray>()
+        // ERA-A2 收录面：随包角色模板条目（`Chara*.csv`）在此分流，单独落到
+        // `mods/rt2/<packageId>.chara/`，绝不进 `flat` 的编译源面（CSV 不是 ERB 语句）。
+        val charaTemplates = ArrayList<ModZip.Entry>()
+        // 空解包（0 条 .ERB/.ERH）的 zip 延后处置（MODDX3-A3）：它们可能是纯资源包
+        // （pack.json + `.assets/` 条目，见 [importWithoutSources] / [importPureAssetPack]），
+        // 也可能与口上源混合选择（`.assets/` 条目作本包资源贡献者）。立刻失败会堵死这两条路，
+        // 所以先记下、等整个选择的源面定型后再判（失败面逐字不变，见 [emptyUnpackFailure]）。
+        val emptyUnpackZips = ArrayList<PickedModFile>()
+        // 非 zip 容器（RAR / 7z / tar.gz …）：纯 JVM 解不开（见 [ModArchiveFormats]），
+        // 既不进 `flat`（不是 ERB 源）也不静默丢——有可编译源时出告警，整批都是它们时失败。
+        val unsupportedArchives = ArrayList<Pair<String, ModArchiveFormats.Format>>()
+        for ((pickedIndex, f) in files.withIndex()) {
+            progress.advanceTo(pickedIndex)
             if (!ModZip.isZipName(f.displayName)) {
+                val format = ModArchiveFormats.of(f.displayName)
+                if (format != null) {
+                    unsupportedArchives += f.displayName to format
+                    continue
+                }
                 flat.add(f)
                 continue
             }
+            // 解包结果 + 「这只 zip 实际以哪份字节参与后续资源面」：
+            // 普通包就是原件；加密包换成**解密后的明文 zip**（否则 `.assets/` 条目读不出，
+            // 资源面会静默少一块——同一份字节喂两处，不留这种缝）。
+            var plainZip: ByteArray? = null
             val unpacked = try {
                 ModZip.unpack(f.bytes)
+            } catch (e: ModZipGuard.Rejected) {
+                // 不可信 zip 被闸拒（bomb / 洪泛 / 重名）：单独一类文案点名拒因与读数，
+                // 不能与「加密/损坏」的泛化失败面混在一起——玩家要能分辨「包被拒」还是
+                // 「包坏了」。拒绝发生在任何落盘之前，盘上零半套产物。
+                return failed(ModImportFailureKind.STORAGE, ModZipGuard.rejectMessage(copy, f.displayName, e), e)
             } catch (e: Exception) {
-                return failed(
-                    ModImportFailureKind.STORAGE,
-                    copy.fill(copy.zipUnpackFailedFormat, f.displayName, detailText(e)),
-                    e,
-                )
-            }
-            if (unpacked.isEmpty()) {
-                // 跨卡指路（2026-11）：素材包（resources/ 与 sound/ 投放根、背景图包、4.981 音乐
-                // 补丁的裸目录）被玩家选进补丁导入卡时，只说「没有 .ERB/.ERH 条目」等于让玩家
-                // 自己猜该去哪张卡。判定为素材包就点名「素材导入」卡；判定不了（真·空口上包）
-                // 维持既有 zipNoEntriesFormat。判定失败一律 false，绝不把失败面改写成另一样。
-                return if (ModZip.looksLikeAssetPack(f.bytes)) {
-                    ModImportOutcome.Failed(
+                // 闸门之外的解包失败：加密条目（zip 标准加密位，JDK 不解密）与坏/截断的
+                // deflate 流都在读取期抛 ZipException；非 zip 字节在 nextEntry 即抛。
+                // 先判是不是**能救的加密包**（WinZip AES / 传统 ZipCrypto，见 [ModZipCrypto]）：
+                // 能救且玩家给了密码就解开再走同一条解包闸；救不了/没密码才回到失败面。
+                val info = ModZipCrypto.inspect(f.bytes)
+                    ?: return failed(
                         ModImportFailureKind.STORAGE,
-                        copy.fill(copy.zipLooksLikeAssetPackFormat, f.displayName),
+                        copy.fill(copy.zipUnpackFailedFormat, f.displayName, failureDetailText(e)),
+                        e,
                     )
-                } else {
-                    ModImportOutcome.Failed(
+                val pwd = password
+                    ?: return failed(
+                        ModImportFailureKind.PASSWORD,
+                        copy.fill(copy.zipNeedPasswordFormat, f.displayName),
+                    )
+                val decrypted = try {
+                    ModZipCrypto.decryptToPlainZip(f.bytes, pwd)
+                } catch (e2: ModZipCrypto.WrongPassword) {
+                    return failed(
+                        ModImportFailureKind.PASSWORD,
+                        copy.fill(copy.zipWrongPasswordFormat, f.displayName, info.schemeLabel),
+                        e2,
+                    )
+                } catch (e2: ModZipGuard.Rejected) {
+                    // 解密阶段就按同一把尺早退（炸弹不等打完包才炸堆）。
+                    return failed(ModImportFailureKind.STORAGE, ModZipGuard.rejectMessage(copy, f.displayName, e2), e2)
+                } catch (e2: Exception) {
+                    return failed(
                         ModImportFailureKind.STORAGE,
-                        copy.fill(copy.zipNoEntriesFormat, f.displayName),
+                        copy.fill(copy.zipUnpackFailedFormat, f.displayName, failureDetailText(e2)),
+                        e2,
+                    )
+                }
+                plainZip = decrypted
+                try {
+                    ModZip.unpack(decrypted)
+                } catch (e2: ModZipGuard.Rejected) {
+                    return failed(ModImportFailureKind.STORAGE, ModZipGuard.rejectMessage(copy, f.displayName, e2), e2)
+                } catch (e2: Exception) {
+                    return failed(
+                        ModImportFailureKind.STORAGE,
+                        copy.fill(copy.zipUnpackFailedFormat, f.displayName, failureDetailText(e2)),
+                        e2,
                     )
                 }
             }
-            for (entry in unpacked) flat.add(PickedModFile(entry.name, entry.bytes, fromArchive = true))
+            archiveZips += (plainZip ?: f.bytes)
+            // unpack 已把 ERB/ERH 与 `Chara*.csv` 一起收进来（共用同一趟闸扫描），这里
+            // 按 fail-closed 谓词再分一次流：模板进 charaTemplates，只有 ERB/ERH 进 flat。
+            // 「空解包」判定仍只看 ERB/ERH（A3 纯资源包载体逻辑的调用前提，逐字不变）。
+            val erbEntries = ArrayList<ModZip.Entry>()
+            for (entry in unpacked) {
+                if (isCharaTemplateCsv(entry.name)) charaTemplates += entry else erbEntries += entry
+            }
+            if (erbEntries.isEmpty()) {
+                emptyUnpackZips += f
+                continue
+            }
+            for (entry in erbEntries) flat.add(PickedModFile(entry.name, entry.bytes, fromArchive = true))
         }
-        // 多文件的装载序 = 文件名序（C1 TODO-⑥：调用方按文件名排序喂入）；
-        // 与 ModStore.compareNames 同源，保证「同一目录两张面同序」的三方口径。
-        // compareNames 对路径串同样适用：zip 条目的 `/` 参与逐字符比较，同目录条目
-        // 仍按文件名聚在一处（装载序只要求确定性，路径段不破坏这一点）。
-        val sorted = sortSourceFiles(flat)
+        // ---- ⓪‴ 非 zip 容器 + 空解包路由（整段实现在 ModImportSourceFace.kt）----
+        // 解包循环留在本函数：它那两处 `catch (Exception)` 是刻意的失败折返（加密 / 损坏要分面），
+        // 收窄就改行为，搬进新文件又会被增量闸算成新增（同载体段的处理口径，见 BOARD 在册）。
+        val routed = routeScannedSources(
+            scanned = ScannedSources(flat, archiveZips, charaTemplates, emptyUnpackZips, unsupportedArchives),
+            copy = copy,
+            modRuntimeEnabled = modRuntimeEnabled,
+            carrier = { emptyZips, zips, c, enabled -> importWithoutSources(emptyZips, zips, c, enabled) },
+        )
+        if (routed is SourceScanOutcome.Short) return routed.outcome
+        val ready = routed as SourceScanOutcome.Ready
+        val sorted = ready.sorted
+        val archiveWarnings = ready.warnings
 
         // ---- ⓪′ 落盘名去重（同名取先 + 告警）----
         // zip 条目名可能带目录层级（`sub/foo.ERB`），落盘留档只留主名（[ModStore] 的
@@ -339,155 +311,183 @@ class ModImportController(
             deduped.add(f)
         }
 
-        // ---- ① 源 .ERB/.ERH 留档（契约顺序：save 在 compile 前；扩展名/大小校验在 ModStore）----
-        try {
-            for (f in deduped) modStore.save(f.diskName, f.bytes)
-        } catch (e: Exception) {
-            return failed(ModImportFailureKind.STORAGE, copy.fill(copy.saveSourceFailedFormat, detailText(e)), e)
-        }
-
-        // ---- ② base 编译上下文（ADR-011：只在这条用户动作链里碰产物）----
-        val base = try {
-            baseSource.read(gameRoot)
-        } catch (e: Exception) {
-            return failed(ModImportFailureKind.STORAGE, copy.fill(copy.readBaseFailedFormat, detailText(e)), e)
-        }
-
-        // ---- ③ 编译（M2-4 裁定 2：只编本次导入的源，留档源不再拉进并集）----
-        // 每次导入独立成包；同一源集合重导 = 同 packageId = 原地替换。多口上包组合
-        // 由链接期 LinkOrder 解决（era-arch-v61u.md:75「不再需要源码」）。
-        val importSources = deduped
-        // entry 跨源回退（B4，2026-11 整包导入实测）：排序第一的文件可能整文件在
-        // [SKIPSTART] 块内（群友整合包的 M_KOJO_K16_5_IMAGE.ERB 排最前、全文件被跳过，
-        // PatchCompiler 同样不编译它）——按装载序找第一个能提供 @ 函数头的源；全部为空
-        // 才报 COMPILE。旧实现只看第一个文件，整包在「入口函数不存在」上死。
-        val entry = importSources.firstNotNullOfOrNull { firstFunctionNameOf(it.text) }
-            ?: return ModImportOutcome.Failed(
-                ModImportFailureKind.COMPILE,
-                copy.fill(copy.noEntryFunctionFormat, importSources.size),
-            )
-        // 侧车灌装告警（R7-D3 P0：global-dims 容忍模式的失败条目明细）在 try 内赋值、
-        // 块外并入 parseWarnings——I7 口径：告警不拦截导入，但必须可上屏可定位。
-        var symbolWarnings: List<String> = emptyList()
-        var renameWarnings: List<String> = emptyList()
-        val result = try {
-            // 生效配置一口取定：`useERD` 决定补丁编译的折叠面是否含 ERD 表
-            // （与全量编译 CorpusCompile 的 `ConfigKey.UseERD` 门同源）。
-            val deviceConfig = com.eratw.port.core.config.ConfigStore()
-            com.eratw.port.core.config.EmueraConfigParser.loadChainFromDisk(gameRoot.toPath(), deviceConfig)
-            val effective = com.eratw.port.core.config.EffectiveConfig.of(deviceConfig)
-            val symbolBuild = buildPatchSymbolTable(
-                base.metadata,
-                base.csvDir,
-                useERD = effective.bool(com.eratw.port.core.config.ConfigKey.UseERD),
-            )
-            symbolWarnings = symbolBuild.warnings
-            val sources = importSources.map { PatchCompiler.SourceFile(relPath = it.displayName, text = it.text) }
-            // `[[替换名]]` 字典与全量编译同源（CSV/_Rename.csv）：口上包大量写
-            // `CASE [[比基尼套装]]`，不喂字典则 `[[` 漏到词法器撞 LexicalAnalyzer.cs:809-813
-            // 的 RenameDic==null 分支，整包解析失败（2026-11 蕾米莉亚包实测）。
-            // CONFIG-WIRE U7：装载按 `useRenameFile` 门控（spec: Process.cs:261-274 只在
-            // 开关开时 `LoadEraExRenameFile`；ErbLoader.cs:370 逐文件再按
-            // `UseRenameFile && RenameDic != null` 决定应用）——开关关时喂字典反而是
-            // 偏离原版。开关开而文件缺席保持 null 并留痕（原版 PrintError MissingRename，
-            // Process.cs:270-273；后续 `[[` 撞词法器与原版同形）。
-            val useRename = effective.useRenameFile
-            // 同名非事件函数重复定义的装载期告警门（U8-② / L26）：原版门 =
-            // `!label.IsEvent && Config.WarnNormalFunctionOverloading`（spec: ErbLoader.cs:466；
-            // 键缺省 false，spec: ConfigData.cs:99），4.981 出厂 emuera.config 第 48 行是
-            // `DUPLICATED FUNCTIONS WARNING:YES` ⇒ 出厂行为不变；玩家关掉开关后，导入报告
-            // 不再刷「同名覆盖」告警（覆盖语义不变，仍是后定义者生效）。
-            val warnDuplicateFunctions =
-                effective.bool(com.eratw.port.core.config.ConfigKey.WarnNormalFunctionOverloading)
-            val renameDic = if (useRename) RenameDictionary.load(base.csvDir?.toPath()) else null
-            if (useRename && renameDic == null && base.csvDir != null) {
-                renameWarnings = listOf(
-                    "USE _RENAME.CSV FILE:YES 但 CSV/_Rename.csv 不存在，[[置換名]] 不展开" +
-                        "（原版 PrintError MissingRename，spec: Process.cs:270-273）",
-                )
-            }
-            PatchCompiler(
-                base.metadata,
-                base.baseCounts,
-                symbolBuild.table,
-                renameDic = renameDic,
-                // 常量关键字下标解析期折成整数（原版装载期 Restructure 同相位）；
-                // 不喂则补丁里 `M_CFLAG:LOCAL:…` 退回运行期按名查盘上 CSV。
-                constantKeywordLookup = symbolBuild.keywordLookup,
-                // 同名非事件函数重复定义告警按玩家配置门控（出厂 YES ⇒ 行为不变）。
-                warnNormalFunctionOverloading = warnDuplicateFunctions,
-            )
-                .compile(sources, entry)
-        } catch (e: PatchCompiler.PatchCompileException) {
-            return failed(ModImportFailureKind.COMPILE, e.message ?: copy.compileFailedFallback, e)
-        } catch (e: IllegalArgumentException) {
-            // PatchCompiler.compile 的 require（补丁源为空 / entry 为空）同属编译面。
-            return failed(ModImportFailureKind.COMPILE, e.message ?: copy.compileFailedFallback, e)
-        } catch (e: Exception) {
+        // ---- ⓪″ 源面累计预算（D4）：源面那一段上限的**实际执行点** ----
+        // 解包总闸 [ModImportLimits.ARCHIVE_TOTAL_BYTES]（64 MiB）管的是**整个 zip 的解压量**，
+        // 单条目闸 [ModZipGuard.MAX_ENTRY_BYTES]（8 MiB）只管单个文件；一个 60 MiB 的纯源包
+        // 能同时满足这两条，却会一次性把几十 MB 源文本拉进堆——那正是 512 MiB 挡位 OOM 的路径。
+        // 源预算 [ModImportLimits.SOURCE_TOTAL_BYTES]（16 MiB）是总闸的分项（总闸 = 源 + 媒体），
+        // 不是另立一道更严的闸。执行点选在**去重之后**（预算只算最终留档名单，被丢弃的重复
+        // 条目不占额度）、**编译之前**（不白编译一遍）。
+        val sourceTotalBytes = ModImportLimits.totalBytesOf(deduped.map { it.bytes.size })
+        ModImportLimits.sourceBudgetViolation(sourceTotalBytes)?.let { reason ->
             return failed(
-                ModImportFailureKind.UNEXPECTED,
-                copy.fill(copy.compileUnexpectedFormat, e::class.simpleName ?: "null", e.message ?: "null"),
-                e,
+                ModImportFailureKind.STORAGE,
+                copy.fill(copy.saveSourceFailedFormat, reason),
+                IOException(
+                    "源面累计 $sourceTotalBytes 字节超过" +
+                        " SOURCE_TOTAL_BYTES=${ModImportLimits.SOURCE_TOTAL_BYTES}",
+                ),
             )
         }
 
-        // ---- ④ 进口即转码：窗口补丁 → 零基线 Module + RT2 manifest（M2-4 裁定 1）----
-        // 产物经既有生产装配路消费（mods/rt2 单向配对 → ModChainAssembly → linker →
-        // plan → GameSession），运行期单管线；不再写 kojo-imports.patch。
-        val program = result.program
-        val baseCounts = base.baseCounts
-        val packageId = packageIdFor(deduped.map { it.diskName })
-        val transcoded = try {
-            PatchImportTranscoder.transcode(
-                result,
-                baseCounts,
-                base.metadata.functions.associate { it.index to it.key },
-                packageId,
-            )
-        } catch (e: IllegalArgumentException) {
-            return failed(ModImportFailureKind.COMPILE, e.message ?: copy.compileFailedFallback, e)
-        } catch (e: Exception) {
+        // ---- ① 源 .ERB/.ERH 留档的「预校验」与「落盘」分离（A4/A-5 失败语义）----
+        // 原实现在编译前 save，编译失败直接 return ⇒ 盘上留档源已被本次（坏）源覆盖，
+        // 玩家再对旧包重编会产出新源产物而非原产物，且结果页没有任何「源已变」说明。
+        // 编译只用内存里的 deduped 字节（compilePatch 的 `it.text`），不依赖盘上留档，
+        // 故把真正落盘挪到编译成功之后：编译失败 = 留档源一个字节未动 = 旧包重编仍产原产物。
+        // 但「存储闸」（文件名/空字节/超限）属 fail-fast 校验、不写盘，仍留在编译前，
+        // 保持非法文件仍折 STORAGE 而非编译态（沿用既有 saveSourceFailedFormat 文案口径）。
+        val preSaveProblem = deduped.firstNotNullOfOrNull { f ->
+            val reason = ModStore.validateName(f.diskName)
+                ?: if (f.bytes.isEmpty()) {
+                    ModStore.REASON_EMPTY
+                } else if (f.bytes.size.toLong() > ModStore.MAX_MOD_BYTES) {
+                    ModStore.tooLargeReason(f.bytes.size.toLong())
+                } else {
+                    null
+                }
+            reason?.let { copy.fill(copy.saveSourceFailedFormat, it) }
+        }
+        if (preSaveProblem != null) {
             return failed(
-                ModImportFailureKind.UNEXPECTED,
-                copy.fill(copy.compileUnexpectedFormat, e::class.simpleName ?: "null", e.message ?: "null"),
-                e,
+                ModImportFailureKind.STORAGE,
+                preSaveProblem,
+                IOException("源文件未过存储闸（留盘前预校验）"),
             )
         }
-        val erbmBytes = try {
-            ErbModuleContainer.encode(transcoded.module)
-        } catch (e: Exception) {
-            return failed(ModImportFailureKind.COMPILE, copy.fill(copy.artifactEncodeFailedFormat, detailText(e)), e)
-        }
-        val manifestBytes = try {
-            ManifestCodec.encode(transcoded.descriptor)
-        } catch (e: Exception) {
-            return failed(ModImportFailureKind.COMPILE, copy.fill(copy.artifactEncodeFailedFormat, detailText(e)), e)
-        }
+
+        // ---- ②′②③④① 包元数据 + 身份/前置体检 + 编译 + 源留档（整段实现在 ModImportCompilePhase.kt）----
+        // 判序：元数据 → C1 身份（台账/同名判据）→ C2 前置依赖体检 → 编译（全仓唯一实现
+        // compileToModule）→ 后置源留档（A4/A-5：编译成功后才覆盖盘上留档源）。
+        // 存储闸的 fail-fast 预校验仍在上面、不写盘；这里任何失败都在盘上零改动或只改源面前收口。
+        val preparedOutcome = prepareAndCompile(deduped, archiveZips, declaredOverrides, copy, progress)
+        if (preparedOutcome is PrepareOutcome.Short) return preparedOutcome.outcome
+        val prepared = (preparedOutcome as PrepareOutcome.Ready).prepared
+        val packMeta = prepared.packMeta
+        val built = prepared.built
+
+        // ---- ④′④″④‴ 产物身份复核 + 三面 stage（整段实现在 ModImportStaging.kt）----
+        // 顺序：manifest 身份复核 → 读旧版本（落盘前）→ 进 STAGE_ASSETS → **cancellation.seal()**
+        // （B1 封印点，全链唯一一次）→ 资源面 → 旁挂媒体面 → 代码产物面。失败时三面暂存树对称回收。
+        val stagedOutcome = stageAllFaces(
+            StagingInput(built, archiveZips, packMeta),
+            copy,
+            progress,
+            cancellation,
+        )
+        if (stagedOutcome is StagingOutcome.Short) return stagedOutcome.outcome
+        val faces = (stagedOutcome as StagingOutcome.Ready).faces
+        val packageId = faces.identity.packageId
+        val rt2Dir = faces.identity.rt2Dir
+        val versionChange = faces.identity.versionChange
+        val assetPlan = faces.asset.plan
+        val assetWarnings = faces.asset.warnings
+        val mediaPlan = faces.media.plan
+        val mediaWarnings = faces.media.warnings
+        val codeArtifactPlan = faces.codeArtifactPlan
 
         // ---- ⑤ 产物落盘（mods/rt2 单向配对）+ 读回校验 ----
         // 同集合重导 = 同 packageId = 同名文件原地替换；异集合并存为不同包。
         // 旧 .patch 的退役不再在这一步直接删（历史实现把删除塞在落盘 try 里、读回校验之前）；
         // 移到下面的 ⑤′ 迁移相位：用盘上留档源重走本链产出同形三件套，成功且读回校验通过
         // 之后才删，失败则旧档原样保留、逐条警告、本次导入照常成功（L5 / RT2-M2LEGACY）。
-        val rt2Dir = File(modStore.modsDir, ModRuntimeAssembly.RT2_MANIFEST_DIR_NAME)
-        val erbmName = packageId + ModPackageInventory.MODULE_EXTENSION
-        val manifestName = packageId + ModPackageInventory.MANIFEST_EXTENSION
-        val sourcesName = packageId + ModPackageInventory.SOURCES_EXTENSION
+        val names = FourPieceNames(
+            erbm = built.packageId + ModPackageInventory.MODULE_EXTENSION,
+            manifest = built.packageId + ModPackageInventory.MANIFEST_EXTENSION,
+            sources = built.packageId + ModPackageInventory.SOURCES_EXTENSION,
+            fingerprint = built.packageId + ModPackageInventory.FINGERPRINT_EXTENSION,
+        )
         val sourcesBytes = ModPackageInventory.sourcesBytes(deduped.map { it.diskName })
-        try {
-            // 写序（RT2 MODGC 裁定 4）：provenance 先 ⇒ 任一步崩溃时 GC 拿到的是「已声明
-            // 源名单」，半成品判据（缺容器/manifest）仍成立，不会因缺 provenance 而漏清。
-            saveArtifact(rt2Dir, sourcesName, sourcesBytes)
-            saveArtifact(rt2Dir, manifestName, manifestBytes)
-            saveArtifact(rt2Dir, erbmName, erbmBytes)
-        } catch (e: Exception) {
-            return failed(ModImportFailureKind.STORAGE, copy.fill(copy.artifactSaveFailedFormat, detailText(e)), e)
+        // 内容指纹侧车（Lane O）：与 provenance 同源同序（同一份 deduped 的留档名 + 字节），
+        // 供 [ModRecompiler.isUpToDate] 做内容级比对；`.sources` 线格式冻结，不塞哈希。
+        val fingerprintBytes = ModSourceFingerprint.bytesFor(deduped)
+        // ERA-A3 二期 A：pack.json overrides → 逐包覆盖侧车（派生段落，不碰 zip 收录/min-api 闸）。
+        // 字节派生发生在落盘 try 之外（纯计算、已 fail-closed 收敛成空表或合法表），
+        // 未采信声明的取证行并入 assetWarnings。
+        val assetMapBytes = deriveAssetMapBytes(firstPackJson(archiveZips), packageId, assetWarnings)
+        val assetMapName = packageId + ModDx3AssetMap.SIDECAR_EXTENSION
+
+        // ---- ⑤″′ 身份台账侧车（C1，fail-closed，四件套提交之前；实现在 ModImportPersist.kt）----
+        // `mods/rt2/<身份>.packid` = 作者自述包名：下一次同作者包重导（哪怕源文件名改了）
+        // 据此落回本身份。写失败即整包拒导（它与「这次到底算哪个包」是同一件事，不能只 WARN）；
+        // 失败支回收三个暂存面，此时盘上四件套仍是旧版。
+        recordIdentityLedger(PersistTarget(built.packageId, rt2Dir), packMeta.packageId, faces, copy)
+            ?.let { return it }
+
+        // ---- ⑤‴ 随包角色模板落盘（ERA-A2 收录面，A1 前移到四件套之前）----
+        // `mods/rt2/<packageId>.chara/`：packageId 到编译产物定型后才存在（与资源面同源）。
+        // 同集合重导 = 同 packageId = 同名目录原地替换：先清旧目录，避免换包后旧模板冒充
+        // 本次产物（同 NO 先到先得由装配期 registerTemplate 的 putIfAbsent 兜底，这里只管
+        // 盘上不留残）。落盘失败复用既有的「产物落盘失败」文案口径，不新增玩家可见字面量。
+        // A1：本相位与下方代码产物 commit 都在四件套提交**之前**做——它们是 fail-closed
+        // （失败即整包拒导），放在提交前才能保证「失败 ⇒ 四件套仍是旧版」。四件套事务是本链
+        // 最后一个 fail-closed 闸；它之后的侧车/资源/媒体/迁移相位一律 best-effort（只 WARN），
+        // 从而消除「已提交再失败仍报已回滚」的整个窗口。
+        var charaTemplateEntryCount = 0
+        if (charaTemplates.isNotEmpty()) {
+            val charaDir = File(rt2Dir, built.packageId + CHARA_TEMPLATE_DIR_SUFFIX)
+            try {
+                if (charaDir.isDirectory && !charaDir.deleteRecursively()) {
+                    throw IOException("无法清理旧角色模板目录：${charaDir.absolutePath}")
+                }
+                val seenCharaNames = HashSet<String>()
+                for (entry in charaTemplates) {
+                    val diskName = entry.name.substringAfterLast('/').substringAfterLast('\\')
+                    // 多个 zip 混合选择时主名撞车：与源面 deduped 的「先到者胜」同口径。
+                    if (!seenCharaNames.add(diskName)) continue
+                    ModArtifactIo.saveArtifact(charaDir, diskName, entry.bytes)
+                    charaTemplateEntryCount++
+                }
+            } catch (e: Exception) {
+                // 三个暂存面（.assets / 旁挂媒体 / 代码产物）都要随失败回收：媒体面 ④″ 已建出
+                // `<pkg>.media.tmp-<nano>` 临时树，这里漏 discard 就是确定性泄漏——启动残留 GC
+                // （ModPackageInventory.gcStagingResidues）只清崩溃残留，且带 24h 时间窗与
+                // 「`.media` 清单在场不删」的保守口径，失败相位必须当场 discard、不能指望 GC
+                // 兜底。四件套尚未提交，盘上四件套仍是旧版。
+                assetPlan.staged?.discard()
+                mediaPlan.staged?.discard()
+                codeArtifactPlan?.discard()
+                val reason = failureDetailText(e)
+                return failed(ModImportFailureKind.STORAGE, copy.fill(copy.artifactSaveFailedFormat, reason), e)
+            }
         }
+
+        // ---- ⑤‴ 代码产物落盘（ADR-013 D1，A1 前移到四件套之前）----
+        // ---- ⑤ 产物落盘（mods/rt2 单向配对）+ 读回校验（实现在 ModImportPersist.kt）----
+        // ⑤‴ 代码产物面（A1 前移：失败 = 整包拒导，四件套仍旧版；无 code.mod 时反向清理旧
+        // `.codeid`）→ ⑤ 四件一次提交（写序 provenance → 指纹 → manifest → 容器，切换前在 staged
+        // 件上验真）→ 失败支：三面 discard + `restoreOnFourPieceFailure` 对称恢复 + 半成品 GC。
+        // A2 的 journal BEGIN/COMMIT 在 [ModArtifactTransaction.commit] 内部，本相位不重复实现。
+        val fourPiecePayload = FourPiecePayload(names, sourcesBytes, fingerprintBytes, fourPieceMove)
+        commitFourPiece(
+            PersistCommitInput(built, PersistTarget(built.packageId, rt2Dir), fourPiecePayload, faces),
+            copy,
+            progress,
+        )
+            ?.let { return it }
+        // ---- ⑤⁗ 覆盖侧车落盘（ERA-A3 二期 A）----
+        // 附加面、best-effort：四件套读回校验已过 ⇒ 包可用；侧车写失败只留 WARN、不回退导入成功，
+        // 与 ⑤″ 资源面 swap 同口径（不让一张可选侧车的 IO 错误把合法包拒之门外）。
+        // 无论有无 overrides 都写（无声明=空表）⇒ 重导覆盖旧侧车，不留陈旧覆盖（fail-closed）。
         try {
-            verifyWrittenPackage(rt2Dir, packageId, sourcesBytes)
+            ModArtifactIo.saveArtifact(rt2Dir, assetMapName, assetMapBytes)
         } catch (e: Exception) {
-            return failed(ModImportFailureKind.IDENTITY, copy.fill(copy.verifyWrittenFailedFormat, detailText(e)), e)
+            assetWarnings += "覆盖侧车落盘失败，本次覆盖声明未生效：${failureDetailText(e)}"
         }
+        // ---- ⑤″ 资源面 swap（四件套读回校验通过后才动正式名；失败回旧面并留 WARN）----
+        var resourceEntryCount = 0
+        val stagedAssets = assetPlan.staged
+        if (stagedAssets != null) {
+            try {
+                stagedAssets.commit(rt2Dir)
+                resourceEntryCount = stagedAssets.entryCount
+            } catch (e: Exception) {
+                stagedAssets.discard()
+                assetWarnings += copy.fill(copy.resourceCommitFailedFormat, failureDetailText(e))
+            }
+        }
+        // ---- ⑤‴ 媒体资源面落盘（ADR-014 S4）：清单驱动，只删旧清单内、本次不再产出的文件 ----
+        commitMedia(mediaPlan, copy, mediaWarnings)
 
         // ---- ⑤′ 存量 .patch 迁移（删除相位后移，L5 / CONTRACT-RT2-M2LEGACY）----
         // 旧并集补丁 kojo-imports.patch 与旧 per-import .patch 只在「迁移成功 + 三件套读回
@@ -495,353 +495,474 @@ class ModImportController(
         // 回调二次进入本 import 整条编译→转码→落盘链（legacyMigrationEnabled = false 防递归），
         // 产出独立 packageId 的同形三件套——零第二份编译/转码实现。无存量 .patch ⇒ NoLegacy，
         // 本段完全零副作用（逐字节零变化）。失败告警并入 parseWarnings，不拦截本次导入。
-        val migrationWarnings = ArrayList<String>()
-        if (legacyMigrationEnabled) {
-            val migration = LegacyPatchMigrator.migrate(
+        val migrationWarnings = if (legacyMigrationEnabled) {
+            progress?.enter(ModImportStage.MIGRATE)
+            migrateLegacyPatches(
                 modsDir = modStore.modsDir,
                 importDiskNames = deduped.map { it.diskName }.toHashSet(),
                 copy = copy,
-                writePackage = { legacySources ->
-                    val picked = legacySources.map { PickedModFile(it.diskName, it.bytes) }
-                    when (val inner = import(picked, copy, modRuntimeEnabled, legacyMigrationEnabled = false)) {
-                        is ModImportOutcome.Imported -> MigrationWriteOutcome.Ok(
-                            inner.detail.patchFileName.removeSuffix(ModPackageInventory.MODULE_EXTENSION),
-                        )
-                        is ModImportOutcome.Failed -> MigrationWriteOutcome.Err(inner.message)
-                    }
+                importInner = { legacyPicked ->
+                    import(legacyPicked, copy, modRuntimeEnabled, legacyMigrationEnabled = false)
                 },
             )
-            when (migration) {
-                is MigrationResult.Migrated -> for (stale in migration.stalePatches) stale.delete()
-                is MigrationResult.Kept -> migrationWarnings += migration.warnings
-                MigrationResult.NoLegacy -> Unit
-            }
+        } else {
+            emptyList()
         }
 
+        // ---- ⑤⁘ 代码闸提示（task-179）：本次带了代码产物时，把「下次装载不会运行它」的原因
+        // 说清（总闸关 / 还没信任）。判据与装载侧同源：总闸快照 = 调用方读好的
+        // [dexLoaderEnabled]，信任 = [ModDexGate.isTrusted]，身份 = [ModCodeIdentity.read]。
+        // 身份侧车刚由 ⑤‴ 写盘，损坏只可能是写后被外部改坏（照实报，不假设「刚写就一定好」）。
+        val codeGateHint = if (codeArtifactPlan == null) {
+            null
+        } else {
+            codeGateHintFor(rt2Dir, built.packageId, codeGateEnabled)
+        }
+
+        // 打满 100%：正常路径此时已到 99.6%+，这一发只兜住权重四舍五入的尾巴。
+        progress.complete()
         return ModImportOutcome.Imported(
             ImportedPatchDetail(
-                patchFileName = erbmName,
-                functionCount = program.functions.size,
-                instructionCount = program.instructionCount - baseCounts.instructionCount,
-                entryFunction = result.entryFunction,
+                patchFileName = names.erbm,
+                functionCount = built.report.functionCount,
+                overrideCount = built.report.overrideCount,
+                instructionCount = built.report.instructionCount,
+                entryFunction = built.report.entryFunction,
                 sourceFileNames = deduped.map { it.displayName },
-                parseWarnings = result.parseWarnings + symbolWarnings + dedupWarnings +
-                    renameWarnings + migrationWarnings,
+                parseWarnings = built.report.parseWarnings + dedupWarnings + archiveWarnings + prepared.packMetaWarnings +
+                    listOfNotNull(prepared.engineApiWarning) + assetWarnings + mediaWarnings + migrationWarnings,
                 modRuntimeOffHint = if (modRuntimeEnabled) null else copy.modRuntimeOffHint,
+                resourceEntryCount = resourceEntryCount,
+                resourceWarnings = assetWarnings.toList(),
+                versionChange = versionChange,
+                packMetaWarnings = prepared.packMetaWarnings,
+                engineApiWarning = prepared.engineApiWarning,
+                charaTemplateEntryCount = charaTemplateEntryCount,
+                codeGateHint = codeGateHint,
+                engineTooOld = prepared.engineTooOld,
             ),
         )
     }
 
     // ------------------------------------------------------------------
-    // 纯函数辅助（internal：单测直接点名）
+    // 批量导入（task-178：逐包顺序导入、坏包隔离、逐项结果）
     // ------------------------------------------------------------------
 
     /**
-     * 导入源的装载序：文件名序，[ModStore.compareNames]（ASCII 折叠、locale 无关）——
-     * 与 ModStore / ModPatchLoader 三方同源（C1 TODO-⑥ 的调用方义务落在这里）。
+     * 批量导入：把一次多选拆成批次项后**逐项顺序**跑既有单包链 [import]。
+     *
+     * 复用口径（不复制单包逻辑）：批量层只做「分组 + 循环 + 收结果」，编译 / 转码 / 落盘 /
+     * 身份校验 / 迁移仍只有 [import] 一份实现——每项调用即一次完整单包事务，失败已在该
+     * 调用内折成 [ModImportOutcome.Failed] 并独立回滚，天然满足「好包照装、坏包只坏自己」。
+     * 不再往本类里抽第二个单包函数体：既有 [import] 的复杂度已被 detekt 按签名冻结在
+     * baseline（LongMethod / CyclomaticComplexMethod 等），抽壳会引入未冻结的新 ID——
+     * 壳随小刀顺手抽、闸门不许跟着放宽。
+     *
+     * 分组与循环在 [ModImportBatchRunner]（单独成文件：分组 / 循环 / 收结果与单包链无关，
+     * 留在本类会把类体撑过 detekt 的类体上限，而本类的既有复杂度已按签名冻结在 baseline，
+     * 闸门不许跟着放宽）。分组口径：每个 zip 整包各成一项；非 zip 的直选源合成一项（保持
+     * 「多选散装源 = 一个口上包」的既有语义）；项序 = 选中序（散装组落在首个散装文件的
+     * 位置），UI 逐行照此序上屏。
+     *
+     * 失败隔离两道（[ModImportBatchRunner.run]）：单项异常 → 该项记 UNEXPECTED、后续项继续；
+     * 循环本身异常 → 已完成项原样保留，失败原因进 [ModImportBatchOutcome.batchFailure]。
      */
-    internal fun sortSourceFiles(files: List<PickedModFile>): List<PickedModFile> =
-        files.sortedWith { a, b -> ModStore.compareNames(a.displayName, b.displayName) }
-
-    /**
-     * 首个**可用** `@` 函数头的名字（补丁头 `entry-function` 字段的来源）。
-     *
-     * B4（2026-11 整包导入实测）：群友整合包排序第一的 M_KOJO_K16_5_IMAGE.ERB 全文件
-     * 在 `[SKIPSTART]` 块内——旧实现不认 SKIPSTART，把跳过块里的 @ 名当 entry，
-     * I3 校验「入口函数不存在」整包死。本预扫改用 core-vm 的 [ErbPreprocessor]
-     * 驱动同一条状态机（PatchCompiler 预扫与 LogicalLineReader 的共用口径，
-     * spec: ErbLoader.cs:25-181），与其零漂移：
-     *
-     *  - `[SKIPSTART]`..`[SKIPEND]` 块内的行不产出函数头。SKIPSTART **不嵌套**：
-     *    重复使用原版 Warn level 1 后忽略、不叠栈（spec: ErbLoader.cs:43-60
-     *    DuplicateSkipstart）；块内嵌套的 `[IF 宏]` 无法解锁区间——每条指令处理后
-     *    无条件 `if (skip) disabled = true`（spec: ErbLoader.cs:163-166 强制位）。
-     *  - 未闭合（SKIPSTART 无 SKIPEND）：状态持续到文件尾（原版 fileEnd 只 Warn
-     *    level 1 不复位区间，spec: ErbLoader.cs:169-180 + :513 调用点）——本预扫
-     *    丢弃告警面，行为等价「余行全禁用」。
-     *  - `[SKIPEND]` 无配对：原版 UnexpectedSkipend level 1 忽略、不改状态
-     *    （spec: ErbLoader.cs:127-141）。
-     *  - `;` 注释行、指令行（`[` 起头整行消费）不可能是函数头。
-     *  - 大小写不敏感（`[skipstart]` 同效，kw 按 Locale.ROOT 归一）与前导空白容忍
-     *    （content 先 trim 再进状态机，process 的合同）。
-     *
-     * 判定与 [PatchCompiler] 的函数名口径逐字同源（`@` 之后到首个空白、`(`、`,` 的段）。
-     * `entry-function` 在装载期没有运行语义（入口恒为 base 的，铁律），它只是补丁的
-     * 定位信息（I7）；预扫取「装载序第一个可用函数头」稳定标识一份补丁。
-     *
-     * TODO(verify)：宏表按空集跑——`[IF 已定义宏]` 启用分支里的 @ 行会被本预扫判禁用、
-     * 编译器判启用，取到错位 entry（伤 I7 定位信息，I3 仍兜底）；真实口上包无此形态
-     * （K16 系只用 SKIPSTART），卡点 = 取证含宏分支的口上包。
-     */
-    internal fun firstFunctionNameOf(text: String): String? {
-        val preprocessor = ErbPreprocessor(
-            debugMode = false,
-            macroNames = emptySet(),
-            file = "ModImportController.firstFunctionNameOf",
+    fun importBatch(
+        files: List<PickedModFile>,
+        copy: ModImportCopy = ModImportCopy.ZH,
+        modRuntimeEnabled: Boolean = true,
+        legacyMigrationEnabled: Boolean = true,
+        declaredOverrides: List<String>? = null,
+        /** 加密 zip 的解压密码（逐项同一份；null = 没密码，见 [import] 的同名参数）。 */
+        password: String? = null,
+    ): ModImportBatchOutcome {
+        if (files.isEmpty()) {
+            return ModImportBatchOutcome(
+                items = emptyList(),
+                batchFailure = ModImportOutcome.Failed(ModImportFailureKind.STORAGE, copy.noFilesPicked),
+            )
+        }
+        // D2：一批共用一个共享编译上下文（base + 符号表 + 换名字典）。戳由现盘产物/数据面
+        // 算定（[ModBatchCompileCache.stampOf]），只在未命中时真读——单包导入路径不受影响。
+        // 已经带了一份共享上下文（测试注入 / 调用方复用）就用它，否则本批现建一份。
+        val batchCompile = sharedCompile ?: ModBatchCompileCache()
+        return ModImportBatchRunner.run(
+            groups = ModImportBatchRunner.groupsOf(files),
+            copy = copy,
+            importOne = { group ->
+                // B1：本项用一个**子令牌**（父 = 本次批导入的令牌）。封印只对「这一项」生效，
+                // 所以第 1 项过了写盘边界之后，第 2..N 项仍然可取消；玩家在第 1 项写盘后按的
+                // 取消也会广播给后续项（子令牌的 isRequested 读父），语义正好是
+                // 「已装的不回退、剩下的停下」。没有令牌 ⇒ 仍是 null（零开销）。
+                val scope = cancellation?.let { ModImportCancellation(parent = it) }
+                controllerWithCancellation(scope, batchCompile)
+                    .import(group, copy, modRuntimeEnabled, legacyMigrationEnabled, declaredOverrides, password)
+            },
+            unexpected = { unexpectedFailure(copy, it) },
+            onItemStarted = onBatchItem,
         )
-        for ((lineIndex, rawLine) in text.lineSequence().withIndex()) {
-            // 首行 BOM（\uFEFF）必须剥掉：SAF 读出的 UTF-8 文件常带 BOM，不剥则首函数头
-            // 匹配不到、entry 取名偏移到第二个函数（仅伤 I7 定位信息；SystemVariableBootstrap
-            // 同款先例）。BOM 剥掉后再全行 trim（[ErbPreprocessor.process] 的合同：content
-            // 需已 trim；尾部空白同样裁掉，指令判定与 @ 判定都不受影响）。
-            val content = rawLine.trimStart('\uFEFF', ' ', '\t').trimEnd()
-            if (content.isEmpty()) continue
-            if (preprocessor.process(content, lineIndex + 1)) continue
-            if (preprocessor.disabled) continue
-            if (content.startsWith(";")) continue
-            if (!content.startsWith("@")) continue
-            val body = content.substring(1)
-            var i = 0
-            while (i < body.length && body[i] !in " \t(,") i++
-            val name = body.substring(0, i).trim()
-            if (name.isNotEmpty()) return name
-        }
-        return null
     }
 
+    /** 未预期异常的统一折法：文案走既有 [ModImportCopy.unexpectedFormat]（不新增玩家可见字面量）。 */
+    private fun unexpectedFailure(copy: ModImportCopy, e: Exception): ModImportOutcome.Failed =
+        failed(
+            ModImportFailureKind.UNEXPECTED,
+            copy.fill(copy.unexpectedFormat, e.javaClass.simpleName, failureDetailText(e)),
+            e,
+        )
+
     /**
-     * 编译期符号表（[PatchCompiler] 的 `symbolTable` 参数）：
+     * 「同一条导入链、另一枚取消令牌」的视图（批导入逐项用子令牌，见 [importBatch]）。
      *
-     * 1. **CSV 全集**（[GameDataLoader]）：运行期注册表里真实存在的系统/CSV 变量逐条
-     *    声明（[com.eratw.port.core.vars.VarDef.toVarInfo] 同源）——补丁解析期可见的变量集
-     *    与运行期一致，不多不少；目录缺失时 [GameDataLoader.load] 返回 null，跳过
-     *    （内建符号兜底仍在）。
-     * 2. **base 全局 `#DIM`**（侧车 `global-dims` 段原文重解析，[DimParser] 同一口径）：
-     *    base 的 ERH/ERB 全局声明（含 `#DIM CONST` 常量名）进表，补丁引用它们不再
-     *    「未定义标识符」。声明失败 = 侧车与补丁编译器口径脱节，明确失败不静默跳过。
-     * 3. **base 方法三分**（侧车 `method-types` 的 I/S 桶，[BootMetadata.knownMethodTypes]）：
-     *    表达式位调用 base 方法需要返回类型；U 桶不声明（保守明确失败，波 0 缺口②的口径）。
-     *
-     * TODO(verify)（导入链残余差异，全部明确失败方向、无静默错值）：
-     * 1. base `#DIM CONST` 常量在补丁里按变量引用解析（运行期查表），而 PC 全量编译
-     *    可能把它折值进指令——同源差异待真机口上实测核对（C1 类尾 TODO 的宏展开同族）。
-     * 2. 变量下标里的名字键（`CFLAG:ARG:口上セレクタ`）解析期走 [com.eratw.port.core.expr.Parser]
-     *    的 indexOwner 保守放行路径，与全量编译「CSV 名字表命中与否」的严格判定有差：
-     *    打错名字在补丁侧要到运行期才报错（不静默错值，方向安全）。
+     * 控制器本身无状态（[modStore] / [baseSource] / [gameRoot] + 两个调用方快照），换令牌只是
+     * 换一个持有面：不复制任何实现、不新建第二份编译/落盘链。随用随建与宿主
+     * （SettingsActivity.modImportController）同一条口径。
      */
-    /**
-     * 侧车 global-dims 灌装的容忍模式（R7-D3 冒烟 P0）：真产物侧车对 global-dims
-     * **原文保真**，其中本就存在「含函数调用的常量表达式 / 行内注释」等非严格解析
-     * 形态（实测 80 条；原版 C# 对非 SingleLongTerm 同样不折叠进编译期常量，运行期处理）。
-     * 这些条目跳过 = 补丁里引用它们得到「未定义变量」的**明确失败**（方向安全，与
-     * 静默错值相反）；失败条目逐条进告警（I7：文件:行 + 原文），不再一条失败整链死。
-     */
-    internal fun buildPatchSymbolTable(
-        metadata: BootMetadata,
-        csvDir: File?,
-        /** `ConfigKey.UseERD`：与全量编译同门（关 ⇒ 折叠面不含 ERD 表，只折系统名表）。 */
-        useERD: Boolean = true,
-    ): SymbolTableBuild {
-        val sym = SymbolTable()
-        // ERH `#DIM CONST` 的**名字**先进符号表（侧车 const / str-const 两段就是它们折叠后的
-        // 值表）：原版解析期靠 nameDic 认出「这是个常量」，口上里 `CASE 桜花道的鳥居`、
-        // `MAX_DIARY_PAGE` 这类裸常量名就是这么命中的。只灌值表不灌名字 ⇒ 解析期
-        // 「未定义的标识符」整包死（2026-11 蕾米莉亚色情特化 v1.3 实测第一抛）。
-        // 声明在最前：CSV 与 global-dims 两段随后若出现同名条目，会以更精确的 spec
-        // （真实维数/初值）覆盖这里的标量保守形态（declareVariable 后写覆盖前写）。
-        val dimCfg = metadata.dimParseConfig
-        for (name in dimCfg.intConstants.keys) {
-            sym.declareVariable(name, OperandType.INT, 0, isCharacterData = false, isConst = true)
-        }
-        for (name in dimCfg.strConstants.keys) {
-            sym.declareVariable(name, OperandType.STR, 0, isCharacterData = false, isConst = true)
-        }
-        // 常量关键字折叠的数据面：设备端与全量编译同源（CSV 目录 + ERB 下的 ERD 表），
-        // 只是这里按设备现盘装载，不再吃编译机快照。
-        val gameData = csvDir?.let { GameDataLoader.load(it.toPath()) }
-        if (gameData != null) {
-            for (def in gameData.registry.all()) {
-                val info = def.toVarInfo()
-                sym.declareVariable(info.name, info.operandType, info.dimension, info.isCharacterData, info.isConst)
-            }
-        }
-        val consts = sizeConsts(dimCfg.macros, dimCfg.intConstants)
-        // 只重算尺寸常量折叠表，其余解析口径**原样继承侧车 dim-config**——尤其是
-        // systemSaveInBinary：丢掉它会退成 false，把 base 里合法的
-        // `#DIM CHARADATA SAVEDATA X, n` 判成「非二进制存档下 SAVEDATA 不能是 CHARADATA」
-        // 而整条跳过 ⇒ 补丁引用 CHILDNAME/REQUEST_DISHNAME 就是「未定义的标识符」
-        // （2026-11 蕾米莉亚色情特化 v1.3 实测：78 条假跳过里 73 条即此因）。
-        val cfg = dimCfg.copy(intConstants = consts)
-        val warnings = ArrayList<String>()
-        var skippedBadDims = 0
-        for (raw in metadata.globalDims) {
-            try {
-                val keyword = raw.raw.substringBefore(' ', raw.raw).uppercase()
-                val spec = DimParser.parse(keyword, raw.raw.substringAfter(' ', "").trim(), isPrivate = false, config = cfg)
-                sym.declareVariable(
-                    spec.name,
-                    // 三态判序与全量预扫描同源（CorpusScan.kt:242）：`#DIMF`（4.981 浮点声明）
-                    // 若折成 INT，补丁里对它的读写会落整型列 ⇒ 静默错值。isFloat 必须先判
-                    // （DimSpec 的两个布尔位「都 false 不代表整数」，UserVariables.kt:72）。
-                    when {
-                        spec.isFloat -> OperandType.FLOAT
-                        spec.isStr -> OperandType.STR
-                        else -> OperandType.INT
-                    },
-                    spec.dimension,
-                    // CHARADATA 位原样带给符号表（与 erbcc 全量预扫 CorpusScan 的
-                    // global.declareVariable 同口径）：口上里 `CHILDNAME:16:ARG` 这类
-                    // 「下标+角色」二维取用要靠它才解析得过。
-                    isCharacterData = spec.isCharaData,
-                    isConst = spec.isConst,
-                )
-            } catch (e: Exception) {
-                skippedBadDims++
-                warnings += "侧车 global-dims 跳过（${raw.file}:${raw.line}）${raw.raw.take(80)} —— ${e.message ?: e::class.simpleName}"
-            }
-        }
-        if (skippedBadDims > 0) {
-            warnings += "侧车 global-dims 共跳过 $skippedBadDims 条非严格解析条目（原版运行期处理形态，见告警明细）"
-        }
-        for ((name, type) in metadata.knownMethodTypes()) {
-            when (type) {
-                OperandType.INT -> sym.declareFunction(name, OperandType.INT)
-                OperandType.STR -> sym.declareFunction(name, OperandType.STR)
-                else -> Unit // UNKNOWN：不声明 = 表达式位调用保守明确失败（禁静默降级）
-            }
-        }
-        // `#FUNCTIONF`（4.981 第三种 MethodType）在侧车 `method-types` 段只有 UNKNOWN，
-        // 但 `function` 段逐条带 `returnsFloat` —— 名字类型按它补声明成 FLOAT。不补的话
-        // 补丁里 `F()` 解析成整型调用：全量侧同一声明是 FLOAT（CorpusScan.kt:180
-        // `FUNCTIONF -> OperandType.FLOAT`），裸浮点调用在整型落点会明确失败；补丁侧则
-        // 保持整型节点、运行期按整型读浮点方法的返回（恒 0）= 静默错值。
-        for (m in metadata.functions) {
-            if (m.isMethod && m.returnsFloat) sym.declareFunction(m.key, OperandType.FLOAT)
-        }
-        // base 普通函数（非方法、非事件）补进表达式位存在性表（2026-11 蕾米莉亚包实测）：
-        // LineParser 在 SET/IF 表达式位调用 `@IS_HERE(TARGET)` 时经 resolveFunction 判存在，
-        // 不声明 = 「未定义的标识符」整包死。类型钉 INT：ExprCallTable 把它们归
-        // nonMethodLabels（不降级、保持 FuncCall 节点交运行期重入通道），解析期类型位
-        // 不参与编译产物——与 RealCorpusPatchSmokeTest 装置复刻面同步（改一处须同步另一处）。
-        val methodKeys = metadata.knownMethodTypes().keys
-        for (m in metadata.functions) {
-            if (m.isEvent || m.isMethod || m.key in methodKeys) continue
-            sym.declareFunction(m.key, OperandType.INT)
-        }
-        // 解析期常量关键字折叠面（`VariableStrArgTerm.cs:57-69`）：常量字符串下标必须在这里
-        // 折成整数，否则补丁运行期按名查盘上 CSV——盘上表旧/半截就抛「…csv 中未定义关键字」。
-        // 数据面缺（CSV 读不到）时保持 null：回退成旧的运行期查表，报错语义不变。
-        val keywordLookup: ((String, Int, String) -> Long?)? = gameData?.let { data ->
-            val gameRootForFold = csvDir?.parentFile?.toPath()
-            val systemNames = data.registry.all().mapTo(HashSet()) { it.name.uppercase() }
-            val erdTables = if (useERD && gameRootForFold != null) {
-                runCatching { UserKeywordTables.foldSnapshot(gameRootForFold, systemNames) }
-                    .getOrDefault(emptyMap())
-            } else {
-                emptyMap()
-            }
-            ConstantKeywordResolver(data.registry, erdTables + data.registry.systemKeywordTables())::resolve
-        }
-        return SymbolTableBuild(sym, warnings, keywordLookup)
-    }
+    private fun controllerWithCancellation(
+        token: ModImportCancellation?,
+        compileCache: ModBatchCompileCache? = null,
+    ): ModImportController =
+        ModImportController(
+            modStore = modStore,
+            baseSource = baseSource,
+            gameRoot = gameRoot,
+            codeGateEnabled = codeGateEnabled,
+            onProgress = onProgress,
+            cancellation = token,
+            onBatchItem = onBatchItem,
+            sharedCompile = compileCache,
+        )
 
-    /** [buildPatchSymbolTable] 的出口：符号表 + 侧车灌装告警（并入导入结果 `parseWarnings`）。 */
-    internal data class SymbolTableBuild(
-        val table: SymbolTable,
-        val warnings: List<String>,
-        /** 常量关键字的解析期折叠闭包；null = 数据面缺，回退运行期查表。 */
-        val keywordLookup: ((String, Int, String) -> Long?)? = null,
-    )
 
-    /**
-     * mods 目录里的补丁产物名（静态清单，报告页用；文件名序，[ModStore.compareNames]）。
-     * 扩展名判定只引用 [ModPatchLoader.hasPatchExtension]（R7-D1 任务③：判定口径的
-     * 唯一权威在 core-vm 装载器侧，app 面不再自持复制；列目录与排序的口径不变）。
-     */
-    internal fun patchFileNamesIn(modsDir: File): List<String> {
-        if (!modsDir.isDirectory) return emptyList()
-        val files = modsDir.listFiles { f -> f.isFile && ModPatchLoader.hasPatchExtension(f.name) } ?: return emptyList()
-        return files.map { it.name }.sortedWith { a, b -> ModStore.compareNames(a, b) }
-    }
-
-    // ------------------------------------------------------------------
-    // 落盘（.patch 不能走 ModStore.save：那边只收 .ERB 源文件面）
+    // 覆盖侧车派生（ERA-A3 二期 A；pack.json overrides → <pkg>.assetmap）
     // ------------------------------------------------------------------
 
     /**
-     * 原子落盘一份导入产物：同目录 `.tmp` → fsync → rename（镜像 [ModStore] 的原子性
-     * 口径）。目标已存在（同集合重导 = 同 packageId）= 整份替换；任何失败都清理临时
-     * 文件，目录里不会出现半截产物。
+     * 从 `archiveZips` 里取第一份 pack.json 条目字节（与 [packMetaOf] 同源：第一个带该条目的包胜）。
+     * 缺条目返回 null ⇒ [deriveAssetMapBytes] 派生出空表侧车（重导时覆盖旧的，fail-closed）。
      */
-    private fun saveArtifact(dir: File, name: String, bytes: ByteArray) {
-        if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) {
-            throw IOException("无法创建目录：${dir.absolutePath}")
+    private fun firstPackJson(archiveZips: List<ByteArray>): ByteArray? =
+        archiveZips.firstNotNullOfOrNull {
+            ModZip.fixedEntryBytes(it, PACK_META_ENTRY_NAME, PACK_META_MAX_ENTRY_BYTES)
         }
-        val target = File(dir, name)
-        val tmp = File(dir, "$name.${System.nanoTime()}.tmp")
+
+    /**
+     *  pack.json → `<packageId>.assetmap` 侧车字节（导入派生段的唯一出口，主链与纯资源包链共用）。
+     *
+     * fail-closed：
+     * - 坏 `overrides` 声明由 [EraA3AssetMapWriter.parse] 逐项丢弃，只把合法项编码进侧车；
+     *   未采信项以取证行并入 [warnings]（作者侧诊断，不上玩家 UI 文案表，故不触发三语闸），
+     *   不静默吞错；
+     * - 无 overrides / 全坏 ⇒ 编码出**0 条目**空侧车：重导时用空表覆盖旧侧车，
+     *   消费面聚合到空映射 ⇒ 维持既有官方资源行为（不留上次安装的陈旧覆盖）。
+     * - 本函数纯计算、不读盘不写盘、不抛：任何派生失败都收敛成空表，绝不因作者声明坏档
+     *   把一份合法资源包拒之门外。
+     */
+    private fun deriveAssetMapBytes(
+        packJson: ByteArray?,
+        packageId: String,
+        warnings: MutableList<String>,
+    ): ByteArray {
+        val parsed = EraA3AssetMapWriter.parse(packJson)
+        for (rejected in parsed.rejected) warnings += "覆盖声明未采信：$rejected"
+        return EraA3AssetMapWriter.encode(packageId, parsed.entries).toByteArray(Charsets.UTF_8)
+    }
+
+    // ------------------------------------------------------------------
+    // 纯资源包载体导入（MODDX3-A3 一期；manifest-only，无 .erbm）
+    // ------------------------------------------------------------------
+
+    /**
+     * 无 `.ERB`/`.ERH` 源的空解包 zip 的处置口（[import] ⓪ 分流）：逐个尝试按纯资源包载体导入，
+     * 认下**第一个可信候选**；一个都不认 ⇒ 维持既有失败面（[emptyUnpackFailure]），fail-closed。
+     *
+     * 判据三件缺一不可（[importPureAssetPack] 内逐件校验）：
+     * 1. 可信 `eratw-pack.json`（[parsePackMeta]：schema=1 + packageId 自述合法；
+     *    version 缺失/非法也只回落 "1"，不因元数据坏档阻挡资源包身份——与口上源链同口径）；
+     * 2. ≥1 条**可收下**的 `<自述名>.assets/` 资源（合法名 + 限额内；全被跳过/超限 ⇒ 拒）；
+     * 3. zip 内 0 条 `.ERB`/`.ERH`（[ModZip.unpack] 已空，本函数的调用前提）。
+     *
+     * 多候选只认第一个：混合选择里哪份资源是「本包」无法判定，静默合并会重演资源面同名冲突，
+     * 取先 + 告知玩家（告警走既有资源面通道）比猜更稳。
+     */
+    private fun importWithoutSources(
+        emptyZips: List<PickedModFile>,
+        archiveZips: List<ByteArray>,
+        copy: ModImportCopy,
+        modRuntimeEnabled: Boolean,
+    ): ModImportOutcome {
+        for (zip in emptyZips) {
+            val declared = parsePackMeta(
+                ModZip.fixedEntryBytes(zip.bytes, PACK_META_ENTRY_NAME, PACK_META_MAX_ENTRY_BYTES),
+            )
+            // 可信身份 = schema 认得 + 自述包名合法。version 坏档只回落 "1"（parsePackMeta 已处理），
+            // 不阻挡；但 schema 不认识 / 自述包名非法（ignored NON-null 的对应因）一律不当载体。
+            if (!isTrustedCarrierMeta(declared)) continue
+            when (val result = importPureAssetPack(zip, declared, archiveZips, copy, modRuntimeEnabled)) {
+                is ModImportOutcome.Imported -> return result
+                // 该候选资源不合规（全被跳过 / 超限 / 冲突）⇒ 不回退到下一个候选，直接维持失败面：
+                // 「认下但资源坏」与「没认下」都指向同一份失败文案，fail-closed 不静默换候选。
+                is ModImportOutcome.Failed -> return result
+                // 取消：纯资源包链内部不经过相位边界（`importPureAssetPack` 不调 enter），本态
+                // 在这里不可达；照实透传而不是折成失败——万一将来这条链接上取消，也不许把它
+                // 写成「包有问题」。
+                is ModImportOutcome.Cancelled -> return result
+            }
+        }
+        val first = emptyZips.first()
+        return emptyUnpackFailure(copy, first.displayName, first.bytes)
+    }
+
+    /**
+     * 判断包元数据是否可信到足以当纯资源包载体身份：schema=1（[parsePackMeta] 已保证）+
+     * 自述包名合法（市场包 id 正则已校验，存在 packageId 即合法）。
+     *
+     * 注意不要求 version 可信：[parsePackMeta] 对 version 坏档返回 ignored=VERSION 但 packageId
+     * 仍保留；纯资源包没有运行期函数，version 只是成功页读数，回落 "1" 不影响资源可见性。
+     * 唯一排除的是 PACKAGE_ID_PREFIX 冲突（自述名与包内资源前缀自相矛盾）——那种元数据整体不可信。
+     */
+    private fun isTrustedCarrierMeta(meta: PackMeta): Boolean =
+        meta.packageId != null && meta.ignored != PackMetaIgnore.PACKAGE_ID_PREFIX
+
+    /**
+     * 落盘一份纯资源包载体：manifest-only（无 `.erbm`），manifest 由包元数据派生为 RT2MANIFEST/4
+     * （displayName = 自述包名触发 /4 段，零 ManifestCodec 改动）；packageId = [assetPackageIdFor]。
+     *
+     * 落盘最小件集（`mods/rt2/`）：
+     * - `<packageId>.manifest`：声明事务仍由 ModRuntimeAssembly.attach 全量加载；链接期被
+     *   ModChainAssembly 单向配对跳过（载体无 `.erbm`，只压「每 `.erbm` 必有 manifest」方向）。
+     * - `<packageId>.sources`：**空名单** provenance = 载体形态标记。普通导入恒非空，崩溃残留
+     *   不可能命中此形（写序 provenance 先于容器），孤儿 GC 据此识别载体、不误删（见 RECON §3）。
+     * - `<packageId>.assets/`：资源目录，[ModImportAssets.stageSafely] 原子重挂；运行期
+     *   ModResourceStore 按 packageId 读，资源注入随 attach 无条件发生。
+     * 不落 `.erbm`（无代码可装）、不落 `.sources.sha256`（载体无源可重编，mtime 判据无意义）。
+     *
+     * fail-closed：资源全被跳过 / 超限整面拒绝 ⇒ [emptyUnpackFailure] 维持既有失败面；
+     * 任一步落盘 / 读回失败 ⇒ 清理临时目录与已落盘件（零半套残留），折 STORAGE / IDENTITY。
+     */
+    private fun importPureAssetPack(
+        carrier: PickedModFile,
+        declared: PackMeta,
+        archiveZips: List<ByteArray>,
+        copy: ModImportCopy,
+        modRuntimeEnabled: Boolean,
+    ): ModImportOutcome {
+        val selfName = declared.packageId!!
+        val packageId = ModImportController.assetPackageIdFor(selfName)
+        val rt2Dir = File(modStore.modsDir, ModRuntimeAssembly.RT2_MANIFEST_DIR_NAME)
+
+        // ④′ 资源面：复用与口上源链完全相同的校验 + 原子落盘（限额 / 路径穿越 / 同名冲突同源）。
+        val plan = try {
+            ModImportAssets.stageSafely(archiveZips, packageId, rt2Dir, copy)
+        } catch (e: ModImportAssets.AssetConflictException) {
+            return failed(ModImportFailureKind.STORAGE, e.message ?: copy.unknownStorageError, e)
+        }
+        // ④″ 旁挂媒体资源面（ADR-014 S4）：载体包同样可声明 `resources`，口径与源链一致。
+        val mediaPlan = try {
+            ModImportMediaAssets.stageSafely(
+                archiveZips,
+                ModImportMediaAssets.MediaTarget(packageId, declared.resources, gameRoot, rt2Dir),
+                copy,
+            )
+        } catch (e: ModImportMediaAssets.MediaDirConflictException) {
+            plan.staged?.discard()
+            return failed(ModImportFailureKind.STORAGE, e.message ?: copy.unknownStorageError, e)
+        }
+        // 无可收下资源（0 条 / 全跳过 / 整面超限）= 第三判据不成立 ⇒ fail-closed。
+        if (plan.staged == null || plan.entryCount <= 0) {
+            plan.staged?.discard()
+            mediaPlan.staged?.discard()
+            return emptyUnpackFailure(copy, carrier.displayName, carrier.bytes)
+        }
+
+        // ERA-A3 二期 A：pack.json overrides → 覆盖侧车字节（派生段纯计算，fail-closed 收敛成空表/合法表）。
+        val carrierOverrideWarnings = ArrayList<String>()
+        val assetMapBytes = deriveAssetMapBytes(
+            ModZip.fixedEntryBytes(carrier.bytes, PACK_META_ENTRY_NAME, PACK_META_MAX_ENTRY_BYTES),
+            packageId,
+            carrierOverrideWarnings,
+        )
+        val assetMapName = packageId + ModDx3AssetMap.SIDECAR_EXTENSION
+
+        // manifest 由 pack.json 派生：RT2MANIFEST/4（displayName 非空触发 /4 元数据段）。
+        val descriptor = com.eratw.port.core.patch.ModuleDescriptor(
+            packageId = packageId,
+            version = declared.version,
+            displayName = selfName,
+        )
+        val manifestBytes = try {
+            ManifestCodec.encode(descriptor)
+        } catch (e: Exception) {
+            plan.staged?.discard()
+            mediaPlan.staged?.discard()
+            return failed(
+                ModImportFailureKind.COMPILE,
+                copy.fill(copy.artifactEncodeFailedFormat, failureDetailText(e)),
+                e,
+            )
+        }
+
+        // 落盘序：provenance（空名单，载体标记）→ manifest → 切换前校验 → 资源目录 swap。
+        val sourcesBytes = ModPackageInventory.sourcesBytes(emptyList())
+        // 写之前记「是否已有完整旧载体」：失败收尾据此区分「本次半成品」与「上一版可用载体」。
+        val hadCarrier = File(rt2Dir, packageId + ModPackageInventory.MANIFEST_EXTENSION).isFile
+        writeCarrierArtifacts(rt2Dir, packageId, manifestBytes, sourcesBytes, copy)?.let { failure ->
+            plan.staged?.discard()
+            mediaPlan.staged?.discard()
+            deleteCarrierArtifacts(rt2Dir, packageId, hadCarrier)
+            gcHalfBaked(rt2Dir, packageId)
+            return failure
+        }
+
+        // 覆盖侧车落盘（附加面 best-effort，同主链 ⑤‴）：无声明写空表覆盖旧侧车，写失败只留 WARN。
+        bestEffortWrite("覆盖侧车落盘失败，本次覆盖声明未生效：") {
+            ModArtifactIo.saveArtifact(rt2Dir, assetMapName, assetMapBytes)
+        }?.let { carrierOverrideWarnings += it }
+
+        var resourceEntryCount = 0
+        val commitWarnings = ArrayList<String>()
+        val staged = plan.staged!!
         try {
-            FileOutputStream(tmp).use { out ->
-                out.write(bytes)
-                out.flush()
-                out.fd.sync()
-            }
-            if (!tmp.renameTo(target)) {
-                if (target.exists() && !target.delete()) {
-                    throw IOException("无法替换既有导入产物：${target.name}")
-                }
-                if (!tmp.renameTo(target)) throw IOException("无法落盘导入产物：${target.name}")
-            }
-        } catch (e: IOException) {
-            tmp.delete()
-            throw e
-        } catch (e: RuntimeException) {
-            tmp.delete()
-            throw e
+            staged.commit(rt2Dir)
+            resourceEntryCount = plan.entryCount
+        } catch (e: Exception) {
+            // 与主链 ⑤″ 同口径：资源 swap 失败只留 WARN、不回退载体成功（manifest + 空 sources
+            // 已读回校验通过，载体身份在场）；仅资源面这一附加面未生效。
+            staged.discard()
+            commitWarnings += copy.fill(copy.resourceCommitFailedFormat, failureDetailText(e))
         }
+        // 媒体资源面落盘（ADR-014 S4）：与 `.assets` 同口径，失败只留 WARN、不回退载体成功。
+        commitMedia(mediaPlan, copy, commitWarnings)
+
+        val metaWarnings = declared.packageIdPrefixWarning(copy)?.let { listOf(it) } ?: emptyList()
+        // 两侧合并：HEAD 的载体覆盖 WARN（CARRIER-OVERRIDE 面）与 mediaimport 的媒体资源 WARN 都要上屏。
+        val allWarnings = plan.warnings.toList() + mediaPlan.warnings + metaWarnings +
+            commitWarnings + carrierOverrideWarnings
+        return ModImportOutcome.Imported(
+            ImportedPatchDetail(
+                patchFileName = packageId + ModPackageInventory.MANIFEST_EXTENSION,
+                functionCount = 0,
+                instructionCount = 0,
+                entryFunction = "",
+                sourceFileNames = emptyList(),
+                parseWarnings = allWarnings,
+                modRuntimeOffHint = if (modRuntimeEnabled) null else copy.modRuntimeOffHint,
+                resourceEntryCount = resourceEntryCount,
+                resourceWarnings = plan.warnings.toList(),
+                versionChange = versionChangeOf(installedManifestOf(rt2Dir, packageId)?.version, declared.version),
+                packMetaWarnings = metaWarnings,
+                assetPackOnly = true,
+            ),
+        )
     }
 
     /**
-     * 写读往返校验：容器走真 [ErbModuleContainer.decode]（摘要 + 记录区全量校验），
-     * manifest 走真 [ManifestCodec.decode]，provenance 按字节对账；三者 packageId/内容
-     * 必须与本次派生值一致。读不出 / 解不开 / 对不上都在这里抛（调用方折成 IDENTITY 失败上屏）。
-     *
-     * 文件名从 packageId + [ModPackageInventory] 的扩展名现场派生：与落盘侧同源，
-     * 不在参数里重复三份名字。
+     * 载体件落盘（纯资源包专用）：provenance（空名单）+ manifest 一次事务提交，切换前在 staged
+     * 文件上验真（manifest packageId 必须与派生身份一致；provenance 必须是空名单 = 载体形态标记）。
+     * 失败返回已构造的失败面（事务已把旧件原样保留 / 新包删净，调用方只需回收暂存面）。
      */
-    private fun verifyWrittenPackage(dir: File, packageId: String, sourcesBytes: ByteArray) {
-        val erbmName = packageId + ModPackageInventory.MODULE_EXTENSION
-        val manifestName = packageId + ModPackageInventory.MANIFEST_EXTENSION
+    private fun writeCarrierArtifacts(
+        rt2Dir: File,
+        packageId: String,
+        manifestBytes: ByteArray,
+        sourcesBytes: ByteArray,
+        copy: ModImportCopy,
+    ): ModImportOutcome? {
         val sourcesName = packageId + ModPackageInventory.SOURCES_EXTENSION
-        val module = readBackOrThrow(File(dir, erbmName), "模块容器", ErbModuleContainer::decode)
-        check(module.packageId == packageId) {
-            "模块容器 packageId 不符：期望 $packageId，实为 ${module.packageId}（$erbmName）"
-        }
-        val descriptor = readBackOrThrow(File(dir, manifestName), "manifest", ManifestCodec::decode)
-        check(descriptor.packageId == packageId) {
-            "manifest packageId 不符：期望 $packageId，实为 ${descriptor.packageId}（$manifestName）"
-        }
-        val sourcesReadBack = readBackOrThrow(File(dir, sourcesName), "provenance") { it }
-        check(sourcesReadBack.contentEquals(sourcesBytes)) {
-            "provenance 内容与本次留档源名单不符：$sourcesName"
-        }
+        val manifestName = packageId + ModPackageInventory.MANIFEST_EXTENSION
+        val failure = runCatching {
+            ModArtifactTransaction.commit(
+                rt2Dir,
+                listOf(
+                    ArtifactPiece(sourcesName, sourcesBytes),
+                    ArtifactPiece(manifestName, manifestBytes),
+                ),
+                validate = { staged ->
+                    val byName = staged.associateBy { it.name }
+                    val descriptor = ManifestCodec.decode(byName.getValue(manifestName).bytes)
+                    check(descriptor.packageId == packageId) {
+                        "manifest packageId 不符：期望 $packageId，实为 ${descriptor.packageId}"
+                    }
+                    check(byName.getValue(sourcesName).bytes.contentEquals(sourcesBytes)) {
+                        "载体 provenance 必须是空名单（载体形态判据）"
+                    }
+                },
+            )
+        }.exceptionOrNull() ?: return null
+        val identityHeld = failure is ModArtifactTransaction.ValidationFailed
+        val format = if (identityHeld) copy.verifyWrittenFailedFormat else copy.artifactSaveFailedFormat
+        val kind = if (identityHeld) ModImportFailureKind.IDENTITY else ModImportFailureKind.STORAGE
+        return failed(kind, copy.fill(format, failureDetailText(failure)), failure)
     }
 
     /**
-     * 包身份稳定派生（M2-4 裁定 3）：[ModPackageInventory.PACKAGE_ID_PREFIX] +
-     * sha256(排序后 diskName 列表 join '\n') 前 8 位十六进制。同集合重导 = 同 packageId =
-     * 原地替换；稳定身份键归 M1-4，本函数不承担跨包身份语义。
+     * 落盘段失败收尾的轻量 GC：只对本次这个包重跑孤儿判据（[ModPackageInventory.gcHalfBaked]），
+     * 清掉历史崩溃留下的同 id 半成品；完整包（含上一版可用产物）一律保留。
+     *
+     * 事务已保证本轮写入要么全落要么回滚，这条钩子是第二道保险；全程吞异常，不改导入失败面。
      */
-    internal fun packageIdFor(diskNames: List<String>): String {
-        val joined = diskNames
-            .sortedWith { a, b -> ModStore.compareNames(a, b) }
-            .joinToString("\n")
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest(joined.toByteArray(Charsets.UTF_8))
-        val hex = StringBuilder(PACKAGE_ID_BYTES * HEX_CHARS_PER_BYTE)
-        for (i in 0 until PACKAGE_ID_BYTES) {
-            val v = digest[i].toInt() and BYTE_MASK
-            hex.append(PACKAGE_ID_HEX[v ushr NIBBLE_BITS]).append(PACKAGE_ID_HEX[v and NIBBLE_MASK])
-        }
-        return ModPackageInventory.PACKAGE_ID_PREFIX + hex
+    internal fun gcHalfBaked(rt2Dir: File, packageId: String) {
+        runCatching { ModPackageInventory.gcHalfBaked(packageId, rt2Dir, modStore.modsDir) }
     }
 
-    /** 失败的统一收口：消息上屏（I7 可定位），异常只进日志面（由调用方决定是否记 logcat）。 */
-    private fun failed(kind: ModImportFailureKind, message: String, cause: Throwable): ModImportOutcome.Failed {
-        cause.printStackTrace()
-        return ModImportOutcome.Failed(kind, message)
+    /**
+     * 载体失败收尾：本轮写入由事务回滚，这里只兜历史崩溃残留（[ModPackageCleaner.CARRIER_RESIDUE]：
+     * provenance / 指纹 / manifest / 覆盖侧车 / 代码身份侧车 / 资源树 / 模板树）。
+     *
+     * [hadCarrier] = 本次导入**之前**已存在完整旧载体（`<pkg>.manifest` 在场）时跳过：那是上一版
+     * 可用载体，事务已原样保留，删了就是把可用包打残（旧实现无此判据，会把同 id 旧载体一起删）。
+     */
+    private fun deleteCarrierArtifacts(rt2Dir: File, packageId: String, hadCarrier: Boolean) {
+        if (hadCarrier) return
+        ModPackageCleaner.clean(
+            rt2Dir,
+            CleanRequest(
+                packageId = packageId,
+                members = ModPackageCleaner.CARRIER_RESIDUE,
+                reason = "载体导入失败收尾",
+            ),
+        )
     }
+
+    /**
+     * 纯资源包之外的空解包 zip 维持**既有失败面**（与改造前逐字相同）：
+     * 素材包（[ModZip.looksLikeAssetPack]）指路素材导入卡；否则 zipNoEntriesFormat。
+     * 本函数是放宽闸的「反向证明」锚：若把 [importWithoutSources] 的载体分支去掉，
+     * 所有空解包 zip 都落这里 ⇒ 纯资源包被旧文案拒绝。
+     */
+    private fun emptyUnpackFailure(copy: ModImportCopy, zipName: String, bytes: ByteArray): ModImportOutcome.Failed =
+        if (ModZipAssetProbe.looksLikeAssetPack(bytes)) {
+            ModImportOutcome.Failed(
+                ModImportFailureKind.STORAGE,
+                copy.fill(copy.zipLooksLikeAssetPackFormat, zipName),
+            )
+        } else {
+            ModImportOutcome.Failed(
+                ModImportFailureKind.STORAGE,
+                copy.fill(copy.zipNoEntriesFormat, zipName),
+            )
+        }
 
     companion object {
+        /** packageId 十六进制小写表（与 SHA-256 摘要前 4 字节同源；供 ModImportOutcomes 的扩展共用）。 */
+        internal const val PACKAGE_ID_HEX: String = "0123456789abcdef"
+
+        /** packageId 取摘要前几字节（裁定 3：8 位十六进制 = 4 字节）。 */
+        internal const val PACKAGE_ID_BYTES: Int = 4
+
+        /** 每字节两位十六进制字符。 */
+        internal const val HEX_CHARS_PER_BYTE: Int = 2
+
+        /** 单字节取数值的掩码。 */
+        internal const val BYTE_MASK: Int = 0xFF
+
+        /** 低半字节掩码（`v and 0x0F`）。 */
+        internal const val NIBBLE_MASK: Int = 0x0F
+
+        /** 高半字节右移位数。 */
+        internal const val NIBBLE_BITS: Int = 4
+
+
         /**
          * 设备端并集产物的固定文件名（mods 根，[ModPatchLoader.PATCH_EXTENSION] 口径）。
          *
@@ -852,269 +973,27 @@ class ModImportController(
          */
         const val UNION_PATCH_NAME: String = "kojo-imports" + ModPatchLoader.PATCH_EXTENSION
 
-        /** packageId 十六进制小写表（与 SHA-256 摘要前 4 字节同源）。 */
-        private const val PACKAGE_ID_HEX: String = "0123456789abcdef"
-
-        /** packageId 取摘要前几字节（裁定 3：8 位十六进制 = 4 字节）。 */
-        private const val PACKAGE_ID_BYTES: Int = 4
-
-        /** 每字节两位十六进制字符。 */
-        private const val HEX_CHARS_PER_BYTE: Int = 2
-
-        /** 单字节取数值的掩码。 */
-        private const val BYTE_MASK: Int = 0xFF
-
-        /** 低半字节掩码（`v and 0x0F`）。 */
-        private const val NIBBLE_MASK: Int = 0x0F
-
-        /** 高半字节右移位数。 */
-        private const val NIBBLE_BITS: Int = 4
+        /**
+         * 纯资源包载体的包身份派生（MODDX3-A3）：`kojo-` 前缀 + sha256(作者自述包名) 前 8 位十六进制。
+         *
+         * 与 [ModImportController.packageIdFor] 同构（同前缀、同摘要前 4 字节、同 hex 表），只是
+         * 输入语义不同：口上源包用「留档源名集合」，载体无源，用 pack.json 自述包名（[PackMeta.packageId]）。
+         * 借用 kojo- 前缀 = 列表呈现 IMPORTED（[ModManageModel] 三态来源判据只看前缀）、有卸载按钮
+         * 且资源面命名空间与普通包一致（ModResourceStore 按 packageId 读 `<pkg>.assets/`）。
+         * 同一自述包名的载体重导 = 同 packageId = 原地替换（与口上源包「包级替换」同口径）。
+         */
+        internal fun assetPackageIdFor(declaredPackageId: String): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(declaredPackageId.toByteArray(Charsets.UTF_8))
+            val hex = StringBuilder(PACKAGE_ID_BYTES * HEX_CHARS_PER_BYTE)
+            for (i in 0 until PACKAGE_ID_BYTES) {
+                val v = digest[i].toInt() and BYTE_MASK
+                hex.append(PACKAGE_ID_HEX[v ushr NIBBLE_BITS]).append(PACKAGE_ID_HEX[v and NIBBLE_MASK])
+            }
+            return ModPackageInventory.PACKAGE_ID_PREFIX + hex.toString()
+        }
     }
 }
 
-/**
- * 异常原话段（`message ?: 类名`，控制器失败消息统一取法）：异常没有消息也没有类名的
- * 罕见形态按原字符串模板的渲染结果补成 "null"，保证收口前后逐字同形。原话本身是
- * 取证面（core 抛出的 detailMessage 保持原样不进文案表），只有外层的句子模板走
- * [ModImportCopy]。
- */
-private fun detailText(e: Throwable): String = e.message ?: e::class.simpleName ?: "null"
-
-/** 读回并解码一件刚落盘的产物；IO / 解码异常统一折成点名该文件的 [IOException]。 */
-private fun <T> readBackOrThrow(file: File, label: String, decode: (ByteArray) -> T): T =
-    try {
-        decode(Files.readAllBytes(file.toPath()))
-    } catch (e: IOException) {
-        throw IOException("$label 落盘后读回失败：${file.name}（${detailText(e)}）", e)
-    } catch (e: IllegalArgumentException) {
-        throw IOException("$label 落盘后读回失败：${file.name}（${detailText(e)}）", e)
-    }
-
-/**
- * 口上源文本的解码口：严格 UTF-8 试解，解不动回落 CP932。
- *
- * 与 core-vm 主装载链 `LogicalLineReader.decode` 同口径（严格 UTF-8 用
- * CharsetDecoder REPORT 模式，失败回落 windows-31j）；语义权威是原版
- * `EncodingHandler.cs:37-40`（无 BOM 时严格 UTF-8 探测、失败回退 CP932）。
- * core-vm 那份实现是 private 且 core 车道不归本路所有，故此处按同口径持有
- * 一份小实现（KDoc 对账，禁两边口径漂移——改解码规则须同步两处）。
- *
- * 社区口上文件几乎全是 Shift-JIS（CP932）编码：无条件按 UTF-8 解会把整份源变成
- * 乱码、编译全线爆炸（「导入口上包没有一个能成功」的主因）。
- *
- * CP932 用 `windows-31j`（JDK 的 CP932 等价名），缺字符集时退 `Shift_JIS` 近似——
- * 与 platform 层 MacroFile 的 charset 先例同款（platform/.../input/MacroFile.kt:60-62）。
- * JDK 裸 `Shift_JIS` 缺 NEC/IBM 扩展区（0x8740 ⇒ U+FFFD、0x815C ⇒ U+2014），
- * windows-31j 才是 CP932（0x8740 ⇒ U+2460、0x815C ⇒ U+2015）。
- *
- * 不做 BOM 分支：UTF-8 BOM 解出的首字符 U+FEFF 由 [ModImportController.firstFunctionNameOf]
- * 的 trimStart 剥掉（主装载链 readAllLines 的 BOM 分支同效）；UTF-16/32 BOM 源
- * TODO(verify)：原版 EncodingHandler.cs:15-41 支持，社区口上包无此形态，卡点=真机取证样本。
- */
-internal object ModSourceCodec {
-
-    /** 日文回落编码 = CP932（`windows-31j`）；JVM 缺这个字符集时退回 `Shift_JIS` 等价近似。 */
-    internal val CP932: Charset =
-        runCatching { Charset.forName("windows-31j") }.getOrElse { Charset.forName("Shift_JIS") }
-
-    /** 严格 UTF-8 解不动才回落 CP932（宽松 REPLACE——原版回落档同样可产出替换符，见 core decode 的 TODO(verify)）。 */
-    fun decode(bytes: ByteArray): String = try {
-        Charsets.UTF_8.newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-            .decode(ByteBuffer.wrap(bytes))
-            .toString()
-    } catch (e: CharacterCodingException) {
-        String(bytes, CP932)
-    }
-}
-
-/**
- * 口上 zip 整包的解包口（纯 JVM `java.util.zip`，不碰 Android API；zip 字节在堆里，
- * 量级由 `ModStore.MAX_MOD_BYTES` 的读取闸兜住）。
- *
- * ## 条目筛选
- *
- * 只解出 `.ERB`/`.ERH` 条目（[ModStore.hasErbExtension] / [ModStore.hasErhExtension]
- * 的大小写不敏感口径）；txt/csv/图片等其余条目跳过**不报错**——口上包夹带 readme 与
- * 素材是常态。目录条目（名字以 `/` 或 `\` 结尾）与空名条目同样跳过。
- *
- * ## 条目名编码探测
- *
- * 社区口上包主流是 Windows 打包（条目名 CP932），跨平台打包用 UTF-8；`java.util.zip`
- * 不做启发，选错 charset 时日文条目名变乱码（留档名不可读）。整包字节已在堆里，
- * 按两种 charset 各扫一遍条目名（零内容读取），「乱码名」（含 U+FFFD——两种 decoder
- * 对非法序列都 REPLACE 出它）少者胜，平手取 UTF-8。文本**内容**不受此影响：
- * 条目字节统一走 [ModSourceCodec] 的 UTF-8/CP932 解码口。
- *
- * ## 失败面（调用方折成 STORAGE）
- *
- * 加密条目（zip 标准加密位）在内容读取时抛 [ZipException]；坏 zip / 非 zip 字节在
- * [nextEntry][ZipInputStream.getNextEntry] 即抛。两者都从 [unpack] 冒泡，由
- * [ModImportController.import] 捕获折成 STORAGE 明确报错，禁静默产出乱字节。
- */
-internal object ModZip {
-
-    /** 解出的一个源条目：[name] 保留 zip 内相对路径（排序、编译 relPath 与报错定位都用它）。 */
-    class Entry(val name: String, val bytes: ByteArray)
-
-    /** displayName 是否为口上 zip 包（`.ZIP` 尾段，大小写不敏感、必须有主名）。 */
-    fun isZipName(name: String): Boolean = hasFoldedExtension(name, ".ZIP")
-
-    /** 按条目名编码探测解出全部源条目；没有任何 `.ERB`/`.ERH` 条目时返回空表。 */
-    fun unpack(zipBytes: ByteArray): List<Entry> {
-        val charset = nameCharsetOf(zipBytes)
-        val entries = ArrayList<Entry>()
-        ZipInputStream(ByteArrayInputStream(zipBytes), charset).use { zin ->
-            while (true) {
-                val item = zin.nextEntry ?: break
-                val name = item.name
-                if (name.isEmpty() || name.endsWith('/') || name.endsWith('\\')) continue
-                if (!ModStore.hasErbExtension(name) && !ModStore.hasErhExtension(name)) continue
-                val out = ByteArrayOutputStream()
-                zin.copyTo(out)
-                entries += Entry(name, out.toByteArray())
-            }
-        }
-        return entries
-    }
-
-    /**
-     * 条目名 charset 择优：两种候选（[Charsets.UTF_8] / CP932）各扫一遍条目名，
-     * 「乱码名」（含 U+FFFD——两种 decoder 对非法序列都 REPLACE 出它）少者胜，平手取 UTF-8。
-     *
-     * 候选池就是 [NAME_CHARSETS]：**同一对** charset 也供 [looksLikeAssetPack] 双探，
-     * 严禁改一处漏一处（改编码口径须两边同步）。
-     */
-    private fun nameCharsetOf(zipBytes: ByteArray): Charset =
-        if (mojibakeNameCount(zipBytes, Charsets.UTF_8) <= mojibakeNameCount(zipBytes, ModSourceCodec.CP932)) {
-            Charsets.UTF_8
-        } else {
-            ModSourceCodec.CP932
-        }
-
-    /**
-     * 判定 zip 是否「像素材包」——跨卡指路（2026-11）：素材包被选进补丁（MOD）导入卡时，
-     * 报错要指向「素材导入」卡，而不是只说没有 `.ERB`/`.ERH` 条目。
-     *
-     * [ModImportController.import] 只在 [unpack] 解出 0 条 `.ERB`/`.ERH` 时才问本函数：
-     * 判 true 换成素材包指路文案；判 false（真·空口上包）维持既有 zipNoEntriesFormat。
-     * 含 `.ERB`/`.ERH` 的口上包根本走不到这里，所以「口上包夹带素材」不会被误判。
-     *
-     * ## 判据（与 [ResourcePackStore] 的投放合同逐条同源）
-     *
-     * 1. 任一条目路径含 `resources` 或 `sound` 段（素材卡的两个投放根；段名 ASCII 大小写
-     *    不敏感，与 [ResourcePackStore.normalizeEntry] 的段匹配同口径）；
-     * 2. 根级（允许外面包一层下载目录——GitHub 的 zip 常带 `<repo>-master/`，素材卡同样
-     *    允许一层包裹）出现 `BGI.csv` 文件、`背景图` 段或 `游戏bgm` 段：前者是背景图包
-     *    的索引，后两者是「只丢一棵裸目录」的两种常见包形态（与 [ResourcePackStore] 的
-     *    [ResourcePackStore.BACKGROUND_DIR] / [ResourcePackStore.BGM_DIR] 同一组常量）。
-     *
-     * ## charset 双探（与 [unpack] 同源）
-     *
-     * 素材包条目名常是中文 Windows 的 GBK / 日文 Windows 的 CP932 字节：按 UTF-8 解出的
-     * `背景图` 是一串替换符，只探一种编码会漏判。两种候选各扫一遍、任一命中即算——
-     * 与 [nameCharsetOf] 是**同一对** charset（那边按乱码计数择优，这边只求命中）。
-     *
-     * ## 失败面
-     *
-     * 空字节 / 坏 zip 一律 false：本函数只是「指路」的加分项，任何读不出来的形态都回到
-     * 调用方的既有文案，绝不允许把一种失败改写成另一种。只读条目名、不读条目内容。
-     */
-    fun looksLikeAssetPack(bytes: ByteArray): Boolean {
-        if (bytes.isEmpty()) return false
-        for (charset in NAME_CHARSETS) {
-            val hit = try {
-                containsAssetEntry(bytes, charset)
-            } catch (e: Exception) {
-                // 坏 zip 在条目名层就抛；一种 charset 抛不排除另一种能读，逐档兜住。
-                false
-            }
-            if (hit) return true
-        }
-        return false
-    }
-
-    /**
-     * [looksLikeAssetPack] 的单档扫描：整包条目名扫完，任一命中 [isAssetEntryPath] 即真。
-     *
-     * 命中不提前返回：中途抛错（半截坏 zip）由调用方整档判 false——「坏 zip 一律 false」
-     * 的口径要的是**整包可读**才敢指路，扫一半就下结论会把损坏包误报成素材包。
-     */
-    private fun containsAssetEntry(zipBytes: ByteArray, charset: Charset): Boolean {
-        var hit = false
-        ZipInputStream(ByteArrayInputStream(zipBytes), charset).use { zin ->
-            while (true) {
-                val item = zin.nextEntry ?: break
-                if (isAssetEntryPath(item.name)) hit = true
-            }
-        }
-        return hit
-    }
-
-    /**
-     * 单个条目名（zip 内相对路径）是否落在素材卡的投放合同里，判据见 [looksLikeAssetPack]。
-     * 反斜杠当分隔符（个别 Windows 打包器这么写条目名）；`.` 与空段丢掉后再判。
-     */
-    private fun isAssetEntryPath(rawName: String): Boolean {
-        val segments = rawName.replace('\\', '/').split('/').filter { it.isNotEmpty() && it != "." }
-        if (segments.isEmpty()) return false
-        if (segments.any {
-                it.equals(ResourcePackStore.RESOURCES_DIR, ignoreCase = true) ||
-                    it.equals(ResourcePackStore.SOUND_DIR, ignoreCase = true)
-            }
-        ) {
-            return true
-        }
-        // 根级：原样一条，或剥掉一层外层包裹（下载 zip 常见 `<repo>-master/`）。
-        for (root in listOf(segments, segments.drop(1))) {
-            if (root.isEmpty()) continue
-            if (root[0].equals(BGI_CSV, ignoreCase = true)) return true
-            if (root[0].equals(ResourcePackStore.BACKGROUND_DIR, ignoreCase = true) ||
-                root[0].equals(ResourcePackStore.BGM_DIR, ignoreCase = true)
-            ) {
-                return true
-            }
-        }
-        return false
-    }
-
-    /** 乱码条目名计数：名字含 U+FFFD 替换符 = 该 charset 解错了条目名。 */
-    private fun mojibakeNameCount(zipBytes: ByteArray, charset: Charset): Int {
-        var bad = 0
-        ZipInputStream(ByteArrayInputStream(zipBytes), charset).use { zin ->
-            while (true) {
-                val item = zin.nextEntry ?: break
-                if (item.name.indexOf('\uFFFD') >= 0) bad++
-            }
-        }
-        return bad
-    }
-
-    /**
-     * 尾段扩展名逐字符 ASCII 折叠比较（与 ModStore.hasNamedExtension 的 foldCase 同思路，
-     * locale 无关）。**两侧都折**：extension 常量写成大写、实际文件名常是小写，只折一侧
-     * 会让判定永不命中（2026-11 实际踩过：`pack.zip` 判不成 zip，整包被当文本源编译）。
-     */
-    private fun hasFoldedExtension(name: String, extension: String): Boolean {
-        if (name.length <= extension.length) return false
-        val start = name.length - extension.length
-        for (i in extension.indices) {
-            if (foldCase(name[start + i]) != foldCase(extension[i])) return false
-        }
-        return true
-    }
-
-    /** ASCII 单字符折叠（`A`..`Z` → 小写；locale 无关，不用 lowercase() 的原因见 ModStore.compareNames）。 */
-    private fun foldCase(c: Char): Char = if (c in 'A'..'Z') c + 32 else c
-
-    /** 条目名双探的 charset 候选：与 [nameCharsetOf] 的择优池是**同一对**（禁两边各写一套）。 */
-    private val NAME_CHARSETS: List<Charset> = listOf(Charsets.UTF_8, ModSourceCodec.CP932)
-
-    /**
-     * 背景图包根级的索引文件名（[looksLikeAssetPack] 判据 2）：`resources/背景图` 的图片靠
-     * 这份 CSV 注册进资源表，孤零零一张它也是背景图包；[ResourcePackStore] 里同名逻辑
-     * 走「目录里的 csv」聚合判定，无同名常量，故在此点名。
-     */
-    private const val BGI_CSV = "BGI.csv"
-}
+/** 随包模板落盘子目录后缀：`mods/rt2/<packageId>.chara/`（ERA-A2 收录面）。 */
+private const val CHARA_TEMPLATE_DIR_SUFFIX = ".chara"

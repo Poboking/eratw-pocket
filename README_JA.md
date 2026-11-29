@@ -33,11 +33,11 @@
 | `app` | Compose シェル + アセンブリ + パッケージング。設定画面、入力バー、オーバーレイ、エラーレポート、更新 UI |
 | `platform` | プラットフォーム機能：アセット展開 / 素材インポート、セーブ入出力、オーディオフォーカス、フォント、設定ストレージ（Android library） |
 | `render-canvas` | Android カスタム View：当たり判定と描画。Kotera のディスプレイリストを消費 |
+| `mod-host` | Mod ホスト層：ModStore・導入と並び順・三言語文言表・zip ゲート・診断面（純 JVM、`:platform` と `:app` が消費） |
 | `buildSrc` | パッケージ時のタスクと純関数：アセット staging、コーパスパッチ、erbc 鮮度、ART profile 変換 |
 | `devtools/` | リリース検査、更新マニフェスト / 差分、エラーレポート分診、性能・実機プローブ |
 | `tools/apkpack/` | APK 内容の自己検査：マニフェスト / シャード / STORED / 圧縮口径の照合 |
 | `tools/report-endpoint/` | エラーレポート用 Cloudflare Worker テンプレート（ドメインと KV id はプレースホルダ） |
-| `docs/` | 設計ドキュメント、golden 取得手順、操作可能なプロトタイプ。索引は [docs/README.md](docs/README.md) |
 | `badges/` | プレイヤー数 / アクティブ数バッジのフォールバック用スナップショット（README は Worker の shields 端点を直読みするため反映は数分遅れ。CI がこの JSON を定期更新し、端点の障害・移転時はバッジ 2 行を raw.githubusercontent に戻せる） |
 | `gradle/libs.versions.toml` | 依存座標と Android / Kotlin バージョンの単一ソース |
 

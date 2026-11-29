@@ -270,11 +270,17 @@ class PortraitDisplayChangeTest {
             "方向开关必须还在 ControlCard 里（本波只回归，不改语义）",
             settings.contains("SwitchRow(\n            title = text.portraitTitle,"),
         )
+        // 2026-11-29 改钉（依据见本类「ControlCard 只收成组项」的 KDoc）：旧断言逐字要
+        // `checked= portraitMode` / `onCheckedChange = onPortraitMode` 这对**扁平形参名**
+        // （旧语义出处：`docs/agent/archive-20261128/DELIVERY-RT2-PORTRAIT-SETTINGS.md:67`）。
+        // 方向开关的语义一条没变——仍是一颗 `portraitMode` 开关、仍只写 `setPortraitMode` 一个键——
+        // 变的是「值 + 写点」成对收进 `SwitchUi`。所以钉子跟着移到成组的两端，语义判据不放松：
+        // 下面第三条仍然钉死「只写 portraitMode 一个键、不复活 follow 三态」。
         assertTrue(
-            "方向开关的三语文案与状态/写点不变",
+            "方向开关的三语文案与状态/写点不变（成组后读 SwitchUi 两端）",
             settings.contains("hint = text.portraitHint,") &&
-                settings.contains("checked = portraitMode,") &&
-                settings.contains("onCheckedChange = onPortraitMode,"),
+                settings.contains("checked = portraitMode.checked,") &&
+                settings.contains("onCheckedChange = portraitMode.onChange,"),
         )
         assertTrue(
             "方向仍写 portraitMode 一个键（不复活 follow 三态）",
@@ -283,22 +289,63 @@ class PortraitDisplayChangeTest {
     }
 
     // ==================================================================
-    // 零外溢：ControlCard 形参表不漂移，新卡 ≤ 3 形参
+    // 零外溢：ControlCard 形参表只留成组项（开关进 data class），新卡 ≤ 3 形参
     // ==================================================================
 
+    /**
+     * ## 这条钉子改钉的依据（旧语义 → 新语义，2026-11-29）
+     *
+     * **旧语义**（本文件上一版 `ControlCard 形参表零漂移`）：`ControlCard` 的 23 个扁平形参逐名固定，
+     * 理由写成「detekt `LongMethod` 的 baseline ID 用完整签名文本，形参增删一律视为漂移」。
+     * **该理由 2026-11-28 起失效**：`baseline.xml` 已退休，判据换成 `git diff` 增量闸
+     * （`eratw-android/build.gradle.kts:43-51` 原文「不再用 baseline.xml 抑制存量 …判据换成 git diff」；
+     * `detektBaseline` 任务 `enabled = false` 见同文件 `:73-76`；做法见
+     * `buildSrc/src/main/kotlin/com/eratw/port/buildlogic/DetektDiffGate.kt:1-20`）。
+     *
+     * **为什么仍然要钉**：扁平形参按「开关数 × 2」线性变长 —— `HYBRID-UI-1` 就是这么把
+     * `hybridUiEnabled` / `onHybridUiEnabled` 加进 `SettingsActivity.kt` 的旧签名、把旧钉子撞红的。
+     * 卡片主体是 300 行的 `CollapsibleSettingsCard` 块，形参表越长越没人敢动。
+     *
+     * **新语义**：值 + 写点成对收进 data class —— 每颗开关一个 [SwitchUi]（`SettingsCardKit.kt`：
+     * `checked` / `onChange`），右栏三件套 [ControlCardRailUi]、抓手 [ControlCardKnobUi]
+     * （`SettingsActivity.kt` 内紧邻 `ControlCard`）。据此钉三件事：
+     * ①形参表恰好这 11 项；②**不许再出现扁平 `on*` 回调或裸 `Boolean` 形参**；
+     * ③开关的读写必须真走 `.checked` / `.onChange`（不许只把形参改个名字、体内还接扁平值）。
+     */
     @Test
-    fun `ControlCard 形参表零漂移`() {
-        // detekt LongMethod 的 baseline ID 用完整签名文本：形参增删一律视为漂移。
+    fun `ControlCard 只收成组项 开关不许再扁平进形参`() {
+        val settings = sourceOf("SettingsActivity.kt")
         assertEquals(
-            "ControlCard 形参表漂移了（baseline 按签名文本记 ID，本波不改它）",
+            "ControlCard 形参表（text + 右栏组 + 8 颗开关组 + 抓手组）",
             listOf(
-                "text", "railButtonSize", "onRailButtonSize", "railLayout", "onRailLayout",
-                "railChipsPerRow", "onRailChipsPerRow", "screenFit", "onScreenFit",
-                "portraitMode", "onPortraitMode", "liveReflow", "onLiveReflow",
-                "echoInput", "onEchoInput", "busyIndicator", "onBusyIndicator",
-                "modRuntime", "onModRuntime", "knobAt", "onKnobAt",
+                "text", "rail", "screenFit", "portraitMode", "liveReflow", "echoInput",
+                "commandEndWait", "busyIndicator", "hybridUiEnabled", "modRuntime", "knob",
             ),
-            paramsOf(sourceOf("SettingsActivity.kt"), "ControlCard"),
+            paramsOf(settings, "ControlCard"),
+        )
+        val signature = signatureOf(settings, "ControlCard")
+        assertFalse(
+            "ControlCard 不许再收扁平开关值（每颗开关必须进 SwitchUi）",
+            signature.contains(": Boolean,"),
+        )
+        assertFalse(
+            "ControlCard 不许再收扁平写点（成组进 SwitchUi / ControlCardRailUi / KnobUi）",
+            signature.contains(") -> Unit,"),
+        )
+        // 成组不是改个名的空壳：开关行必须真的读 SwitchUi 的两端。
+        assertTrue(
+            "开关行必须读 SwitchUi 的两端（checked / onChange）",
+            settings.contains("checked = hybridUiEnabled.checked,") &&
+                settings.contains("onCheckedChange = hybridUiEnabled.onChange,") &&
+                settings.contains("checked = screenFit.checked,") &&
+                settings.contains("onCheckedChange = screenFit.onChange,"),
+        )
+        assertTrue(
+            "SwitchUi 必须是「值 + 写点」两字段的值对象（唯一权威在卡片套件）",
+            sourceOf("SettingsCardKit.kt").contains(
+                "internal data class SwitchUi(\n    val checked: Boolean,\n" +
+                    "    val onChange: (Boolean) -> Unit,\n)",
+            ),
         )
     }
 
@@ -319,4 +366,9 @@ class PortraitDisplayChangeTest {
             .filter { it.contains(":") }
             .map { it.substringBefore(":").trim() }
     }
+
+    /** 读某个 private 函数的整段形参文本（含类型）：用于「不许出现某种形参」的形状判据。 */
+    private fun signatureOf(source: String, name: String): String =
+        Regex("""private fun $name\(([\s\S]*?)\)\s*\{""").find(source)?.groupValues?.get(1)
+            ?: error("找不到 $name 的形参表")
 }

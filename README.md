@@ -32,11 +32,11 @@
 | `app` | Compose 壳层 + 装配 + 出包；含设置页、输入条、覆盖层、错误上报与更新 UI |
 | `platform` | 平台能力：资源解包 / 素材导入、存档导入导出、音频焦点、字体、设置存储（Android library） |
 | `render-canvas` | Android 自绘 View：命中区与绘制，消费 Kotera 的显示列表 |
+| `mod-host` | Mod 宿主机层：ModStore / 安装与排序 / 三语文案表 / zip 闸 / 诊断面（纯 JVM，:platform 与 :app 消费） |
 | `buildSrc` | 出包期任务与纯函数：随包资产 staging、语料补丁、erbc 新鲜度、ART profile 转换 |
 | `devtools/` | 出包体检、更新清单 / 差量、错误报告分诊、性能与真机探针等开发工具 |
 | `tools/apkpack/` | APK 内容自检：清单 / 分片 / STORED / 压缩口径逐类对账 |
 | `tools/report-endpoint/` | 错误上报 Cloudflare Worker 模板（端点与 KV id 均为占位） |
-| `docs/` | 设计稿、golden 采集手册与可交互原型；索引见 [docs/README.md](docs/README.md) |
 | `badges/` | 玩家数 / 活跃数徽章的回退快照（README 现在直连 Worker 的 shields 端点，刷新延迟只有几分钟；这份 JSON 由 CI 定时刷新，端点故障或迁移时可把徽章两行改回 raw.githubusercontent） |
 | `gradle/libs.versions.toml` | 全仓依赖坐标与 Android / Kotlin 版本的单源 |
 

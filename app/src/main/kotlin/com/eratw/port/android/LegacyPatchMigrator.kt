@@ -23,7 +23,7 @@ import java.io.File
  *
  * 本类**不含任何编译、转码、编码、落盘或读回实现**：这些全部经 [writePackage] 回调复用
  * [ModImportController.import] 整条链（其内含 `PatchCompiler` / `PatchImportTranscoder` /
- * `ErbModuleContainer.encode` / `ManifestCodec.encode` / `saveArtifact` / `verifyWrittenPackage`）。
+ * `ErbModuleContainer.encode` / `ManifestCodec.encode` / `saveArtifact` / 切换前暂存校验）。
  * 回调把留档源还原成与本次导入同形的 `PickedModFile`，用 `legacyMigrationEnabled = false`
  * 二次进入 `import`——同一份编译→转码→落盘→读回代码，零复制。本类只负责枚举、决策、汇总原因。
  *

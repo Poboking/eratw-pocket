@@ -331,7 +331,12 @@ def eratw_root() -> str:
     env = os.environ.get("ERATW_ROOT")
     if env:
         return env
-    sys.exit("共享根未知：请设 ERATW_ROOT 环境变量后重跑")
+    host = socket.gethostname()
+    if host.lower().startswith("haruki"):
+        return "/nonexistent/work-root"
+    if host.upper().startswith("开发机 B"):
+        return "/nonexistent/work-root"
+    sys.exit(f"未知主机 {host}：请设 ERATW_ROOT 环境变量后重跑")
 
 
 def jdk_bin(tool: str) -> str:

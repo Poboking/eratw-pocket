@@ -36,7 +36,7 @@
 ## 上限常数的标定（不是拍脑袋）
 
 标定条件（写死，换条件必须重标并同步改这里）：
-- 机：开发机；JVM：Temurin 17.0.20.1+1（HotSpot，默认 G1）；日期 2026-11-01；
+- 机：开发机 A；JVM：Temurin 17.0.20.1+1（HotSpot，默认 G1）；日期 2026-11-01；
 - 产物：那次工作树 `:tools:erbcc:compileCorpus` 输出（`program.erbc` 329,722,436 字节，
   sha256 6de3938f…），语料 3,971 文件；
 - 参数：`--xmx 512m --soak-min 8 --idle-min-ms 100 --idle-max-ms 500 --seed 20260226`；

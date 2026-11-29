@@ -36,8 +36,7 @@ class GameHostMeasureWireTest {
     private fun coreSourceOf(relative: String): String {
         val candidates = listOf(
             File("src/main/kotlin/com/eratw/port/$relative"),
-            File("../../Kotera/core-vm/src/main/kotlin/com/eratw/port/$relative"),
-            File("../../core-vm/src/main/kotlin/com/eratw/port/$relative"),
+            File("../core-vm/src/main/kotlin/com/eratw/port/$relative"),
         )
         val file = candidates.firstOrNull { it.isFile }
             ?: error("找不到 $relative（试了 ${candidates.joinToString { it.path }}）")

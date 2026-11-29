@@ -15,8 +15,8 @@
     python devtools/gen_engine_profiles.py --check      # 审计：过期非零退出
     python devtools/gen_engine_profiles.py --reference-root <path>
 
-reference 根解析顺序：--reference-root > 环境变量 ERATW_ROOT
-（公开仓不内置任何个人机器路径）。
+reference 根解析顺序：--reference-root > 环境变量 ERATW_ROOT > 按主机名
+（开发机 A → /nonexistent/work-root；开发机 B* → /nonexistent/work-root）。
 只读 reference，默认写入 <repo>/specs/engine-profiles.yaml；--emit-kotlin <path> 同轮生成/审计 Kotlin。
 input yaml 永远按本脚本所在仓库定位（它是仓库数据，不是共享根数据）。
 """
@@ -235,7 +235,12 @@ def resolve_reference_root(arg: str | None) -> Path:
     env = os.environ.get("ERATW_ROOT")
     if env:
         return Path(env)
-    raise SystemExit("Cannot resolve reference root: pass --reference-root or set ERATW_ROOT")
+    host = platform.node().upper()
+    if host.startswith("开发机 A"):
+        return Path("/nonexistent/work-root")
+    if host.startswith("开发机 B"):
+        return Path("/nonexistent/work-root")
+    raise SystemExit("Cannot resolve reference root: pass --reference-root or set ERATW_ROOT (unknown host %s)" % host)
 
 
 def read_text(p: Path) -> str:

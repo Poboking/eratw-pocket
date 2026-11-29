@@ -31,7 +31,7 @@ jobs:
 
       - name: 编译 debug 包 + 单测（-PeratwSkipAssets：CI 无语料）
         # 4 个语料 / 真 GAMEBASE 门控用例按 JUnit assumption 跳过；其余全部真跑。
-        run: ./gradlew --no-daemon :app:assembleDebug -PeratwSkipAssets :app:testDebugUnitTest :platform:testDebugUnitTest
+        run: ./gradlew --no-daemon :app:assembleDebug -PeratwSkipAssets :app:testDebugUnitTest :platform:testDebugUnitTest :mod-host:test
 
   badge-script:
     runs-on: ubuntu-latest

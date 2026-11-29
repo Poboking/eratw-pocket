@@ -20,7 +20,7 @@ import org.junit.Test
  *   `console.PressEnterKey(mesSkip, text, inputsByMouse)`；
  * - 「等回车/任意键」的判据是 `EmueraConsole.cs:324-343`，`INPUT` / `INPUTS` 的
  *   数值与字符串等待不在其中 —— 所以 [InputBarState.canSkip] 为 false 时不补；
- * - 保守口径（覆盖层 / 加载期 / 无宿主不补）来自内部契约（未随公开仓发布），
+ * - 保守口径（覆盖层 / 加载期 / 无宿主不补）来自 `docs/agent/CONTRACT-Q2.md` §2.8，
  *   不是 C# 直译：原版没有 Compose 覆盖层，加载期也没有可点的控制台。
  *
  * 基准 `pc-golden-root.txt` 没有触摸手势行，故本文件只钉上述 C# 行与契约口径。

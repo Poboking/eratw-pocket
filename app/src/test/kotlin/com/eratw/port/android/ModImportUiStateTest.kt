@@ -79,10 +79,12 @@ class ModImportUiStateTest {
     }
 
     @Test
-    fun `四类失败都有各自的报错页标题`() {
+    fun `五类失败都有各自的报错页标题`() {
         assertEquals("补丁编译失败（未落盘）", modImportFailureTitle(ModImportFailureKind.COMPILE))
         assertEquals("补丁与游戏本体不符", modImportFailureTitle(ModImportFailureKind.IDENTITY))
         assertEquals("存储失败", modImportFailureTitle(ModImportFailureKind.STORAGE))
+        assertEquals("压缩包需要解压密码", modImportFailureTitle(ModImportFailureKind.PASSWORD))
+        assertEquals("这个压缩包本机打不开", modImportFailureTitle(ModImportFailureKind.ARCHIVE))
         assertEquals("内部错误", modImportFailureTitle(ModImportFailureKind.UNEXPECTED))
     }
 
@@ -173,5 +175,45 @@ class ModImportUiStateTest {
             "上次导入失败：补丁编译失败（未落盘）",
             modImportCardSummary(ModImportUiState.Failed(ModImportFailureKind.COMPILE, "全文见报错页", null)),
         )
+    }
+
+    // ------------------------------------------------------------------
+    // B1 取消（裁定 A）：独立一态，不借失败面、不出摘要
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `取消进入取消态 不产失败标题也不产摘要`() {
+        val s1 = ModImportUiReducer.reduce(
+            ModImportUiState.Importing(2, "编译中", report),
+            ModImportEvent.ImportCancelled(report),
+        )
+        // 先在**未 smart-cast** 的静态类型上判「不是失败态」，再取取消态字段：顺序反了这条
+        // 断言会被编译器证明恒真（`is` 检查写在 cast 之后等于没测）。
+        assertFalse("取消不是失败态（屏幕上不许出现失败标题）", s1 is ModImportUiState.Failed)
+        val cancelled = s1 as ModImportUiState.Cancelled
+        assertEquals("报告快照原样带回（盘上零改动，取消前后同形）", report, cancelled.report)
+        assertNull("取消不产摘要行（不借「上次导入失败」那一句）", modImportCardSummary(s1))
+    }
+
+    @Test
+    fun `取消保留预览读数 且取消事件不带快照时沿旧快照`() {
+        val preview = Preview.Unavailable("预览读不出来")
+        val s1 = ModImportUiReducer.reduce(
+            ModImportUiState.Importing(1, "编译中", report, preview),
+            ModImportEvent.ImportCancelled(null),
+        )
+        val cancelled = s1 as ModImportUiState.Cancelled
+        assertEquals("取消的是导入，不是玩家刚选的那批文件", preview, cancelled.preview)
+        assertEquals("事件没带快照 ⇒ 沿用旧快照", report, cancelled.report)
+    }
+
+    @Test
+    fun `取消之后迟到的进度读数不改写取消态`() {
+        val cancelled = ModImportUiState.Cancelled(report)
+        val after = ModImportUiReducer.reduce(
+            cancelled,
+            ModImportEvent.ImportProgressChanged(ModImportProgress(ModImportStage.WRITE, 0.9f)),
+        )
+        assertTrue("取消态已定型，迟到的进度不许把它拖回进行中", after is ModImportUiState.Cancelled)
     }
 }

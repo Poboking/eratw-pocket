@@ -126,8 +126,8 @@ class ResourceCsvHostTest {
     }
 
     // ------------------------------------------------------------------
-    // CSV 图片路径大小写回退（11-11 Haruki 模拟器首启 ENOENT 72 条）
-    // 立项与根因层见内部契约 RESIDUAL-CASEFOLD（未随公开仓发布）。
+    // CSV 图片路径大小写回退（11-11 开发机 A 模拟器首启 ENOENT 72 条）
+    // 立项与根因层见 docs/agent/CONTRACT-RESIDUAL-CASEFOLD.md。
     //
     // 为什么不测 `File(gameRoot, path).isFile`：Windows NTFS 本身大小写不敏感，
     // 请求 `9_COM.webp` 直接就能打开 `9_com.webp`，那样单测在 Windows 上必然假绿，

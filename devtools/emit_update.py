@@ -120,11 +120,9 @@ import hmac
 import json
 import os
 import re
-import secrets
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -138,9 +136,6 @@ import update_manifest_check  # 同目录：设备端清单语义的单源判式
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP_ROOT = os.path.dirname(HERE)
-# 公开分仓布局：core-vm / render 等引擎源码在姐妹仓 Kotera；可用 ERATW_KCORE_ROOT 覆盖。
-KCORE_ROOT = (os.environ.get("ERATW_KCORE_ROOT") or
-              os.path.join(os.path.dirname(APP_ROOT), "Kotera"))
 ARTIFACT_DIR = os.path.join(APP_ROOT, "build", "release-artifacts")
 DEFAULT_OUT = os.path.join(APP_ROOT, "build", "update-dist")
 BUILD_GRADLE = os.path.join(APP_ROOT, "app", "build.gradle.kts")
@@ -1032,14 +1027,27 @@ SIGNING_KEY_DIR = "local.update-signing"
 SHA256_DIGEST_INFO_PREFIX = bytes.fromhex("3031300d060960864801650304020105000420")
 
 
-def parse_pkcs8_der(der: bytes) -> tuple:
-    """解析 PKCS#8 PrivateKeyInfo 的 DER，返回 RSA 三元组 (n, e, d)。
+def load_pkcs8_key(pem_path: str) -> tuple:
+    """解析 PKCS#8 PEM 私钥，返回 (n, e, d)。
 
+    只支持 PEM（`-----BEGIN PRIVATE KEY-----`，PKCS#8）与 RSA；DER/加密钥直接判不合格。
     DER 结构按 RFC 5958 手写读：PrivateKeyInfo(SEQUENCE){ version, algorithm,
-    privateKey OCTET STRING -> RSAPrivateKey(SEQUENCE){ version, n, e, d, ... } }。
-    标准库没有 ASN.1 库，这段 TLV 读取换掉的是「往工程里塞 cryptography」——
+    privateKey OCTET STRING → RSAPrivateKey(SEQUENCE){ version, n, e, d, ... } }。
+    标准库没有 ASN.1 库，这段 30 行的 TLV 读取换掉的是「往工程里塞 cryptography」——
     与 S3 SigV4 那段同一条纪律：发布侧零第三方依赖。
     """
+    with open(pem_path, "r", encoding="utf-8") as fh:
+        text = fh.read()
+    body = "".join(
+        line.strip() for line in text.splitlines()
+        if line.strip() and not line.strip().startswith("-----")
+    )
+    try:
+        der = base64.b64decode(body, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        die(f"--sign-key 不是可解析的 PEM Base64：{pem_path}（{exc}）")
+    if "BEGIN RSA PRIVATE KEY" in text:
+        die(f"--sign-key 要 PKCS#8（BEGIN PRIVATE KEY），来的是 PKCS#1（BEGIN RSA PRIVATE KEY）：{pem_path}")
 
     def tlv(data: bytes, pos: int) -> tuple:
         tag = data[pos]
@@ -1053,15 +1061,15 @@ def parse_pkcs8_der(der: bytes) -> tuple:
 
     tag, info, _ = tlv(der, 0)
     if tag != 0x30:
-        die(f"PKCS#8 DER 首字节不是 SEQUENCE（0x{tag:02x}）")
+        die(f"--sign-key 的 DER 不像 PrivateKeyInfo（首字节 0x{tag:02x}）：{pem_path}")
     tag, _version, pos = tlv(info, 0)
     tag, _alg, pos = tlv(info, pos)
     tag, keybytes, pos = tlv(info, pos)
     if tag != 0x04:
-        die(f"PKCS#8 的 privateKey 字段形状不对（tag 0x{tag:02x}）")
+        die(f"--sign-key 的 privateKey 字段形状不对（tag 0x{tag:02x}）：{pem_path}")
     tag, rk, _ = tlv(keybytes, 0)
     if tag != 0x30:
-        die("PKCS#8 的 privateKey 里不是 RSAPrivateKey")
+        die(f"--sign-key 的 privateKey 里不是 RSAPrivateKey：{pem_path}")
     tag, _rkver, pos = tlv(rk, 0)
     tag, n_b, pos = tlv(rk, pos)
     tag, e_b, pos = tlv(rk, pos)
@@ -1070,28 +1078,8 @@ def parse_pkcs8_der(der: bytes) -> tuple:
     e = int.from_bytes(e_b, "big")
     d = int.from_bytes(d_b, "big")
     if n <= 0 or e <= 0 or d <= 0:
-        die("PKCS#8 读不出 RSA 三元组（n/e/d 有非正值）")
+        die(f"--sign-key 读不出 RSA 三元组（n/e/d 有非正值）：{pem_path}")
     return n, e, d
-
-
-def load_pkcs8_key(pem_path: str) -> tuple:
-    """解析 PEM 的 PKCS#8 RSA 私钥，返回 (n, e, d)。
-
-    只支持 PEM 的 PKCS#8 RSA 私钥（非 PKCS#1）；DER/加密钥直接判不合格。
-    """
-    with open(pem_path, "r", encoding="utf-8") as fh:
-        text = fh.read()
-    body = "".join(
-        line.strip() for line in text.splitlines()
-        if line.strip() and not line.strip().startswith("-----")
-    )
-    try:
-        der = base64.b64decode(body, validate=True)
-    except (binascii.Error, ValueError) as exc:
-        die(f"--sign-key 不是可解析的 PEM Base64：{pem_path}（{exc}）")
-    if "RSA PRIVATE KEY" in text:
-        die(f"--sign-key 要 PKCS#8，来的是 PKCS#1：{pem_path}")
-    return parse_pkcs8_der(der)
 
 
 def rsa_sign_sha256(data: bytes, key: tuple) -> bytes:
@@ -1127,86 +1115,6 @@ def rsa_verify_sha256(data: bytes, signature: bytes, key: tuple) -> bool:
     if any(b != 0xFF for b in em[2:sep]):
         return False
     return em[sep + 1:] == SHA256_DIGEST_INFO_PREFIX + hashlib.sha256(data).digest()
-
-
-def _is_probable_prime(n: int, rounds: int = 24) -> bool:
-    """Miller-Rabin 概率素性测试（只用于 selftest 临时键，不参与生产签名）。"""
-    if n < 2:
-        return False
-    for p in (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47,
-              53, 59, 61, 67, 71, 73, 79, 83, 89, 97):
-        if n % p == 0:
-            return n == p
-    d = n - 1
-    s = 0
-    while d % 2 == 0:
-        d //= 2
-        s += 1
-    for _ in range(rounds):
-        a = secrets.randbelow(n - 3) + 2
-        x = pow(a, d, n)
-        if x in (1, n - 1):
-            continue
-        for _ in range(s - 1):
-            x = pow(x, 2, n)
-            if x == n - 1:
-                break
-        else:
-            return False
-    return True
-
-
-def _gen_prime(bits: int) -> int:
-    while True:
-        cand = secrets.randbits(bits) | (1 << (bits - 1)) | 1
-        if (cand - 1) % 65537 == 0:
-            continue
-        if _is_probable_prime(cand):
-            return cand
-
-
-def generate_rsa_key(bits: int = 2048) -> tuple:
-    """运行时生成一把 RSA 键（只给 selftest 用，私钥不落源码）。"""
-    if bits < 1024:
-        raise ValueError("RSA 位数太小")
-    e = 65537
-    while True:
-        p = _gen_prime(bits // 2)
-        q = _gen_prime(bits - bits // 2)
-        if p == q:
-            continue
-        n = p * q
-        if n.bit_length() != bits:
-            continue
-        phi = (p - 1) * (q - 1)
-        d = pow(e, -1, phi)
-        return n, e, d
-
-
-def _der_len(n: int) -> bytes:
-    if n < 0x80:
-        return bytes([n])
-    raw = n.to_bytes((n.bit_length() + 7) // 8, "big")
-    return bytes([0x80 | len(raw)]) + raw
-
-
-def _der_tlv(tag: int, content: bytes) -> bytes:
-    return bytes([tag]) + _der_len(len(content)) + content
-
-
-def _der_int(v: int) -> bytes:
-    raw = v.to_bytes(max(1, (v.bit_length() + 7) // 8), "big")
-    if raw[0] & 0x80:
-        raw = b"\x00" + raw
-    return _der_tlv(0x02, raw)
-
-
-def rsa_key_to_pkcs8_der(key: tuple) -> bytes:
-    """把 (n,e,d) 编成 PKCS#8 PrivateKeyInfo DER（供 selftest 覆盖解析路径）。"""
-    n, e, d = key
-    rsa_private = _der_tlv(0x30, _der_int(0) + _der_int(n) + _der_int(e) + _der_int(d))
-    alg = _der_tlv(0x30, bytes.fromhex("06092a864886f70d010101") + b"\x05\x00")
-    return _der_tlv(0x30, _der_int(0) + alg + _der_tlv(0x04, rsa_private))
 
 
 def split_signed_portion(manifest_text: str) -> tuple | None:
@@ -2327,68 +2235,89 @@ def retention_selftest() -> int:
 
     # ---------------------------------------------------------------
     # 清单本体签名（CONTRACT-UPD1-3LANE §2 U1 病①）：签→验闭环 + 篡改必败。
-    # 黄金签名由 openssl 产出（`openssl dgst -sha256 -sign`），只保留对应**公钥**
-    # （n/e 是公开信息）来验证 Python 验签链与 OpenSSL 互通；签名私钥不落源码，
-    # 每次 selftest 运行时用纯 Python 临时生成一把 RSA-2048，只活在内存里。
+    # 用的是一把 **selftest 专用**的 RSA-2048 测试键（公钥不内置在任何客户端、私钥只活
+    # 在本文件里）—— 它不是 k1，换正式键时这把不用动。黄金签名由 openssl 产出
+    # （`openssl dgst -sha256 -sign`），靠 PKCS#1 v1.5 的确定性把 Python 侧签名整条链
+    # （DigestInfo 前缀 / padding / 模幂 / 字节序）与 OpenSSL 互证 —— 同错的 sign/verify
+    # 互相印证抓不住系统性错位，黄金值抓得住。
     # ---------------------------------------------------------------
-    gold_input = b"manifest selftest fixed input 2026-11-04"
-    gold_sig_b64 = (
-        "I204l6JhfbgXbtD47zcSEA4LwBHNysMz/ZQotrXH3yDj+kiNRME7+XVwIywN4WXcomvHZG8p6pXb2VZuXOt21pVsqazZ8RXCxxZ8NzRA3Xl4yS2TNbwEFEfl4K/IjEkuGCRx6OxdF/a1n2SbS1skfmChvEYIVfa3rogFsY1pWBHOSzdsP5vPXs9iednEe4jxM4QndHsn5nkcO68rJ/mgYihlwc+TJ3QaAQer4owy8nYXEdChB07UrNN/TnDmbMZGTTrCK59UxqA91jDMooqviEP4JyU+cDe/6ZEMUcy8SIB2ZQNja08yU+9ww9SlN+vlFmIQc2fSqDZUi/fHzCY6DQ=="
+    selftest_key_pem = (
+        "-----BEGIN PRIVATE KEY-----\n"
+        "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQDCVUD4p73sonyB\n"
+        "5o/tTbaR2ggvkuSM47Z1V0R8e6FdrgO7T74iiLTr7jLyDfPjxEHCcTCK4DdWclxa\n"
+        "xm9at679fleTeGml4vr6iHs4Qd12NXEhE2XnWtLPhboDXDkc0KYILmLrzZSAr0Cg\n"
+        "hXo0HdoOMocaVexFUilFBn8iE/mN40r0p+wz4ItXAzQFsZ/r6Rb4Z4pZcN/062XP\n"
+        "8JgHmULVaFXfuEBnwjPVPfMBKWleWz8tU9QNOYEI1LYyeqtxBNEj2iovGv/Dm5yc\n"
+        "6Wb2hV4s8TOebDnAGtaUcJ4kvOJzxuCkPh0MdGPwvZgvQAh+R2uVYXRCzFrGwpdX\n"
+        "XQzIKuKDAgMBAAECggEALjIL9tARMt5RUKPZVOTjYHp+9agqkl9TMUOkcR8Gdfl2\n"
+        "w6EqJpVuxKLkE2xDrMIri6hSjMDOBsu6ro17TQpbG8Fb2h+Gpbt2Q/YLrIzjs0Ty\n"
+        "9pTg5YVOlaxJUqEqpnHm9gzo0PsWsRx39XClYxwxiKx0N0tzler5CoKH2Db9XL/f\n"
+        "XnsMEZLBg5jdRVKVVkXFuxCulGl04mgQyIk5ROrv/LScq+jgXubWoIkNGALc3Jzw\n"
+        "1Rq670FPgll0tS1o05I5jp8g+wM0Hu6RwKgNGlp81gB9EOk+8ChDiR0ftVZN2Kvk\n"
+        "HcYpYbQmJYi9RD93OsIvcm30cAR++CcdObrzBB6OkQKBgQD9FvaHOUQn00m68YXw\n"
+        "TjHH2a+z8Ckm3jRezghnoiszj1jeBrshSP0ATOAB5302/bvQKpBJfQKjCiENJWS/\n"
+        "YPEj3+Nm1YZqUNgmkOQCmP0T9C9s5uTutbPedEgItuFRR5FhebCUUsSHifLPBqqh\n"
+        "TRn3qq5bTZlMuU32LiHnDrF/uQKBgQDEkVMphDO6v4xvGeyj+/ye6xSvse1XDi/3\n"
+        "b6Rs1QkEvxM1YvIsSULRcRI2CHf6DkzBSXaOEEz4+4O1sZJhgVxfHZl3ckqrM9la\n"
+        "ru9Ty3z3BDvVto3JURuAGOrd2wBW+DijiVz1GV0s+YTJgPpOdSr8DIb6jvEcqq3f\n"
+        "rCDkgNa6GwKBgQCp5DU/FqD6vumadTC83DCsgCNi/Y8SSU0Mau/XaVPou4wjFo+d\n"
+        "S1qSTgh9HsC+Hltp5HiQ7DrN6SnAol5b3Z5hv5Pt3t3pFjXSxaZZXAtezqbbSq9Y\n"
+        "0l5YsOP9/Y2IuysLLN3s4xaMCX0VndsChjgtOcTrA08p4qZD4Dnf2cwq+QKBgDdy\n"
+        "4ymn8EuysvO4NWfAsm9F0w0IvPG8v80lwhUtNyEOoWWC5tuVQvL/2WpCk02HcSFp\n"
+        "DrdeY8gscufzEl7M9fiiyeLG68dFlf+dr0dM9JBdsl9D4tUyOva0kLRKjdr6pEeF\n"
+        "fSJqqD0CmfGZn4I4TQrSodTWM6+peejJjnHG4kuXAoGAfHvJ0O2nBh9t3XHS6xGo\n"
+        "etRDxZhvZaJwu5KGINjdcU56RCoUAMGYzQM1MBoPXf6ETY9t5bCvdwOqpUcqX8iQ\n"
+        "eBX6zBIzq7HcA04b520q0TZSefRMCBW1f6OE7CKEVcWuvnKEVX5EJstHThLHoF3c\n"
+        "bbk4+qnOrp/Lq4vS8qeqikU=\n"
+        "-----END PRIVATE KEY-----\n"
     )
-    gold_sig = base64.b64decode(gold_sig_b64)
-    gold_pubkey = (
-        int(
-            "c25540f8a7bdeca27c81e68fed4db691da082f92e48ce3b67557447c7ba15dae03bb4fbe2288b4ebee32f20df3e3c441c271308ae03756725c5ac66f5ab7aefd7e57937869a5e2fafa887b3841dd763571211365e75ad2cf85ba035c391cd0a6082e62ebcd9480af40a0857a341dda0e32871a55ec45522945067f2213f98de34af4a7ec33e08b57033405b19febe916f8678a5970dff4eb65cff098079942d56855dfb84067c233d53df30129695e5b3f2d53d40d398108d4b6327aab7104d123da2a2f1affc39b9c9ce966f6855e2cf1339e6c39c01ad694709e24bce273c6e0a43e1d0c7463f0bd982f40087e476b95617442cc5ac6c297575d0cc82ae283",
-            16,
-        ),
-        65537,
-        0,
-    )
-    ok("黄金签名（openssl 产出）用内置公钥验得过：DigestInfo/padding/模幂与 OpenSSL 互证",
-       rsa_verify_sha256(gold_input, gold_sig, gold_pubkey))
-    tampered_gold_sig = bytearray(gold_sig)
-    tampered_gold_sig[100] ^= 0x01
-    ok("黄金签名改一个字节验签必败（签名面）",
-       not rsa_verify_sha256(gold_input, bytes(tampered_gold_sig), gold_pubkey))
-
-    # 运行时临时生成一把 RSA-2048：覆盖 PKCS#8 DER 解析 + 签→验闭环 + 篡改必败。
-    key = generate_rsa_key(2048)
-    parsed = parse_pkcs8_der(rsa_key_to_pkcs8_der(key))
-    ok("运行时生成的 PKCS#8 DER 解析回同一把 RSA 键且是 2048 位",
-       parsed == key and parsed[0].bit_length() == 2048 and parsed[1] == 65537)
-    ok("k1 现役键 id 与设备侧常量同值", DEFAULT_SIG_KEY_ID == "k1" and SIG_ALG_VALUE == "rsa-sha256")
-    ours = rsa_sign_sha256(gold_input, key)
-    ok("签→验闭环：运行时临时键签名可被同键公钥验过",
-       rsa_verify_sha256(gold_input, ours, key))
-    ok("PKCS#1 v1.5 确定性：同输入两次签名逐字同值",
-       rsa_sign_sha256(gold_input, key) == ours)
-    tampered_input = gold_input[:-1] + ("5" if gold_input[-1:] != b"5" else "6").encode("ascii")
-    ok("清单改一个字节验签必败（输入面）", not rsa_verify_sha256(tampered_input, ours, key))
-    tampered_sig = bytearray(ours)
-    tampered_sig[100] ^= 0x01
-    ok("签名改一个字节验签必败（签名面）", not rsa_verify_sha256(gold_input, bytes(tampered_sig), key))
-    # 切割规则与设备侧同一条：签名行去掉后其余全部字节 = 签名时的输入
-    sample_manifest = (
-        "update-format 1\n"
-        "apk-version-code 16\n"
-        "sig-alg rsa-sha256\n"
-        "sig-key-id k1\n"
-    )
-    sample_signed_body = sample_manifest  # 上面的主体（含 key-id 行）就是被签字节
-    sample_sig = base64.b64encode(rsa_sign_sha256(sample_signed_body.encode("utf-8"), key)).decode("ascii")
-    sample_full = sample_signed_body + f"{SIGNATURE_KEY} {sample_sig}\n"
-    split = split_signed_portion(sample_full)
-    ok("签名行切割：被签字节含 sig-alg/sig-key-id、不含签名行及其行尾换行",
-       split is not None and split[0] == sample_signed_body and split[1] == sample_sig)
-    ok("切割后验签闭环", rsa_verify_sha256(split[0].encode("utf-8"), base64.b64decode(split[1]), key))
-    # 改整份清单里的一个字节（note 里最常见：镜像地址/说明被顺手改一个字符）必败
-    tweaked = sample_full.replace("apk-version-code 16", "apk-version-code 17")
-    split_bad = split_signed_portion(tweaked)
-    ok("清单正文改一个字节 → 切割后验签必败",
-       split_bad is not None and not rsa_verify_sha256(split_bad[0].encode("utf-8"),
-                                                       base64.b64decode(split_bad[1]), key))
-    ok("没有签名行的清单判「未签名」而不是崩", split_signed_portion(sample_signed_body) is None)
-    print(f"signature selftest ok ({checks} checks total)")
+    import tempfile
+    with tempfile.NamedTemporaryFile("w", suffix=".pem", delete=False, encoding="utf-8") as pem_fh:
+        pem_fh.write(selftest_key_pem)
+        pem_path = pem_fh.name
+    try:
+        key = load_pkcs8_key(pem_path)
+        ok("PKCS#8 解析出的 RSA 键是 2048 位", key[0].bit_length() == 2048)
+        ok("k1 现役键 id 与设备侧常量同值", DEFAULT_SIG_KEY_ID == "k1" and SIG_ALG_VALUE == "rsa-sha256")
+        gold_input = b"manifest selftest fixed input 2026-11-04"
+        gold_sig_b64 = (
+            "I204l6JhfbgXbtD47zcSEA4LwBHNysMz/ZQotrXH3yDj+kiNRME7+XVwIywN4WXcomvHZG8p6pXb2VZuXOt21pVsqazZ8RXCxxZ8NzRA3Xl4yS2TNbwEFEfl4K/IjEkuGCRx6OxdF/a1n2SbS1skfmChvEYIVfa3rogFsY1pWBHOSzdsP5vPXs9iednEe4jxM4QndHsn5nkcO68rJ/mgYihlwc+TJ3QaAQer4owy8nYXEdChB07UrNN/TnDmbMZGTTrCK59UxqA91jDMooqviEP4JyU+cDe/6ZEMUcy8SIB2ZQNja08yU+9ww9SlN+vlFmIQc2fSqDZUi/fHzCY6DQ=="
+        )
+        gold_sig = base64.b64decode(gold_sig_b64)
+        ok("黄金签名（openssl 产出）验得过：DigestInfo/padding/模幂与 OpenSSL 互证",
+           rsa_verify_sha256(gold_input, gold_sig, key))
+        ours = rsa_sign_sha256(gold_input, key)
+        ok("签→验闭环：本侧签名与 openssl 黄金值逐字同值（确定性签名）",
+           ours == gold_sig and rsa_verify_sha256(gold_input, ours, key))
+        tampered_input = gold_input[:-1] + ("5" if gold_input[-1:] != b"5" else "6").encode("ascii")
+        ok("清单改一个字节验签必败（输入面）", not rsa_verify_sha256(tampered_input, gold_sig, key))
+        tampered_sig = bytearray(gold_sig)
+        tampered_sig[100] ^= 0x01
+        ok("签名改一个字节验签必败（签名面）", not rsa_verify_sha256(gold_input, bytes(tampered_sig), key))
+        # 切割规则与设备侧同一条：签名行去掉后其余全部字节 = 签名时的输入
+        sample_manifest = (
+            "update-format 1\n"
+            "apk-version-code 16\n"
+            "sig-alg rsa-sha256\n"
+            "sig-key-id k1\n"
+        )
+        sample_signed_body = sample_manifest  # 上面的主体（含 key-id 行）就是被签字节
+        sample_sig = base64.b64encode(rsa_sign_sha256(sample_signed_body.encode("utf-8"), key)).decode("ascii")
+        sample_full = sample_signed_body + f"{SIGNATURE_KEY} {sample_sig}\n"
+        split = split_signed_portion(sample_full)
+        ok("签名行切割：被签字节含 sig-alg/sig-key-id、不含签名行及其行尾换行",
+           split is not None and split[0] == sample_signed_body and split[1] == sample_sig)
+        ok("切割后验签闭环", rsa_verify_sha256(split[0].encode("utf-8"), base64.b64decode(split[1]), key))
+        # 改整份清单里的一个字节（note 里最常见：镜像地址/说明被顺手改一个字符）必败
+        tweaked = sample_full.replace("apk-version-code 16", "apk-version-code 17")
+        split_bad = split_signed_portion(tweaked)
+        ok("清单正文改一个字节 → 切割后验签必败",
+           split_bad is not None and not rsa_verify_sha256(split_bad[0].encode("utf-8"),
+                                                           base64.b64decode(split_bad[1]), key))
+        ok("没有签名行的清单判「未签名」而不是崩", split_signed_portion(sample_signed_body) is None)
+        print(f"signature selftest ok ({checks} checks total)")
+    finally:
+        os.unlink(pem_path)
 
     # ---------------------------------------------------------------
     # 清单闸（L2）：设备端判式的坏清单族 + 验签信任锚（K1 黄金向量）。
@@ -2401,7 +2330,7 @@ def retention_selftest() -> int:
        bool(k1_keys) and k1_keys[0][0] == DEFAULT_SIG_KEY_ID
        and k1_keys[0][1][0].bit_length() == 2048 and k1_keys[0][1][1] == 65537)
     core_update = os.path.join(
-        KCORE_ROOT, "core-vm", "src", "main", "kotlin", "com", "eratw", "port", "core", "update")
+        APP_ROOT, "core-vm", "src", "main", "kotlin", "com", "eratw", "port", "core", "update")
 
     def kotlin_int_const(source: str, name: str) -> int:
         """Kotlin 数字常量表达式 → int（去 `L` 后缀与下划线；只认数字四则，口径同 drill:151-163）。"""
@@ -2507,7 +2436,7 @@ def retention_selftest() -> int:
 
     # —— 验签：信任锚 = 设备端 K1；签名字节用 ManifestSignatureTest 的黄金向量（真 k1 签的）
     signature_test = os.path.join(
-        KCORE_ROOT, "core-vm", "src", "test", "kotlin", "com", "eratw", "port", "core",
+        APP_ROOT, "core-vm", "src", "test", "kotlin", "com", "eratw", "port", "core",
         "update", "ManifestSignatureTest.kt")
     with open(signature_test, "r", encoding="utf-8") as fh:
         test_src = fh.read()

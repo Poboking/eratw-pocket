@@ -119,6 +119,30 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!--
+                B3 系统分享/直开导入：只声明能处理的两种 zip mime，不声明通配 mime，
+                避免抢走「所有文件」的默认打开权。mime 命中后仍由 ExternalImportIntentParser
+                逐项核 scheme(content://)/扩展名(.zip)，不像补丁包的输入给明确失败面，
+                不静默崩也不白屏。真正读字节与导入判据仍走 SettingsActivity 的现成链。
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="application/zip" />
+                <data android:scheme="content" android:mimeType="application/x-zip-compressed" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+            </intent-filter>
         </activity>
 
         <!--
@@ -194,7 +218,7 @@
              不引 androidx.core，FileProvider 不可用；分享面板只需要 query + openFile 两面。 -->
         <provider
             android:name=".ReportFileProvider"
-            android:authorities="com.eratw.port.android.reportfiles"
+            android:authorities="${applicationId}.reportfiles"
             android:exported="false"
             android:grantUriPermissions="true" />
 
@@ -207,7 +231,7 @@
         -->
         <provider
             android:name=".UpdateFileProvider"
-            android:authorities="com.eratw.port.android.updatefiles"
+            android:authorities="${applicationId}.updatefiles"
             android:exported="false"
             android:grantUriPermissions="true" />
 
