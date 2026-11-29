@@ -154,7 +154,7 @@ PINNED_DEBUG_SHA256 = (
 
 # 部署好的端点（tools/report-endpoint/ 的 worker，2026-10-27 上线）。
 # 只作缺省值：换端点改这里或 local.report.properties 或环境变量。
-DEFAULT_ENDPOINT = "https://eratw-report-endpoint.<user>.workers.dev/report"
+DEFAULT_ENDPOINT = "https://eratw-report-endpoint.user.workers.dev/report"
 
 # 国内镜像仓更新源的缺省基址（R2 + 自定义域，2026-10 波）。
 # 命令行 > 环境变量 > local.report.properties > 此处缺省。
