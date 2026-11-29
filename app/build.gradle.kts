@@ -703,7 +703,7 @@ tasks.register<ConvertArtProfileTask>("convertArtProfile") {
     val profPath = providers.gradleProperty("eratwArtProfile").orNull
         ?: throw GradleException(
                 "convertArtProfile 需要 -PeratwArtProfile=<设备上拉回来的 .prof>；" +
-                "采集方法见 devtools/t63_profile.py 的 collect 子命令",
+                "采集方法见 profileable 构建的 art 采集说明",
         )
     profileFile.set(file(profPath))
     val apkOverride = providers.gradleProperty("eratwArtApk").orNull

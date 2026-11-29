@@ -96,7 +96,6 @@ CI と同等のコマンド：
 | `ERATW_REPORT_ENDPOINT` / `ERATW_REPORT_TOKEN` / `-PeratwReportEndpoint` | エラーレポートのエンドポイントとトークン。出包スクリプトは環境変数、直接の Gradle ビルドは `-PeratwReportEndpoint` / `-PeratwReportToken`、`local.report.properties` でも可 |
 | `ERATW_UPDATE_MIRRORS` / `-PeratwUpdateMirrors` | 更新ミラー基址リスト。公開リポジトリの既定は空（自動更新は無効）なので明示設定が必要 |
 | `ERATW_KCORE_ROOT` | devtools が兄弟エンジンリポジトリを探す位置（既定 `../Kotera`） |
-| `ERATW_T63_PROF_DIR` / `ERATW_T63_DIAG_DIR` | `t63_*` 実機 profile / 診断スクリプトの出力先 |
 
 `local.report.properties` は gitignore 済みです。テンプレートは
 [local.report.properties.example](local.report.properties.example)。未設定でも
@@ -121,7 +120,8 @@ APK 内の実際の文字列と設定（レポートエンドポイント / ト�
 | `devtools/emit_update.py` | 更新マニフェスト・署名・ブロック差分の生成（`--selftest` でオフライン自己検査） |
 | `devtools/update_drill.py` | 更新ドリル / mock mirror / レジューム検証 |
 | `devtools/triage_reports.py` | プレイヤーエラーレポートの取得と分診（トークンはローカル設定からのみ） |
-| `devtools/boot2play.py` / `apk_truth.py` / `hawkeye.py` / `soak.py` | 実機起動、APK 真値、性能、ソークプローブ |
+| `devtools/apk_truth.py` / `hawkeye.py` / `soak.py` | 実機 APK 真値・性能・ソークプローブ |
+| `devtools/apk_truth.py` / `hawkeye.py` / `soak.py` | 実機 APK 真値・性能・ソークプローブ |
 | `devtools/corpus-patches/` | コーパス内容パッチ（CB-xxx）とマニフェスト痕跡 |
 | `tools/apkpack/inspect_apk.py` | マニフェスト / parts / 実パッケージの三者照合 |
 | `tools/report-endpoint/` | レポート Worker テンプレート（デプロイ時に自分のドメインと KV id を設定） |

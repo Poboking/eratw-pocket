@@ -95,7 +95,6 @@ configured through variables / properties:
 | `ERATW_REPORT_ENDPOINT` / `ERATW_REPORT_TOKEN` / `-PeratwReportEndpoint` | Error-report endpoint and token; the release script reads the environment, direct Gradle builds use `-PeratwReportEndpoint` / `-PeratwReportToken`, and `local.report.properties` also works |
 | `ERATW_UPDATE_MIRRORS` / `-PeratwUpdateMirrors` | Update mirror base URLs; the public repo default is empty (auto-update disabled), so configure explicitly |
 | `ERATW_KCORE_ROOT` | Where devtools locate the sibling engine checkout (default `../Kotera`) |
-| `ERATW_T63_PROF_DIR` / `ERATW_T63_DIAG_DIR` | Output directories for the `t63_*` on-device profile / diagnostic scripts |
 
 `local.report.properties` is gitignored; see
 [local.report.properties.example](local.report.properties.example). Leaving it
@@ -120,7 +119,7 @@ and exits non-zero on any mismatch.
 | `devtools/emit_update.py` | Update manifests, signatures, and block deltas (`--selftest` runs offline) |
 | `devtools/update_drill.py` | Update drills / mock mirrors / resume verification |
 | `devtools/triage_reports.py` | Fetch and triage player error reports (token read only from local config) |
-| `devtools/boot2play.py` / `apk_truth.py` / `hawkeye.py` / `soak.py` | On-device boot, APK truth, performance, and soak probes |
+| `devtools/apk_truth.py` / `hawkeye.py` / `soak.py` | APK truth, performance, and soak probes |
 | `devtools/corpus-patches/` | Corpus content patches (CB-xxx) and manifest trace |
 | `tools/apkpack/inspect_apk.py` | Three-way reconciliation of manifest / parts / actual package |
 | `tools/report-endpoint/` | Report worker template (fill in your own domain and KV id at deploy time) |

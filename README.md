@@ -92,7 +92,6 @@ CI 等价命令为：
 | `ERATW_REPORT_ENDPOINT` / `ERATW_REPORT_TOKEN` / `-PeratwReportEndpoint` | 错误上报端点与令牌；出包脚本读环境变量，直接 Gradle 构建用 `-PeratwReportEndpoint` / `-PeratwReportToken`；也可放 `local.report.properties` |
 | `ERATW_UPDATE_MIRRORS` / `-PeratwUpdateMirrors` | 更新镜像基址列表；公开仓缺省为空（自动更新通道关闭），需显式配置 |
 | `ERATW_KCORE_ROOT` | devtools 定位姐妹引擎仓（缺省 `../Kotera`） |
-| `ERATW_T63_PROF_DIR` / `ERATW_T63_DIAG_DIR` | `t63_*` 真机 profile / 诊断脚本的输出目录 |
 
 `local.report.properties` 已被 gitignore；模板见
 [local.report.properties.example](local.report.properties.example)。不配置只会关闭
@@ -116,7 +115,8 @@ manifest 与分片 / STORED 口径），不合格即非零退出。
 | `devtools/emit_update.py` | 生成更新清单、签名与块级差量（`--selftest` 可离线自检） |
 | `devtools/update_drill.py` | 更新演练 / mock mirror / 断点续传验证 |
 | `devtools/triage_reports.py` | 拉取并分诊玩家错误报告（令牌只从本地配置读取） |
-| `devtools/boot2play.py` / `apk_truth.py` / `hawkeye.py` / `soak.py` | 真机启动、APK 真值、性能与浸泡探针 |
+| `devtools/apk_truth.py` / `hawkeye.py` / `soak.py` | 真机 APK 真值、性能与浸泡探针 |
+| `devtools/apk_truth.py` / `hawkeye.py` / `soak.py` | 真机 APK 真值、性能与浸泡探针 |
 | `devtools/corpus-patches/` | 语料内容补丁（CB-xxx）与 manifest 留痕 |
 | `tools/apkpack/inspect_apk.py` | 清单 / parts / 实包三方对账 |
 | `tools/report-endpoint/` | 上报 Worker 模板（部署时填自己的域名与 KV id） |
