@@ -30,8 +30,14 @@ jobs:
         run: ln -s "$GITHUB_WORKSPACE/Kotera" "$GITHUB_WORKSPACE/../Kotera"
 
       - name: 编译 debug 包 + 单测（-PeratwSkipAssets：CI 无语料）
-        # 4 个语料 / 真 GAMEBASE 门控用例按 JUnit assumption 跳过；其余全部真跑。
+        # 语料 / 真 GAMEBASE 门控用例按 JUnit assumption 跳过；单仓布局证据类用例在
+        # 公开仓档位整类不生成（见根 build.gradle.kts 的 layoutEvidenceTests），其余全部真跑。
         run: ./gradlew --no-daemon :app:assembleDebug -PeratwSkipAssets :app:testDebugUnitTest :platform:testDebugUnitTest :mod-host:test
+
+      - name: 壳层配置闸 + 版本账本闸（纯 stdlib，离线）
+        run: |
+          python3 devtools/test_shell_profile.py
+          python3 devtools/test_game_versions.py
 
   badge-script:
     runs-on: ubuntu-latest
