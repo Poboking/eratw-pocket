@@ -27,7 +27,8 @@ val coreVmKotlinSrc: File = listOf(
     ?: throw GradleException("找不到 core-vm 源码根：请把 Kotera 仓库检出在本仓同级目录（../Kotera）")
 
 // 目标 ABI 白名单：默认只留真机在用的两个 32/64 位 ARM 变体；
-// -PeratwAbi=x86_64 之类的值覆盖它（逗号分隔）。当前无 jniLibs，故不影响现有产物。val abiList: List<String> = (providers.gradleProperty("eratwAbi").orNull ?: "arm64-v8a,armeabi-v7a")
+// -PeratwAbi=x86_64 之类的值覆盖它（逗号分隔）。当前无 jniLibs，故不影响现有产物。
+val abiList: List<String> = (providers.gradleProperty("eratwAbi").orNull ?: "arm64-v8a,armeabi-v7a")
     .split(',')
     .map { it.trim() }
     .filter { it.isNotEmpty() }

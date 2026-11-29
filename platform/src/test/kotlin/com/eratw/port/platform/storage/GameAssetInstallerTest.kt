@@ -1,5 +1,6 @@
 package com.eratw.port.platform.storage
 
+import com.eratw.port.android.ModRt2Paths
 import com.eratw.port.core.loader.BootMetadata
 import java.io.File
 import java.io.InputStream
@@ -650,14 +651,19 @@ class GameAssetInstallerTest {
 
     @Test
     fun `平台侧内置资产形状常量与app侧装配口径同源`() {
+        // 形状常量已收敛到 :mod-host 的 ModRt2Paths（app 与 platform 都从这里取，禁止再各写一份字面量）。
+        assertEquals("mods/" + ModRt2Paths.RT2_MANIFEST_DIR_NAME, GameAssetInstaller.BUILTIN_RT2_ASSET_DIR)
+        assertEquals(ModRt2Paths.MANIFEST_EXTENSION, GameAssetInstaller.BUILTIN_RT2_SUFFIX)
         val assembly = File("../app/src/main/kotlin/com/eratw/port/android/ModRuntimeAssembly.kt")
         assertTrue("找不到 ModRuntimeAssembly.kt：${assembly.path}", assembly.isFile)
         val source = assembly.readText()
-        assertEquals("mods/rt2", GameAssetInstaller.BUILTIN_RT2_ASSET_DIR)
-        assertTrue("rt2 子目录名必须与 app 侧一致", source.contains("const val RT2_MANIFEST_DIR_NAME: String = \"rt2\""))
         assertTrue(
-            "后缀必须与 app 侧一致",
-            source.contains("const val MANIFEST_EXTENSION: String = \"${GameAssetInstaller.BUILTIN_RT2_SUFFIX}\""),
+            "app 侧 rt2 子目录名必须转取自 ModRt2Paths",
+            source.contains("const val RT2_MANIFEST_DIR_NAME: String = ModRt2Paths.RT2_MANIFEST_DIR_NAME"),
+        )
+        assertTrue(
+            "app 侧后缀必须转取自 ModRt2Paths",
+            source.contains("const val MANIFEST_EXTENSION: String = ModRt2Paths.MANIFEST_EXTENSION"),
         )
     }
 
