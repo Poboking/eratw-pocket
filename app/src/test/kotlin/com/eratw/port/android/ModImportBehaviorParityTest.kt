@@ -130,17 +130,60 @@ class ModImportBehaviorParityTest {
      * 时间戳固定的 zip：**会被逐字节落盘**的条目必须用它（纯 DEX 包的 `code.mod` 内层 zip
      * 原样进 `mods/rt2/code/<pkg>/<sha16>.mod`，地址键 = 内容摘要；`ZipEntry` 缺省时间取当前钟，
      * 跨两次运行就不同——那是装置自身的非确定性，不是产品行为）。
+     *
+     * 时间还必须与**运行机时区**无关：`ZipOutputStream` 把 `ZipEntry` 的 epoch 按 JVM 默认时区
+     * 换算成 DOS date/time 字段，同一 epoch 在 UTC+8 写成 08:00、在 UTC 写成 00:00，内层 zip 的
+     * 地址键（内容摘要）随之不同 —— 2026-11-30 公开仓 CI 首差即此（S12 纯 DEX 包的 `.mod` 名与
+     * sha 各差一处）。这里取一个在任何时区都落在 DOS 可表示区间的 epoch（避免额外的时间戳扩展
+     * 字段），再把两条记录的 DOS 时间字段统一改写成 1980-01-01 00:00。
      */
     private fun zipOfFixedTime(vararg entries: Pair<String, ByteArray>): ByteArray {
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { zip ->
             for ((name, bytes) in entries) {
-                zip.putNextEntry(ZipEntry(name).apply { time = 315532800000L })
+                zip.putNextEntry(ZipEntry(name).apply { time = FIXED_ZIP_EPOCH_MILLIS })
                 zip.write(bytes)
                 zip.closeEntry()
             }
         }
-        return out.toByteArray()
+        return normalizeZipTimestamps(out.toByteArray())
+    }
+
+    /**
+     * 把 zip 里每个条目（本地文件头 + 中央目录记录）的 DOS 时间字段钉成 1980-01-01 00:00。
+     * 只动时间字段，不改长度、偏移与其余字节；EOCD → 中央目录 → 本地头的偏移链照签名校验。
+     */
+    private fun normalizeZipTimestamps(zip: ByteArray): ByteArray {
+        val out = zip.copyOf()
+        var eocd = out.size - EOCD_SIZE
+        while (eocd >= 0 && !(out[eocd] == 0x50.toByte() && out[eocd + 1] == 0x4b.toByte() &&
+                out[eocd + 2] == 0x05.toByte() && out[eocd + 3] == 0x06.toByte())
+        ) {
+            eocd--
+        }
+        require(eocd >= 0) { "zip 缺 EOCD 记录" }
+        var central = readU32(out, eocd + 16)
+        repeat(readU16(out, eocd + 10)) {
+            require(readU32(out, central) == CENTRAL_SIGNATURE) { "中央目录记录签名不符" }
+            writeU16(out, central + 12, 0)
+            writeU16(out, central + 14, DOS_DATE_1980)
+            val local = readU32(out, central + 42)
+            require(readU32(out, local) == LOCAL_SIGNATURE) { "本地文件头签名不符" }
+            writeU16(out, local + 10, 0)
+            writeU16(out, local + 12, DOS_DATE_1980)
+            central += CENTRAL_HEADER_SIZE + readU16(out, central + 28) +
+                readU16(out, central + 30) + readU16(out, central + 32)
+        }
+        return out
+    }
+
+    private fun readU16(b: ByteArray, at: Int): Int = (b[at].toInt() and 0xFF) or ((b[at + 1].toInt() and 0xFF) shl 8)
+
+    private fun readU32(b: ByteArray, at: Int): Int = readU16(b, at) or (readU16(b, at + 2) shl 16)
+
+    private fun writeU16(b: ByteArray, at: Int, value: Int) {
+        b[at] = value.toByte()
+        b[at + 1] = (value ushr 8).toByte()
     }
 
     private fun packMetaJson(packageId: String, requires: String = ""): ByteArray {
@@ -632,5 +675,16 @@ class ModImportBehaviorParityTest {
         const val PACK_META_ENTRY_NAME: String = "eratw-pack.json"
 
         const val CODE_MOD_ENTRY: String = "code.mod"
+
+        /** 固定 zip 条目的 epoch（1985-11-05T00:53:20Z；任何时区的本地年都落在 DOS 可表示区间）。 */
+        const val FIXED_ZIP_EPOCH_MILLIS: Long = 500_000_000_000L
+
+        /** DOS date 字段：1980-01-01（DOS 时间下限，时间字段全 0 = 00:00:00）。 */
+        const val DOS_DATE_1980: Int = 0x0021
+
+        const val EOCD_SIZE: Int = 22
+        const val CENTRAL_SIGNATURE: Int = 0x02014b50
+        const val LOCAL_SIGNATURE: Int = 0x04034b50
+        const val CENTRAL_HEADER_SIZE: Int = 46
     }
 }
