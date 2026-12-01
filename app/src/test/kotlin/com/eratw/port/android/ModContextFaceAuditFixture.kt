@@ -44,9 +44,6 @@ internal object ModContextFaceAuditFixture {
     /** 设置项声明默认值。 */
     const val KNOB_DEFAULT: Long = 7L
 
-    /** ModContext.kt 作者面属性数（真源 interface ModContext 的 val 个数）。 */
-    const val FACE_COUNT: Int = 24
-
     /** hook 探针目标函数键（manifest hooks 段声明）。 */
     const val HOOK_TARGET: String = "TARGET"
 
@@ -85,6 +82,7 @@ internal object ModContextFaceAuditFixture {
         "roster",
         "events",
         "hooks",
+        "kojoRoute",
         "phases",
         "jobs",
         "interactions",
@@ -100,6 +98,7 @@ internal object ModContextFaceAuditFixture {
         "resources",
         "strings",
         "audio",
+        "render",
         "ui",
     )
 

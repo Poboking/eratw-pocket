@@ -517,6 +517,46 @@ class GameAssetInstallerTest {
     }
 
     @Test
+    fun `屏蔽彩蛋时不落 bad 帧但其余语料照落`() {
+        // bad/ 的 6,572 个帧文本占首启文件数的 63%；引擎屏蔽 BADAPPLE 时它们完全用不上。
+        asset("bad/bad_apple1.txt", "frame".toByteArray())
+        asset("resources/a.webp", bytes(128, seed = 91))
+
+        val result = GameAssetInstaller(
+            DirAssetTree(assetsRoot),
+            gameRoot,
+            includeBadFrames = false,
+        ).install { }
+
+        assertEquals("只落 resources 一条", 1, result.copiedFiles)
+        assertFalse("屏蔽档不许落 bad 帧", File(gameRoot, "bad/bad_apple1.txt").exists())
+        assertTrue("其余语料不受影响", File(gameRoot, "resources/a.webp").isFile)
+    }
+
+    @Test
+    fun `bad 帧不跟程序换代重拷`() {
+        // txt 进 alwaysCompress 后 bad/ 是压缩条目；若再跟 program-sha 换代走 compressedStale，
+        // 每次换 APK 冷启都要白写 6,572 个文件 / 43 MiB。帧是静态彩蛋内容，只按形状判据自愈。
+        val v1 = bytes(4_096, seed = 92)
+        asset("erbc.v1/program.erbc", v1)
+        asset("erbc.v1/program.meta", meta(sha256(v1)).toByteArray())
+        asset("bad/bad_apple1.txt", "frame-1".toByteArray())
+        installWithVersion(DirAssetTree(assetsRoot), 1)
+
+        val v2 = bytes(8_192, seed = 93)
+        asset("erbc.v1/program.erbc", v2)
+        asset("erbc.v1/program.meta", meta(sha256(v2)).toByteArray())
+        asset("bad/bad_apple1.txt", "frame-2".toByteArray())
+        installWithVersion(compressedTree(), 2)
+
+        assertEquals(
+            "换代只重拷程序配对，bad 帧保持原样",
+            "frame-1",
+            File(gameRoot, "bad/bad_apple1.txt").readText(),
+        )
+    }
+
+    @Test
     fun `侧车头部解析与 core 编码器同源`() {
         val program = bytes(4_096, seed = 37)
         val sha = sha256(program)

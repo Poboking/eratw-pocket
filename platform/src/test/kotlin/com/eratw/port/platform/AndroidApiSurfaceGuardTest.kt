@@ -65,6 +65,12 @@ class AndroidApiSurfaceGuardTest {
         "com/eratw/port/platform/image/ResourceCsvHost.kt",
         // SpriteBitmapSource：Bitmap/LruCache/SystemClock 上屏取图口平台专属；纯逻辑在 companion packDestSize（SpriteBitmapSourcePackTest 3 例）与 render 的 SpriteAnimeClock/Timeline；取图本体归真机。
         "com/eratw/port/platform/image/SpriteBitmapSource.kt",
+        // SpriteThumbCache：声明式图片槽的缩略图 LOD 缓存。
+        // BitmapFactory 两趟采样（inJustDecodeBounds 量宽高 → 2 的幂 inSampleSize 缩写）是平台唯一的文件级采样口。
+        // 按字节 LRU / 预算夹取 / 失败负缓存 TTL / 逐出延迟回收等纯逻辑全在类内以纯 Kotlin 实现，
+        // 由 SpriteThumbCacheTest 14 例在 android.jar 桩下钉死（泛型 B=String，不触真 Bitmap）。
+        // 解码本体与「CSV 工作表子区域不支持」口径归真机验收（KDoc 已写死，桩下 decodeFile 恒 null）。
+        "com/eratw/port/platform/image/SpriteThumbCache.kt",
         // AndroidInputAdapter：KeyEvent/MotionEvent 事件源只在 Android 存在；规则全在 TouchGestureController 与 KeyMacroController（两文件测试合计 27 例纯 JVM）；事件本体归真机触控验收。
         "com/eratw/port/platform/input/AndroidInputAdapter.kt",
         // AndroidAssetTree：AssetManager 是 APK assets 唯一读取口；解包逻辑在 GameAssetInstaller（GameAssetInstallerTest 17 例用临时目录顶替 GameAssetTree 接口）；AssetManager 三条老脾气口径归真机首启解包。

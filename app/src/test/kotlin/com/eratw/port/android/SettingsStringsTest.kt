@@ -76,6 +76,49 @@ class SettingsStringsTest {
         assertEquals("fallback", SettingsStrings.of(SettingsLanguage.ZH).fontNote("unknown", "fallback"))
     }
 
+    /**
+     * 字体卡折起后的摘要与揭示标题行的读屏状态句（2026-11-30 字体卡改版）：
+     * 三语各自独立、摘要三个位都要落到拼出的句子里，且不许留未替换的占位符。
+     */
+    @Test
+    fun `字体卡摘要与揭示状态句三语齐备且互不重复`() {
+        val all = SettingsLanguage.entries.map { SettingsStrings.of(it) }
+        assertEquals("摘要三语重复", 3, all.map { it.fontSummaryFormat }.distinct().size)
+        assertEquals("展开态三语重复", 3, all.map { it.disclosureExpanded }.distinct().size)
+        assertEquals("收起态三语重复", 3, all.map { it.disclosureCollapsed }.distinct().size)
+        assertEquals("展开/收起两句不许同文（读屏分不出状态）", 3, all.map {
+            it.disclosureExpanded to it.disclosureCollapsed
+        }.distinct().size)
+        for (strings in all) {
+            val summary = strings.fontSummary("标准", "霞鹜文楷等宽", "99.87")
+            assertTrue("${strings.lang} 摘要缺档位名：$summary", summary.contains("标准"))
+            assertTrue("${strings.lang} 摘要缺字体名：$summary", summary.contains("霞鹜文楷等宽"))
+            assertTrue("${strings.lang} 摘要缺覆盖率：$summary", summary.contains("99.87"))
+            assertFalse("${strings.lang} 摘要留下未替换的占位符：$summary", summary.contains("{"))
+        }
+    }
+
+    /**
+     * 字体卡实物预览的三行样张（2026-11-30）：样张是**字形样本**，不是 UI 文案 ——
+     * 第一行随语言换（看真句里字挤不挤），数字行与符号行三语同文（同一批字形，
+     * 换语言不该换样本，否则玩家没法横向比两个族）。格子口径句必须灌入列数。
+     */
+    @Test
+    fun `字体预览样张三语齐备且只有句行随语言走`() {
+        val all = SettingsLanguage.entries.map { SettingsStrings.of(it) }
+        assertEquals("预览标题三语重复", 3, all.map { it.fontPreviewLabel }.distinct().size)
+        assertEquals("句行必须随语言换（看真句排版）", 3, all.map { it.fontPreviewSampleSentence }.distinct().size)
+        assertEquals("数字行是字形样本，三语必须同文", 1, all.map { it.fontPreviewSampleDigits }.distinct().size)
+        assertEquals("符号行是字形样本，三语必须同文", 1, all.map { it.fontPreviewSampleSymbols }.distinct().size)
+        for (strings in all) {
+            val note = strings.fontPreviewGridNote(16)
+            assertTrue("${strings.lang} 格子口径缺列数：$note", note.contains("16"))
+            assertFalse("${strings.lang} 格子口径留下占位符：$note", note.contains("{"))
+            assertTrue("${strings.lang} 句行不许为空", strings.fontPreviewSampleSentence.isNotBlank())
+            assertTrue("${strings.lang} 符号行必须覆盖缺字高发区：^~", strings.fontPreviewSampleSymbols.contains("〜"))
+        }
+    }
+
     // -----------------------------------------------------------------
     // 条目名：三种语言各走各的真实来源
     // -----------------------------------------------------------------

@@ -12,7 +12,7 @@
 # 其余不合格式的行由 ModDexGate.loadCompatTable 丢弃并计入 malformedLineCount（ModDexGate.kt:118-143）。
 #
 # 登记口径 —— 宁缺勿猜，只写有证据的行：
-# 证据真源 = ModApi.kt 的版本表 KDoc（mod-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt:35-153）。
+# 证据真源 = ModApi.kt 的版本表 KDoc（mod-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt:35-215）。
 # 该表逐个版本写明「`N` = 在 v(N-1) 之上新增/变更的作者可见面」，即「surface N 这层作者面契约是
 # 引擎 API vN 引进的、从 vN 起可用」⇒ minEngineApi(surface N) = N（恒等映射）。每行上方注释给出
 # 该版本在 ModApi.kt 的 KDoc 行号，可逐行反查。版本号递增纪律见 ModApi.kt:27-33：只增不减，
@@ -24,7 +24,7 @@
 #   都不满足 compiled > engine，该行永远查不到，写了也是空话。pack-mod 允许 --surface 0 见
 #   tools/modgen/src/main/kotlin/com/eratw/port/modgen/PackModMeta.kt:104，那是「取值从 0 起」
 #   的取值域定义，不是兼容信息。
-# - surface > 24：当前引擎 API 最高 v24（ModApi.kt:182），没有更新的已发布版本可引；新 surface
+# - surface > 29：当前引擎 API 最高 v29（ModApi.kt:218），没有更新的已发布版本可引；新 surface
 #   只能由未来引擎发布时出现，届时补行。
 #
 # 维护：bump ModApi.VERSION 时同一提交在本表补一行「<新版本号><TAB><新版本号>」并注明 KDoc 行号。
@@ -88,3 +88,13 @@
 # v24 = 宿主桥窄契约面：HeirSelectionBridge / HeirSelectionCapable / NestedDecisionDriver /
 #       NestedArbitrationCapable / OuterRoundDomainProvider（ModApi.kt:175-178）
 24	24
+# v25 = 声明式渲染面：ModContext.render（RenderApi，ModApi.kt:180-185 / ModContext.kt:214-221）
+25	25
+# v26 = 口上路由面：ModContext.kojoRoute（ModApi.kt:187-194）
+26	26
+# v27 = 词库插排作者面 ModContext.lexicon + ModApiCapability.LEXICON（ModApi.kt:196-200）
+27	27
+# v28 = 实体里程碑面 ModContext.milestones + ModApiCapability.MILESTONES（ModApi.kt:202-205）
+28	28
+# v29 = hook 目标键 selector 面：HookDecl.minMatches / allowEmpty + 装配期整键 glob 展开（ModApi.kt:207-214）
+29	29

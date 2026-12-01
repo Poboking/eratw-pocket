@@ -45,13 +45,16 @@ fun HybridOverlaySlot(
  *
  * **本函数是内部实现**：壳层只认 [HybridOverlaySlot]，避免装配口径在多处复刻。
  *
- * 四条硬约束：
+ * 五条硬约束：
  * 1. 关态零节点：enabled=false 或 slots 为空时在第一个 return 返回，不建 Box、不建子节点；
- * 2. 不透字（J4）：BASE / PANEL 先铺一块**不透明**面板色，再裁到自己的矩形，覆盖区域绝不
- *    透出下面的原版像素文字；DECOR 是装饰层，**不铺底色**，只把内容画在原版像素之上；
- * 3. 层序固定 BASE → PANEL → DECOR：绘制序由 [HybridOverlayState.placedSlots] 给（按层稳定
+ * 2. 不透字（J4）：OVERLAY 档下 BASE / PANEL 先铺一块**不透明**面板色，再裁到自己的矩形，
+ *    覆盖区域绝不透出下面的原版像素文字；DECOR 是装饰层，**不铺底色**，只把内容画在原版像素之上；
+ * 3. 整屏档免铺底（HYBRID-OPEN-W4B A4）：[TakeoverMode.FULLSCREEN] 下 BASE 层**不再铺不透明底色**
+ *    —— 原版绘制已由 [HybridRenderController.isCoveringOriginalDraw] 抑制，再铺一层就是双绘制。
+ *    判据收敛在 [takeoverPaintsOpaqueBase] 一处，调用点不许各自再判一次档位；
+ * 4. 层序固定 BASE → PANEL → DECOR：绘制序由 [HybridOverlayState.placedSlots] 给（按层稳定
  *    排序），本文件不再自己排；
- * 4. 触摸一律不拦：生产命中唯一闸门是 CanvasConsoleView.fragmentHitInterceptor →
+ * 5. 触摸一律不拦：生产命中唯一闸门是 CanvasConsoleView.fragmentHitInterceptor →
  *    [HybridRenderController.interceptHit] → FragmentHitGate。本宿主**不装任何 pointerInput**
  *    （此前那颗 blanket detectTapGestures 会在 DOWN 相就把事件吃掉，让下层的历史滑动 /
  *    长按全部失效，2026-10-24 真机判例）。
@@ -85,7 +88,7 @@ private fun HybridOverlayHost(
                         .offset { IntOffset(rect.leftPx.roundToInt(), rect.topPx.roundToInt()) }
                         .size(width, height)
                         .clipToBounds()
-                        .then(paintModifierOf(item.slot.layer)),
+                        .then(paintModifierOf(item.slot.layer, state.takeoverMode)),
                 ) {
                     HybridFragmentContent(item.slot, onHybridSubmit)
                 }
@@ -98,12 +101,26 @@ private fun HybridOverlayHost(
  * 该层的铺底修饰符：BASE / PANEL 不透明遮盖，DECOR 只有裁剪（透明压字，点透传到原版）。
  *
  * @param layer 槽位所属层。
+ * @param mode 本帧接管档位（判据只在 [takeoverPaintsOpaqueBase] 一处消费）。
  * @return 该层的铺底修饰符。
  */
-private fun paintModifierOf(layer: LayerKind): Modifier = when (layer) {
-    LayerKind.BASE, LayerKind.PANEL -> Modifier.background(EratwInk.panel())
+private fun paintModifierOf(layer: LayerKind, mode: TakeoverMode): Modifier = when (layer) {
+    LayerKind.BASE -> if (takeoverPaintsOpaqueBase(mode)) Modifier.background(EratwInk.panel()) else Modifier
+    LayerKind.PANEL -> Modifier.background(EratwInk.panel())
     LayerKind.DECOR -> Modifier
 }
+
+/**
+ * BASE 层在本档位是否还要铺不透明底色（纯函数，供单测直接钉语义）。
+ *
+ * 整屏接管（FULLSCREEN）下原版绘制已被 [HybridRenderController.isCoveringOriginalDraw] 抑制，
+ * 覆盖层若再铺一块不透明底色就是同一个像素画两遍（双绘制 / 与接管内容叠色）。其余档位
+ * （OFF / OVERLAY）必须保持「不透字」的既有口径 —— 原版还在底下画。
+ *
+ * @param mode 本帧接管档位。
+ * @return true = BASE 层铺不透明底色。
+ */
+internal fun takeoverPaintsOpaqueBase(mode: TakeoverMode): Boolean = mode != TakeoverMode.FULLSCREEN
 
 /** 按载荷分派到试点片段；载荷是密封接口，新增类型会在编译期逼掉这里的 when。 */
 @Composable
@@ -114,5 +131,12 @@ private fun HybridFragmentContent(slot: HybridFragmentSlot, onSubmit: (String) -
         is HybridFragmentPayload.ButtonGroup -> HybridButtonGroupFragment(payload, onSubmit)
         is HybridFragmentPayload.InfoCard -> HybridInfoCardFragment(payload)
         is HybridFragmentPayload.DecorBadge -> HybridDecorBadgeFragment(payload)
+        // v25 声明式渲染：节点树由 RenderNodeView 按壳层令牌绘制（作者决定结构，宿主决定令牌）。
+        is HybridFragmentPayload.Declarative -> RenderNodeView(
+            root = payload.root,
+            tokens = payload.tokens,
+            onSubmit = onSubmit,
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }

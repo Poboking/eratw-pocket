@@ -79,6 +79,57 @@ object ModImportMediaAssets {
     private const val SEGMENT_SEPARATOR: Char = '/'
 
     /**
+     * 图/文扩展名白名单（ADR-014 D6：只 `.txt`，禁 `.csv`——CSV 是引擎装载面，不走旁挂资源）。
+     *
+     * **运行期唯一真源**（E3 语义去重）：导入（本对象 [MediaScan]）与预览（`ModImportPreview`）
+     * 都只读这里。构建期作者工具 `tools/modgen` 按仓内方向纪律不依赖运行期实现，保留一份构建期
+     * 副本，由 app 侧 `ModImportCriteriaUnityTest` 的文本哨兵逐值对拍（漂移即红）。
+     */
+    val RESOURCE_EXTENSIONS: Set<String> = setOf("png", "jpg", "jpeg", "webp", "txt")
+
+    /** 音频扩展名白名单（ADR-014 D6 一期只这三档；单一真源同上）。 */
+    val SOUND_EXTENSIONS: Set<String> = setOf("mp3", "ogg", "wav")
+
+    /**
+     * 一条 zip 条目在媒体面的归类：所属树根 + 声明 `<dir>` 段之后的相对名。
+     *
+     * 树根与目录段的判据只有这一处：预览与导入各写一份时，任何一边把「第二段」比错，就会出现
+     * 「预览数了 3 条、导入只收 2 条」这类漂移（B4 的预览/导入不同源）。
+     */
+    data class MediaEntryRef(val root: String, val relativeName: String)
+
+    /** 条目名所属的媒体树根；两棵树都不是 ⇒ null（S4 静默忽略的同一判据）。 */
+    fun treeRootOf(entryName: String): String? = when {
+        entryName.startsWith(RESOURCE_ROOT) -> RESOURCE_ROOT
+        entryName.startsWith(SOUND_ROOT) -> SOUND_ROOT
+        else -> null
+    }
+
+    /** 扩展名小写化（大小写不敏感：玩家/作者机器大小写习惯不同，不因此拒包）。 */
+    fun extensionOf(relativeName: String): String =
+        relativeName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+
+    /** 某棵树的扩展名白名单（调用方已保证 [root] 是两棵树之一）。 */
+    fun allowedExtensionsOf(root: String): Set<String> =
+        if (root == RESOURCE_ROOT) RESOURCE_EXTENSIONS else SOUND_EXTENSIONS
+
+    /** 该相对名在该树是否被白名单采信（白名单判据的**唯一实现**，预览与导入共用）。 */
+    fun isAllowedResource(root: String, relativeName: String): Boolean =
+        extensionOf(relativeName) in allowedExtensionsOf(root)
+
+    /**
+     * 媒体条目归类：`<root><dir>/<relative>` ⇒ [MediaEntryRef]；两棵树都不是、或第二段与声明
+     * `<dir>` 不同 ⇒ null（静默忽略）。预览与导入共用这一份，不许各写一套分段逻辑。
+     */
+    fun classifyMediaEntry(entryName: String, dirName: String): MediaEntryRef? {
+        val root = treeRootOf(entryName) ?: return null
+        val rest = entryName.substring(root.length)
+        val slash = rest.indexOf(SEGMENT_SEPARATOR)
+        val dir = if (slash > 0) rest.substring(0, slash) else ""
+        return if (dir == dirName) MediaEntryRef(root, rest.substring(slash + 1)) else null
+    }
+
+    /**
      * 一次媒体面落盘的坐标（把四个参数收成一个对象：detekt 默认 `LongParameterList` 的
      * 函数参数上限是 6，而 [stageSafely] 还要带 [copy] 与 [MediaLimits]）。
      */
@@ -300,8 +351,13 @@ object ModImportMediaAssets {
         }
     }
 
-    /** 扫描 rt2 下其它 `<pkg>.media` 的首行；返回第一个声明同 `<dir>` 的 packageId。 */
-    private fun conflictingPackageId(rt2Dir: File, packageId: String, dirName: String): String? {
+    /**
+     * 扫描 rt2 下其它 `<pkg>.media` 的首行；返回第一个声明同 `<dir>` 的 packageId。
+     *
+     * 预览（`ModImportPreview`）与导入共用这一份：曾各写一套，任一边改「读首行 / 排序 / 跳过自身」
+     * 的判据，就会出现「预览点名的占用包」与「导入拒导点名的占用包」不一致。
+     */
+    fun conflictingPackageId(rt2Dir: File, packageId: String, dirName: String): String? {
         val ownName = packageId + MEDIA_MANIFEST_SUFFIX
         return rt2Dir.listFiles().orEmpty()
             .filter { it.isFile && it.name != ownName && it.name.endsWith(MEDIA_MANIFEST_SUFFIX) }
@@ -312,7 +368,13 @@ object ModImportMediaAssets {
     }
 
     /** 读清单首行 `RT2MEDIA/1 dir=<dir>` 的 `<dir>`；格式/名字不认识 ⇒ null（不猜）。 */
-    private fun declaredMediaDirOf(manifestFile: File): String? {
+    /**
+     * 读清单首行 `RT2MEDIA/1 dir=<dir>` 的 `<dir>`；格式 / 名字不认识 ⇒ null（不猜）。
+     *
+     * 与 [conflictingPackageId] 一起构成「跨包目录冲突」的唯一判据面：预览与导入都只调这两个函数，
+     * 不许再各写一份「读首行 / 名字合法性」的副本。
+     */
+    fun declaredMediaDirOf(manifestFile: File): String? {
         val prefix = MANIFEST_VERSION + " " + MANIFEST_DIR_KEY
         val firstLine = runCatching { manifestFile.readLines().firstOrNull() }.getOrNull()
         val dir = firstLine?.takeIf { it.startsWith(prefix) }?.removePrefix(prefix)?.trim()
@@ -370,14 +432,14 @@ private class MediaScan(
 ) {
     private val resourceTree = MediaTree(
         ModImportMediaAssets.RESOURCE_ROOT,
-        RESOURCE_EXTENSIONS,
+        ModImportMediaAssets.RESOURCE_EXTENSIONS,
         limits.maxResourceFileBytes,
         limits.maxResourceTotalBytes,
         copy.mediaResourceTotalTooLargeFormat,
     )
     private val soundTree = MediaTree(
         ModImportMediaAssets.SOUND_ROOT,
-        SOUND_EXTENSIONS,
+        ModImportMediaAssets.SOUND_EXTENSIONS,
         limits.maxSoundFileBytes,
         limits.maxSoundTotalBytes,
         copy.mediaSoundTotalTooLargeFormat,
@@ -390,29 +452,21 @@ private class MediaScan(
     private var combinedBytes = 0L
 
     fun accept(entry: ModZip.Entry) {
-        val tree = treeOf(entry.name)
-        val relative = if (tree == null) null else relativeNameUnder(entry.name, tree.root)
+        val ref = ModImportMediaAssets.classifyMediaEntry(entry.name, dirName) ?: return
+        val tree = treeOf(ref.root) ?: return
         when {
-            tree == null || relative == null -> Unit
-            !ModImportAssets.isValidResourceName(relative) -> warnInvalidName(entry)
+            !ModImportAssets.isValidResourceName(ref.relativeName) -> warnInvalidName(entry)
             !seen.add(entry.name) -> warnDuplicate(entry)
-            !tree.extensions.contains(extensionOf(relative)) -> rejectExtension(tree, entry)
-            else -> acceptWithinLimits(tree, entry, relative)
+            !ModImportMediaAssets.isAllowedResource(ref.root, ref.relativeName) -> rejectExtension(tree, entry)
+            else -> acceptWithinLimits(tree, entry, ref.relativeName)
         }
     }
 
-    private fun treeOf(name: String): MediaTree? = when {
-        name.startsWith(ModImportMediaAssets.RESOURCE_ROOT) -> resourceTree
-        name.startsWith(ModImportMediaAssets.SOUND_ROOT) -> soundTree
+    /** 树根 → 本扫描器里那棵树的累加状态（树根归属的判据在 [ModImportMediaAssets.treeRootOf]）。 */
+    private fun treeOf(root: String): MediaTree? = when (root) {
+        ModImportMediaAssets.RESOURCE_ROOT -> resourceTree
+        ModImportMediaAssets.SOUND_ROOT -> soundTree
         else -> null
-    }
-
-    /** `<root><dir>/<relative>` 的 `<relative>`；第二段与声明 `<dir>` 不同 ⇒ null（静默忽略）。 */
-    private fun relativeNameUnder(name: String, root: String): String? {
-        val rest = name.substring(root.length)
-        val slash = rest.indexOf('/')
-        val dir = if (slash > 0) rest.substring(0, slash) else ""
-        return if (dir == dirName) rest.substring(slash + 1) else null
     }
 
     private fun warnInvalidName(entry: ModZip.Entry) {
@@ -459,13 +513,3 @@ private class MediaScan(
 
     private fun mib(bytes: Long): Long = bytes / BYTES_PER_MIB
 }
-
-/** 图/文白名单（ADR-014 D6：只 `.txt`，禁 `.csv`——CSV 是引擎装载面，不走旁挂资源）。 */
-private val RESOURCE_EXTENSIONS: Set<String> = setOf("png", "jpg", "jpeg", "webp", "txt")
-
-/** 音频白名单（ADR-014 D6 一期只这三档）。 */
-private val SOUND_EXTENSIONS: Set<String> = setOf("mp3", "ogg", "wav")
-
-/** 扩展名小写化（大小写不敏感：玩家/作者机器大小写习惯不同，不因此拒包）。 */
-private fun extensionOf(relativeName: String): String =
-    relativeName.substringAfterLast('.', "").lowercase(Locale.ROOT)

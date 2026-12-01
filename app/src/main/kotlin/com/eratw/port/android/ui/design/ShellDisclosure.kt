@@ -1,10 +1,13 @@
 package com.eratw.port.android.ui.design
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -29,6 +32,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.eratw.port.android.ui.EratwInk
 
@@ -43,7 +48,19 @@ data class DisclosureStyle(
     val hint: String? = null,
     val badge: String? = null,
     val initiallyExpanded: Boolean = true,
+    /** 读屏状态说明的展开态文案（三语表来，缺省不播报，箭头方向仍可见）。 */
+    val expandedStateDescription: String? = null,
+    /** 读屏状态说明的收起态文案；与 [expandedStateDescription] 成对给。 */
+    val collapsedStateDescription: String? = null,
 )
+
+/**
+ * 揭示标题行的读屏状态文案对：只在调用方有三语文案时给，缺省不播报。
+ *
+ * 单独成对是为了让「要播报就两种状态都给全」成为类型约束 —— 只给一半会让读屏在另一侧
+ * 静默改口，比不播报更迷惑。
+ */
+data class DisclosureStates(val expanded: String, val collapsed: String)
 
 /**
  * 壳层的**揭示式分节**（2026-11-26 把设置页的 `CollapsibleSettingsCard` 提级为通用件）：
@@ -53,9 +70,10 @@ data class DisclosureStyle(
  * 而不是每出现一张长卡就抄一遍 `AnimatedVisibility` + 4 个毫秒常量。折叠态用
  * `rememberSaveable`，转屏 / 换档不失；默认**展开**，折叠只是给玩家一个「先看标题」的选项。
  *
- * 与 Material 3 的对齐点：标题行最小高度 [ShellSpace.RowMinHeight]，满足触控下限；箭头旋转
+ * 与 Material 3 的对齐点：标题行最小高度 [ShellSpace.TouchMin]，满足触控下限；箭头旋转
  * 与正文揭示同拍（[ShellMotion.chevron] / [ShellMotion.disclosureEnter]）；折叠状态不只靠
- * 箭头方向表达 —— 正文消失、计数徽标留在标题行，读屏也读得到标题与读数。
+ * 箭头方向表达 —— 正文消失、计数徽标留在标题行，读屏也读得到标题与读数（给了
+ * [DisclosureStates] 时再补一句「已展开 / 已收起」）。
  */
 @Composable
 fun ShellDisclosureSection(
@@ -72,6 +90,11 @@ fun ShellDisclosureSection(
             onToggle = { expanded = !expanded },
             accent = style.accent,
             badge = style.badge,
+            stateDescription = if (expanded) {
+                style.expandedStateDescription
+            } else {
+                style.collapsedStateDescription
+            },
         )
         if (style.hint != null) ShellCaption(style.hint)
         ShellVisibility(
@@ -89,6 +112,10 @@ fun ShellDisclosureSection(
  *
  * 单独导出是为了让「只换标题行、不动卡体」的场景（Mod 条目的行级展开）复用同一行，
  * 不必为了一个箭头再造一张卡。
+ *
+ * 可访问性收在这一行上：整行 48dp 热区（[ShellSpace.TouchMin]）、读屏合并标题与计数后
+ * 再补一句展开态（[stateDescription]，由调用方给三语文案）、键盘焦点画分区色发丝框 ——
+ * 焦点可见是硬要求，而壳层全局关了涟漪，不给框的话键盘/遥控器用户看不出自己停在哪儿。
  */
 @Composable
 fun ShellDisclosureHeader(
@@ -97,20 +124,33 @@ fun ShellDisclosureHeader(
     onToggle: () -> Unit,
     accent: Color,
     badge: String? = null,
+    modifier: Modifier = Modifier,
+    stateDescription: String? = null,
 ) {
     val pressSource = remember { MutableInteractionSource() }
+    val focused by pressSource.collectIsFocusedAsState()
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(ShellShape.Chip)
             .background(ShellPress.tint(pressSource, accent))
+            .then(
+                if (focused) {
+                    Modifier.border(BorderStroke(ShellSpace.Hairline, accent), ShellShape.Chip)
+                } else {
+                    Modifier
+                },
+            )
             .clickable(
                 interactionSource = pressSource,
                 indication = null,
                 role = Role.Button,
                 onClick = onToggle,
             )
-            .heightIn(min = ShellSpace.RowMinHeight)
+            .heightIn(min = ShellSpace.TouchMin)
+            .semantics(mergeDescendants = true) {
+                if (stateDescription != null) this.stateDescription = stateDescription
+            }
             .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

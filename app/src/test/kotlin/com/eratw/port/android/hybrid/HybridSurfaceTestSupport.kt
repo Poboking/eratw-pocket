@@ -1,11 +1,15 @@
 package com.eratw.port.android.hybrid
 
+import com.eratw.port.core.screen.ScreenKey
 import com.eratw.port.render.canvas.ConsoleGridMetrics
 import com.eratw.port.render.frame.FragmentFrame
 import com.eratw.port.render.frame.FragmentId
 import com.eratw.port.render.frame.FragmentKind
 import com.eratw.port.render.frame.FragmentRect
 import com.eratw.port.render.frame.FragmentSnapshot
+import com.eratw.port.render.frame.HitPolicy
+import com.eratw.port.render.frame.LayerClaim
+import com.eratw.port.render.frame.LayerKind
 import com.eratw.port.render.view.ConsoleScreen
 import com.eratw.port.render.view.ScreenScene
 
@@ -69,3 +73,30 @@ internal fun snapshotOf(
     kind = kind,
     title = role,
 )
+
+/**
+ * 给任意既有假面补一条整屏声明的装饰（HYBRID-OPEN-W4B W4B 单测脚手架）。
+ *
+ * 生产里的声明是面自己的固有属性（`.screens` 根属性 takeover="fullscreen"）；单测既有的假面
+ * （宿主、BASE 探针、记账面）都不带声明，所以这里把「声明」与「交付」分开：交付仍走
+ * [delegate]，档位推导只看到 [DeclaringSurface.takeover]。宿主本身**不许**声明整屏，依赖它
+ * 自动升档的用例必须改走本装饰。
+ *
+ * @param delegate 真正声明的面（本装饰只转调，不另存槽位）
+ * @param declaredTakeover 当前声明（缺省整屏接管；用例可中途改它模拟「不再声明」）
+ */
+internal class DeclaringSurface(
+    private val delegate: HybridSlotSurface,
+    var declaredTakeover: SurfaceTakeover = SurfaceTakeover.FULLSCREEN,
+) : HybridSlotSurface, SurfaceTakeoverDeclaring {
+
+    override val takeover: SurfaceTakeover
+        get() = declaredTakeover
+
+    override fun buildClaims(screenKey: ScreenKey, fragments: List<FragmentSnapshot>): List<LayerClaim> =
+        delegate.buildClaims(screenKey, fragments)
+
+    override fun renderSlots(frame: FragmentFrame): List<HybridFragmentSlot> =
+        delegate.renderSlots(frame)
+}
+

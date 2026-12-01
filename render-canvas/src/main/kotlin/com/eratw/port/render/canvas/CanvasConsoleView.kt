@@ -747,6 +747,21 @@ class CanvasConsoleView @JvmOverloads constructor(
      */
     var anyKeyProvider: (() -> Boolean)? = null
 
+    /**
+     * 整屏接管期间由接管宿主置为 true：为 true 时**不画**控制台内容，但**照常泵**。
+     *
+     * 抑制的含义是「不画，不是不泵」。[onDraw] 同时干两件事：把 [ConsoleFeed] 的待发内容
+     * 泵进屏（折叠/入列/脏区），以及把屏画到 Canvas 上。整屏覆盖层（缩略图墙、设置页等）
+     * 盖住控制台时只该省掉后者的像素工作 —— 泵必须继续，否则覆盖层收起的那一帧，
+     * 屏上还是被盖住前的旧内容；忙碌横带与首帧内容通知 [onFirstContentFrame] 也会被一起饿死。
+     *
+     * 落点只在 [onDraw] 里 drawScreen 紧前：每帧在执行路径上只读一次（feed 分支与无 feed
+     * 兜底分支各自带一处，二者互斥），取反后决定画不画。缺省实现恒 false，因此不接线时
+     * 绘制调用序列与加闸前**逐位相同**（每帧只多一次 lambda 调用 + 一次取反，零分配）。
+     * 泵、度量快照作废、横带、首帧通知都在闸外照常执行。
+     */
+    var baseDrawSuppressed: () -> Boolean = { false }
+
     /** 逐帧诊断包（默认关；关时 [onDraw] 只多一次 `@Volatile` 字段读）。 */
     @Volatile
     private var frameTrace: FrameTrace? = null
@@ -2304,6 +2319,12 @@ class CanvasConsoleView @JvmOverloads constructor(
         frameSource = null
         // 首帧收尾回调强持壳层（Compose 状态）：会话销毁后不该再由死 View 攥着。
         onFirstContentFrame = null
+        // 整屏接管抑制口同样由宿主注入（可能强持接管方状态）：会话结束回缺省关闭，
+        // 否则死会话的 lambda 会一直压着新会话的原版绘制。
+        baseDrawSuppressed = { false }
+        // 滚动换算注入同样归宿主：成对复位，别把旧宿主（含 platform 累加器实例）钉在死 View 上。
+        scrollLineSink = null
+        scrollLineReset = null
         screenSurface = null
         screenSurfaceCanvas = null
         surfaceWidth = 0
@@ -2403,6 +2424,70 @@ class CanvasConsoleView @JvmOverloads constructor(
         }
         val freed = before - viewBitmapCacheBytes()
         return if (freed > 0L) freed else 0L
+    }
+
+    /**
+     * 滚动换算的注入面（**单一注入点**，缺省 null = 本类按整行截断自算）。
+     *
+     * 慢拖的零头结转必须与 platform 的 `ScrollLineAccumulator` 共用**同一个实例**（唯一换算
+     * 来源），但本模块是绘制模块，不许认识 platform 服务层（层级倒挂：canvas 会被最底层复用）。
+     * 壳层在装配期成对注入：`scrollLineSink = { dy -> acc.add(dy, lineHeight) }`、
+     * `scrollLineReset = { acc.reset() }`；[releaseSession] 一并复位，别把旧宿主 lambda 留住。
+     *
+     * 下移为正 = 回看更早，与 [scrollRows] 同号（口径唯一来源仍是 `ScrollLineAccumulator`）。
+     */
+    var scrollLineSink: ((Float) -> Int)? = null
+
+    /** 与 [scrollLineSink] 成对的清零头口（一次按下开始时调，见 [resetScrollAccumulator]）。 */
+    var scrollLineReset: (() -> Unit)? = null
+
+    /**
+     * **滚动唯一入口（像素面）**：把相邻两帧的手指纵向位移 [deltaPx] 换成行数，非 0 才落到
+     * [scrollRows]。换算与零头结转都在注入方（[scrollLineSink]），本类只负责「把 dy 交出去」。
+     *
+     * @return 本次真正付掉的行数（0 = 不足一行，零头由注入方结转）。返回给调用方只用于日志，
+     *   滚动本身在返回前已生效
+     */
+    fun scrollByPixels(deltaPx: Float, lineHeightPx: Float): Int {
+        // 度量无效时宁可不动：累加器对 pixelsPerLine <= 0 是 require 抛错，而这里每个 MOVE
+        // 都会走到 —— 抛错等于拖一下就崩（行高为 0 只可能来自测量尚未完成）。
+        if (lineHeightPx <= 0f || !lineHeightPx.isFinite()) return 0
+        // 生产路径恒有注入；缺省只是不接壳层时的兜底（整行截断，不结转零头）。
+        val rows = scrollLineSink?.invoke(deltaPx) ?: (deltaPx / lineHeightPx).toInt()
+        if (rows != 0) scrollRows(rows)
+        return rows
+    }
+
+    /** 一次按下开始时清掉上一拖没付完的零头（慢拖入口在 ACTION_DOWN 调；换算归注入方）。 */
+    fun resetScrollAccumulator() {
+        scrollLineReset?.invoke()
+    }
+
+    /**
+     * **滚动唯一入口（目标行面）**：滚到指定**绘制口径**行号（[ConsoleScreen.visibleRowBase] 的基准），
+     * 供竖屏「翻到状态区」用。
+     *
+     * 只算相对行、不动视口：正 = 往更早翻（与 [scrollRows] 同号），非 0 才落到
+     * [scrollRows]。目标行来自快照（`statusAnchorOffset`），越界由视口自夹。
+     */
+    fun scrollToRowBase(targetRowBase: Int) {
+        val console = feed?.screen ?: screen ?: return
+        val rows = console.visibleRowBase - targetRowBase
+        if (rows != 0) scrollRows(rows)
+    }
+
+    /**
+     * **滚动唯一入口（贴底面）**：回到最新 —— `viewport.snapToBottom()` 显式把 `offsetFromEnd` 置零，
+     * **不走** [scrollRows]。
+     *
+     * 为什么不用 `scrollRows(-100_000)`：大负数只是靠视口把行数夹到边界才碰巧等价于贴底，
+     * 视口一旦换夹取口径（或行数上限变化）就会静默偏离；贴底是独立语义，这里点名调用。
+     */
+    fun scrollToLatest() {
+        val console = feed?.screen ?: screen ?: return
+        console.viewport.snapToBottom()
+        console.refresh()
+        invalidate()
     }
 
     /**
@@ -3019,13 +3104,16 @@ class CanvasConsoleView @JvmOverloads constructor(
                     // 内容推进了：同屏同行数的原地重写键看不出来，显式作废度量快照。
                     invalidateGridMetrics()
                 }
-                drawScreen(canvas, attached.screen)
+                // 整屏接管抑制：一帧只读一次，落在 drawScreen 紧前。泵、度量作废、横带、
+                // 首帧通知都留在闸外照常执行 —— 抑制的是像素，不是喂料（见 [baseDrawSuppressed]）。
+                if (!baseDrawSuppressed()) drawScreen(canvas, attached.screen)
                 // 内容绘制之后：长页忙碌横带独占内容区最下面一行（纯显示态，不进行表）。
                 drawBusyIndicatorBand(canvas, attached)
                 notifyFirstContentFrame(attached.screen)
                 return
             }
-            drawScreen(canvas, screen ?: return)
+            // 无 feed 的兜底路径同源：先读一次判定，再决定画不画。
+            if (!baseDrawSuppressed()) drawScreen(canvas, screen ?: return)
         } catch (t: RuntimeException) {
             onDrawFailed(t)
         } finally {
@@ -5183,16 +5271,13 @@ class CanvasConsoleView @JvmOverloads constructor(
 
     /**
      * 按登记表加载一个随包族；`assets` 缺该文件（裁剪包/坏包）时回 null，
-     * 由调用侧退 [Typeface.MONOSPACE]。`Typeface.createFromAsset` 对缺包/坏包抛
-     * RuntimeException（android.graphics 契约），这里一律吞成 null —— 渲染层
-     * **不许**因为字体缺失把整帧打挂（同 `FontFactory.cs:52-54`）。
+     * 由调用侧退 [Typeface.MONOSPACE]。
+     *
+     * 创建与容错规则已上提到 [BundledTypefaces]（设置页字体预览走同一份实例与同一套
+     * 缺包回落），本类只保留自己的按帧热路径缓存。
      */
     private fun loadTypeface(family: BundledFontFamily): Typeface? =
-        try {
-            Typeface.createFromAsset(context.assets, family.asset)
-        } catch (_: RuntimeException) {
-            null
-        }
+        BundledTypefaces.of(context.assets, family)
 
     companion object {
 

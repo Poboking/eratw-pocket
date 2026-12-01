@@ -72,7 +72,12 @@ class RoutelessAssetFingerprintTest {
 
     @Test
     fun `demo资产指纹逐字节不变`() {
-        val pin = "ed2aef77ec66cc9df8f3a1043761db6d753017fc7542b3a5f274a816dfc6c949"
+        // 2026-11-30 重钉（EMBED v2 写侧 + demo 载体长期没重跑 `generateDemoErbModule`）：
+        // 旧语义 = demo 两件套停在容器 v1（eratw.demo.erbm 第 6 字节 = 1），指纹
+        // ed2aef77…；新语义 = 生成器按 v2 写侧重出两件，指纹 b585e1d1…（`RoutelessAssetFingerprintTest`
+        // 判据不变：资产被重钉时此处当场红）。同波 `DemoModuleAssetTest` 的「两件与新生成字节逐字节
+        // 一致」在旧资产上是红的 —— 真因是资产没重跑，不是生成器错。
+        val pin = "b585e1d1d1a8ec09c803e27eb2d59b80410eb9e1305b683a4d2d980d007b25bc"
         assertEquals(pin, fingerprintOf("eratw.demo.manifest"))
     }
 }

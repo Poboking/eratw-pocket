@@ -116,7 +116,6 @@ manifest 与分片 / STORED 口径），不合格即非零退出。
 | `devtools/update_drill.py` | 更新演练 / mock mirror / 断点续传验证 |
 | `devtools/triage_reports.py` | 拉取并分诊玩家错误报告（令牌只从本地配置读取） |
 | `devtools/apk_truth.py` / `hawkeye.py` / `soak.py` | 真机 APK 真值、性能与浸泡探针 |
-| `devtools/apk_truth.py` / `hawkeye.py` / `soak.py` | 真机 APK 真值、性能与浸泡探针 |
 | `devtools/corpus-patches/` | 语料内容补丁（CB-xxx）与 manifest 留痕 |
 | `tools/apkpack/inspect_apk.py` | 清单 / parts / 实包三方对账 |
 | `tools/report-endpoint/` | 上报 Worker 模板（部署时填自己的域名与 KV id） |

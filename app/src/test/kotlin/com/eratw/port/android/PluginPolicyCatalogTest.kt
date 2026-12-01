@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 /**
@@ -110,10 +111,38 @@ class PluginPolicyCatalogTest {
             "装配位必须把目录内名字打进策略缺席位（registry.markPolicyAbsent）",
             body.contains("registry.markPolicyAbsent(absent)"),
         )
+        // 登记簿闸（2026-11-30 收窄）：原断言「体里不许出现 registry.register(」是 proxy ——
+        // 它把「为 .NET 目录名回炉造桩」（必须禁）与「登记一个全新的宿主首方原生方法」
+        // （W4B B4 的 ANDROID_UI，正当）混为一谈。现改为显式清单闸：
+        val registered = registeredNativeMethodNames(body)
+        assertRegisterNamesAllowed(registered, ErbPatchPolicy.absentNativeMethodNames().toSet())
+        val absentAt = body.indexOf("registry.markPolicyAbsent(absent)")
+        val firstRegisterAt = body.indexOf("registry.register(")
         assertTrue(
-            "装配位不得回炉造桩（本版不往注册表放任何名字）",
-            !body.contains("registry.register("),
+            "缺席位必须先于任何登记定型（markPolicyAbsent 下标 < 第一个 registry.register）",
+            absentAt >= 0 && firstRegisterAt >= 0 && absentAt < firstRegisterAt,
         )
+    }
+
+    @Test
+    fun `登记簿闸对目录内名字判红 不是空转`() {
+        val absent = setOf("SHARP_PLUGIN_FOO")
+        assertThrows(AssertionError::class.java) {
+            assertRegisterNamesAllowed(setOf("SHARP_PLUGIN_FOO"), absent)
+        }
+        assertThrows(AssertionError::class.java) {
+            assertRegisterNamesAllowed(setOf("ANDROID_UI", "SHARP_PLUGIN_FOO"), absent)
+        }
+    }
+
+    @Test
+    fun `清单相等时交集闸仍判红 不是死代码`() {
+        // 注册集合与清单精确相等 ⇒ 第一条「清单精确等于」断言放行，红只能来自
+        // 「注册名 ∩ absent 为空」。真场景 = 将来某个 .NET 插件名恰好也叫 ANDROID_UI：
+        // 清单独断言会放过它，只有交集闸能拦。没有这一例，交集断言就是未证伪的代码。
+        assertThrows(AssertionError::class.java) {
+            assertRegisterNamesAllowed(setOf("ANDROID_UI"), setOf("ANDROID_UI"))
+        }
     }
 
     @Test
@@ -137,4 +166,52 @@ class PluginPolicyCatalogTest {
             assertTrue("$lang 档卡片说明为空", copy.intro.isNotBlank())
         }
     }
+}
+
+/**
+ * 宿主首方原生方法登记簿的**显式清单闸**：装配位允许登记的白名单只有这一个集合。
+ *
+ * 为什么是「精确等于」而不是「不含目录名」：后者挡不住为目录外 .NET 名回炉造桩，
+ * 也挡不住随手塞进来的第三个方法；显式清单要求任何新登记都改一次本表（评审可见）。
+ *
+ * @param registered 装配位实际登记的方法名（[registeredNativeMethodNames] 扫出）
+ * @param absent 引擎侧目录的缺席位名单（[ErbPatchPolicy.absentNativeMethodNames]）
+ */
+internal fun assertRegisterNamesAllowed(registered: Set<String>, absent: Set<String>) {
+    assertEquals(
+        "宿主首方原生方法登记簿：任何未来首次方方法都要显式加进 setOf(...)；" +
+            ".NET 目录名出现在这里即红",
+        setOf("ANDROID_UI"),
+        registered,
+    )
+    assertEquals(
+        "缺席位与登记簿必须交集为空（目录内 .NET 插件名绝不许被注册）",
+        emptySet<String>(),
+        registered.intersect(absent),
+    )
+}
+
+/**
+ * 扫出装配位函数体里所有 `registry.register(` 的第一个字符串字面量参数。
+ *
+ * 只认字面量：`registry.register(name, ...)` 这种动态名字扫不出来，会以「清单缺项」判红
+ * （宁可让门闸误报，也不让动态注册绕过清单）。
+ *
+ * @param body [com.eratw.port.android.GameHost.wireCorpusNativeMethods] 的函数体切片
+ */
+internal fun registeredNativeMethodNames(body: String): Set<String> {
+    val names = LinkedHashSet<String>()
+    var from = 0
+    while (from < body.length) {
+        val at = body.indexOf("registry.register(", from)
+        if (at < 0) break
+        var cursor = at + "registry.register(".length
+        while (cursor < body.length && body[cursor].isWhitespace()) cursor++
+        if (cursor < body.length && body[cursor] == '"') {
+            val end = body.indexOf('"', cursor + 1)
+            if (end > cursor) names += body.substring(cursor + 1, end)
+        }
+        from = at + 1
+    }
+    return names
 }

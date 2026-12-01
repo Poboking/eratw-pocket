@@ -27,7 +27,7 @@ object ModRt2Paths {
     /** 本局 RT2 manifest 目录：`mods/rt2/`（与 R7 补丁 mods 面分域；目录缺失 = 空清单）。 */
     fun manifestDirFor(gameRoot: File): File = File(ModStore.modsDirFor(gameRoot), RT2_MANIFEST_DIR_NAME)
 
-    /** 导入链产物包名前缀（\`ModImportController.packageIdFor\` 的同源常量）。 */
+    /** 导入链产物包名前缀（[ModPackageIds.forSourceNames] / [ModPackageIds.forDeclaredPackageId] 共用）。 */
     const val PACKAGE_ID_PREFIX: String = "kojo-"
 
     /** ERB 模块容器扩展名（erbcc compile-module 产物，装载收集面同源）。 */
@@ -55,7 +55,7 @@ object ModRt2Paths {
      * 作者身份台账侧车扩展名（C1）：`mods/rt2/<packageId>.packid`，内容 = `eratw-pack.json`
      * 里作者自述的 `packageId`。
      *
-     * 为什么需要它：源包磁盘身份由**源文件名集合**派生（[com.eratw.port.android.ModImportController.packageIdFor]），
+     * 为什么需要它：源包磁盘身份由**源文件名集合**派生（[ModPackageIds.forSourceNames]），
      * 作者改一次文件名就派生出一个新包 ⇒ 旧包残留、同一作者包裂成两份身份与两段 storage。
      * 侧车把「作者自述包名 → 本盘身份」钉在盘上，重导时按自述包名找回原身份（原地替换）。
      *
@@ -75,6 +75,24 @@ object ModRt2Paths {
     fun residuePastGcWindow(file: File, nowMillis: Long): Boolean {
         val modified = file.lastModified()
         return modified > 0L && nowMillis - modified >= RESIDUE_GC_MIN_AGE_MILLIS
+    }
+
+    /**
+     * 无 journal 的裸 .bak 判死时间窗（30 天）：正式名缺失、目录里又没有未收口 journal 时，
+     * 这份备份已经不可能被任何自动路径消费（回放只认 journal），只有在对应包**整包已无成员**
+     * 时才允许清理。
+     *
+     * 为什么比在途残留的 24 小时长得多：24 小时窗治的是「别误删在途写」；这里治的是
+     * 「旧版唯一副本」——多留 29 天是给「玩家自己把 .bak 改名救回」留的余地，超过一个月且
+     * 包已一点不剩时，那份 .bak 已不可能再组成可运行包（容器与 manifest 单向配对），
+     * 继续占盘没有收益。判据落在 [ModPackageInventory] 的事务残留清理面，本常量是唯一时间源。
+     */
+    const val ORPHAN_BAK_GC_MIN_AGE_MILLIS: Long = 30L * 24L * 60L * 60L * 1000L
+
+    /** 裸 .bak 是否已过 [ORPHAN_BAK_GC_MIN_AGE_MILLIS] 时间窗（口径同 [residuePastGcWindow]）。 */
+    fun orphanBakPastGcWindow(file: File, nowMillis: Long): Boolean {
+        val modified = file.lastModified()
+        return modified > 0L && nowMillis - modified >= ORPHAN_BAK_GC_MIN_AGE_MILLIS
     }
 
     /**

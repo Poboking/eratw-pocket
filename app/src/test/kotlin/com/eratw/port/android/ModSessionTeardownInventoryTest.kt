@@ -104,7 +104,7 @@ class ModSessionTeardownInventoryTest {
         assertTrue("shutdown 段定位失败（start=$start end=$end）", start in 0 until end)
         val teardown = assembly.substring(start, end)
         for (call in listOf(
-            "FunctionHookWiring.uninstall(store, host.hookPipeline)",
+            "FunctionHookWiring.uninstall(store, host.hookPipeline, host.kojoRouteRegistry)",
             "ModEventWiring.uninstall(store, host.eventHandlers)",
             "ModAudioWiring.uninstall(store)",
         )) {
@@ -188,6 +188,10 @@ class ModSessionTeardownInventoryTest {
             assertNull(
                 "mod.functionhooks：按实例同一性置 Handle.pipeline=null",
                 auxField(store, FUNCTIONHOOKS_SLOT, "pipeline"),
+            )
+            assertNull(
+                "mod.functionhooks：口上路由表（FAMILY-READY M2）同槽置 Handle.route=null",
+                auxField(store, FUNCTIONHOOKS_SLOT, "route"),
             )
             assertNull(
                 "mod.events.handlers：置 Handle.registry=null",
@@ -420,6 +424,7 @@ class ModSessionTeardownInventoryTest {
         private const val EVENTS_HANDLERS_SLOT = "mod.events.handlers"
         private const val AUDIO_SINK_SLOT = "mod.audio.sink"
         private const val MOD_LINK_CATALOG_SLOT = "mod.chain.catalog"
+        private const val MOD_EMBEDDED_MODULES_SLOT = "mod.chain.embeddedmodules"
         private const val PROBE_STRING_KEY = "probe.hello"
         private const val CORE_MOD_DIR = "core-vm/src/main/kotlin/com/eratw/port/core/mod/"
 
@@ -442,8 +447,9 @@ class ModSessionTeardownInventoryTest {
          */
         private val ASSERTED_SLOTS: Map<String, String> = linkedMapOf(
             FUNCTIONHOOKS_SLOT to
-                "FunctionHookWiring.uninstall(store, host.hookPipeline)：按实例同一性置 Handle.pipeline=null" +
-                "（core-vm/src/main/kotlin/com/eratw/port/core/mod/FunctionHookWiring.kt:71-74）",
+                "FunctionHookWiring.uninstall(store, host.hookPipeline, host.kojoRouteRegistry)：" +
+                "按实例同一性置 Handle.pipeline=null + Handle.route=null" +
+                "（core-vm/src/main/kotlin/com/eratw/port/core/mod/FunctionHookWiring.kt:71-79）",
             EVENTS_HANDLERS_SLOT to
                 "ModEventWiring.uninstall(store, host.eventHandlers)：置 registry=null + adoptTriggerBridge(null)" +
                 "（core-vm/src/main/kotlin/com/eratw/port/core/mod/ModEventWiring.kt:80-87）",
@@ -473,6 +479,10 @@ class ModSessionTeardownInventoryTest {
                 "android/ModChainAssembly.kt:73-77），唯一读点 ModRuntimeAssembly.kt:461；无删除 API，" +
                 "随会话 store 整体丢弃（既有对照：app/src/test/kotlin/com/eratw/port/android/" +
                 "ModChainCatalogSlotLifecycleAuditTest.kt:54-60）。",
+            MOD_EMBEDDED_MODULES_SLOT to
+                "EMBED v2 装配接线（2026-11-29 lane-embedwire）：写侧同 installCatalogSlot（装配产物非空才写），" +
+                "唯一读点 ModRuntimeAssembly.attachEmbeddedResourceModules（store 建立后逐包注入资源面）；" +
+                "无删除 API，随会话 store 整体丢弃（同族对照：上一行 MOD_LINK_CATALOG_SLOT）。",
         )
 
         private val EXPECTED_SLOTS: Set<String> = ASSERTED_SLOTS.keys + ALLOWLIST.keys

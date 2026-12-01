@@ -225,6 +225,10 @@ data class MarketCopy(
     val installedSourceFolder: String,
     /** 内容核对码前 8 位（机器读数只进展开层；market-view.ts digestPrefix :633）。 */
     val installedDigestFormat: String,
+    /** 游戏侧生效态（C3 双状态）：本版本已在游戏里且产物在盘。 */
+    val installedGameEffective: String,
+    /** 游戏侧生效态（C3 双状态）：台账说装进过游戏，但本版本现在不在游戏里。 */
+    val installedGameNotEffective: String,
 
     // ---------------------------------------------------------------- 索引三态与回执
     /** 覆盖层刚开、本地第一段还没回来（market-panel.ts:207-214 的本地段 busy）。 */
@@ -412,6 +416,8 @@ data class MarketCopy(
             installedSourceContainer = "压缩包",
             installedSourceFolder = "本机文件夹",
             installedDigestFormat = "内容核对码前 8 位：{0}",
+            installedGameEffective = "游戏内已生效",
+            installedGameNotEffective = "游戏内未生效",
             indexLoading = "正在读取本机列表…",
             statusAbsent = "本机还没有包列表：点上面的「拉取列表」从注册表同步",
             statusInvalidFormat = "包列表读不出内容（{0}）：点「拉取列表」用注册表那份覆盖它",
@@ -555,6 +561,8 @@ data class MarketCopy(
             installedSourceContainer = "archive",
             installedSourceFolder = "local folder",
             installedDigestFormat = "Content digest (first 8): {0}",
+            installedGameEffective = "Live in game",
+            installedGameNotEffective = "Not live in game",
             indexLoading = "Reading the local list...",
             statusAbsent = "No local pack list yet: tap Fetch list above to sync from the registry",
             statusInvalidFormat =
@@ -702,6 +710,8 @@ data class MarketCopy(
             installedSourceContainer = "アーカイブ",
             installedSourceFolder = "端末フォルダ",
             installedDigestFormat = "内容照合コード上位 8 桁：{0}",
+            installedGameEffective = "ゲームに反映済み",
+            installedGameNotEffective = "ゲームには未反映",
             indexLoading = "端末の一覧を読み込んでいます…",
             statusAbsent = "端末にパック一覧がまだありません：上の「一覧を取得」で登録と同期してください",
             statusInvalidFormat = "パック一覧を読み出せません（{0}）：「一覧を取得」で登録のものに置き換えてください",

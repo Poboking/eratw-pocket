@@ -183,15 +183,17 @@ internal fun PortraitShellContent(
                 val screen = consoleView.consoleScreen()
                 val anchor = statusAnchorOffset(consoleView)
                 if (screen != null && anchor != null) {
-                    consoleView.scrollRows(screen.visibleRowBase - anchor)
+                    // 相对行由 View 侧算（ScrollEntry.rowsToReachRowBase）：这里只交目标行，
+                    // 别再自己拿 visibleRowBase 做减法（绘制口径的唯一换算点在 View）。
+                    consoleView.scrollToRowBase(anchor)
                 } else {
                     val rows = screen?.heightLines?.coerceAtLeast(1) ?: 24
                     consoleView.scrollRows(rows)
                 }
             },
             onScrollToLatest = {
-                // scrollRows 负数 = 回底方向；大步长由视口自夹（滚动范围有限）。
-                consoleView.scrollRows(-100_000)
+                // 贴底是独立语义：显式 snapToBottom，不再靠 -100_000 的大步长让视口自夹。
+                consoleView.scrollToLatest()
             },
         )
 
@@ -250,7 +252,8 @@ internal fun PortraitShellContent(
 /**
  * 状态区头在**保留区行窗口**里的下标：`log.rowsAt(firstIndex, size)` 的行序与
  * `ConsoleScreen.visibleRowBase` 是同一个基准（两者都相对保留区起点），所以调用侧
- * 「`visibleRowBase - 本值`」就是 `scrollRows` 要的偏移，不需要再换算绝对行号。
+ * 「`visibleRowBase - 本值`」就是要付的相对行（调用侧交 `scrollToRowBase(本值)`，相减在 View 侧），
+ * 不需要再换算绝对行号。
  *
  * 只读口：`ConsoleScreen.log` 是既有公开面（`rowsAt` / `firstIndex` / `size` 均为公开），
  * 本函数不碰 render 内部状态，也不改视口。

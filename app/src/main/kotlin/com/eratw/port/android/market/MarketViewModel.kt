@@ -143,6 +143,12 @@ object MarketViewModel {
         val installed: List<InstalledPack>,
         val installedBytes: Long,
         val endpoint: String,
+        /**
+         * 游戏侧生效态（C3 双状态）：键 = [MarketGameEffect.keyOf]，值 = 台账末条 + `mods/rt2`
+         * 产物在盘（[MarketGameState]）。表里没有某包 = 台账里没有它的装进游戏记录（不知道
+         * 游戏里是什么，行内状态留空不猜）；宿主在本地快照那一段一次折好随快照进来。
+         */
+        val gameState: Map<String, MarketGameState> = emptyMap(),
     )
 
     /** 已装区的一行（market-view.ts InstalledRow :631-644 的 Kotlin 面）。 */
@@ -154,6 +160,12 @@ object MarketViewModel {
         val kindLabel: String,
         /** 来源的人话：有容器摘要 = 压缩包，没有 = 本机文件夹（market-view.ts :660）。 */
         val sourceLabel: String,
+        /**
+         * 游戏侧生效态（C3 双状态）：true = 本版本已装进游戏且产物在盘；false = 台账说装过但
+         * 本版本不在游戏里（产物被清 / 台账版本是旧版）；null = 台账里根本没有这个包（不猜）。
+         * 判据单源见 [MarketGameEffect]。
+         */
+        val gameEffective: Boolean?,
     )
 
     /**
@@ -372,7 +384,7 @@ private fun MarketViewModel.MarketUiState.withSnapshot(
         favorites = favorites,
         favoritesOnly = favoritesOnly,
     ),
-    installedRows = MarketOptimistic.buildInstalledRows(copy, snap.installed),
+    installedRows = MarketOptimistic.buildInstalledRows(copy, snap.installed, snap.gameState),
 )
 
 /** 本地段落屏：busy 归还、端点草稿回填现值（market-panel.ts:207-214 的本地段语义）。 */
@@ -766,6 +778,7 @@ internal object MarketOptimistic {
         installed: List<InstalledPack>,
         installedBytes: Long,
         endpoint: String,
+        gameState: Map<String, MarketGameState> = emptyMap(),
     ): MarketViewModel.MarketSnapshot = MarketViewModel.MarketSnapshot(
         index = index,
         packs = (index as? MarketIndexState.Ok)?.index?.packs ?: emptyList(),
@@ -773,6 +786,7 @@ internal object MarketOptimistic {
         installed = installed,
         installedBytes = installedBytes,
         endpoint = endpoint,
+        gameState = gameState,
     )
 
     /**
@@ -807,7 +821,11 @@ internal object MarketOptimistic {
      * 隐藏的旧版本目录 = 库内惰性残留（W5 库内 GC 挂账，本波不动）。去重后排序照旧：按种类
      * 顺序 + 包名码元序 + 版本。
      */
-    fun buildInstalledRows(copy: MarketCopy, list: List<InstalledPack>): List<MarketViewModel.MarketInstalledRow> =
+    fun buildInstalledRows(
+        copy: MarketCopy,
+        list: List<InstalledPack>,
+        gameState: Map<String, MarketGameState> = emptyMap(),
+    ): List<MarketViewModel.MarketInstalledRow> =
         list.groupBy { it.kind to it.id }.values
             .map { same -> same.reduce { acc, next -> newestOf(acc, next) } }
             .sortedWith(compareBy({ kindOrder(it.kind) }, { it.name }, { it.version }))
@@ -822,6 +840,10 @@ internal object MarketOptimistic {
                     } else {
                         copy.installedSourceContainer
                     },
+                    // 台账版本与库内版本不一致 ⇒ 本版本一定不在游戏里（台账是「最后一次导入」
+                    // 的事实）：false 是可信推断，不是猜；台账整条缺席才留 null。
+                    gameEffective = gameState[MarketGameEffect.keyOf(rec.kind, rec.id)]
+                        ?.let { it.version == rec.version && it.live },
                 )
             }
 
@@ -870,6 +892,9 @@ internal object MarketOptimistic {
             installed = installed,
             installedBytes = (snap.installedBytes - removedBytes).coerceAtLeast(0L),
             updates = updates,
+            // 卸载联动删的是库内包与游戏侧产物：该键的生效态随之作废（行已不在，表也不留
+            // 陈旧事实，防止同包重装后旧状态「复活」）。
+            gameState = snap.gameState - MarketGameEffect.keyOf(rec.kind, rec.id),
         )
     }
     /**

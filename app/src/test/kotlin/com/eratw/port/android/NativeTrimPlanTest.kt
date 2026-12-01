@@ -1,8 +1,13 @@
 package com.eratw.port.android
 
 import android.content.ComponentCallbacks2
+import com.eratw.port.platform.image.SpriteThumbCache
+import com.eratw.port.platform.image.ThumbDecoded
+import com.eratw.port.platform.image.ThumbDecoder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -143,5 +148,61 @@ class NativeTrimPlanTest {
         assertEquals(0L, NativeTrimPlan.miB(0L))
         assertEquals(1L, NativeTrimPlan.miB(1024L * 1024L))
         assertEquals(0L, NativeTrimPlan.miB(1024L * 1024L - 1L))
+    }
+
+    /**
+     * 没建缩略图缓存时账面必须是 **null 而不是 0**：这两件事在取证里完全不同 ——「本进程没建过」
+     * 说明这一路根本没接线（壳层没装 holder），「建了但为空」说明收过了。硬写 0 会把前者藏成后者。
+     * 同时钉住内存压力路径空手不崩（holder 没装时 trim 走的是 null 分支）。
+     */
+    @Test
+    fun `未建缩略图缓存时账面缺席且收缩不崩`() {
+        val snapshot = NativeCacheSnapshot(bitmapCacheMiB = 0L, viewMiB = 0L, nativeAllocMiB = 0L)
+        assertNull("没建缓存必须读成 null", snapshot.thumbsMiB)
+        assertNull("holder 返回 null 时账面段不出现", NativeTrimPlan.thumbsMiB(null))
+        // 空手收缩：内存压力路径不许因为「没接线」炸掉。
+        NativeTrimPlan.trimThumbs(null)
+        assertEquals(
+            "没建缓存时读数行保持老格式（不多一个 thumbs 段）",
+            " bitmap=0->0MiB view=0->0MiB native=0->0MiB",
+            NativeTrimPlan.readoutLine(snapshot, snapshot, deep = false),
+        )
+        assertFalse(
+            "没建缓存时报告后缀不出现缩略图段",
+            NativeTrimPlan.reportSuffix(snapshot).contains("缩略图"),
+        )
+    }
+
+    /**
+     * 装了缩略图缓存后：账面随 trim 下降，读数行出现 thumbs 段 —— 这一对差分正是「这条回收
+     * 到底收没收到缩略图」的现场。fake 走真实 [SpriteThumbCache]（纯 JVM LRU + 后台 worker），
+     * 解码器返回一个 3 MiB 的占位对象，不碰 Bitmap。
+     */
+    @Test
+    fun `装了缩略图缓存后收缩使账面下降`() {
+        val decodedBytes = 3 * 1024 * 1024
+        val cache = SpriteThumbCache<Int>(
+            maxBytes = 16 * 1024 * 1024,
+            decoder = ThumbDecoder { _, _ -> ThumbDecoded(7, decodedBytes) },
+        )
+        try {
+            assertNull("首次 get 只入队（UI 线程零 IO）", cache.get("city/street.png", 64))
+            assertTrue("后台 worker 应把条目解出来", cache.awaitIdleForTest())
+            assertEquals("账面按 byteCount 记账", decodedBytes, cache.cacheBytes())
+            val before = NativeCacheSnapshot(0L, 0L, 0L, NativeTrimPlan.thumbsMiB(cache))
+            assertNotNull(before.thumbsMiB)
+            assertEquals(3.0f, before.thumbsMiB!!, 0.05f)
+
+            NativeTrimPlan.trimThumbs(cache)
+
+            val after = NativeCacheSnapshot(0L, 0L, 0L, NativeTrimPlan.thumbsMiB(cache))
+            assertEquals("收缩后账面归零", 0, cache.cacheBytes())
+            val line = NativeTrimPlan.readoutLine(before, after, deep = true)
+            assertTrue("读数行要带 thumbs 段: $line", line.contains("thumbs="))
+            assertTrue("要读得出 3.0->0.0: $line", line.contains("thumbs=3.0->0.0MiB"))
+            assertTrue("深档标记仍要在: $line", line.endsWith(" deep"))
+        } finally {
+            cache.close()
+        }
     }
 }

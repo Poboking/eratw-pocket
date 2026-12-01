@@ -656,6 +656,14 @@ private object MarketRowParts {
                 ),
                 tone = EratwTextTone.NOTE,
             )
+            // C3 双状态：左半边「库内已装」= 这张卡本身（已装区），右半边「游戏内生效」= 台账
+            // 末条 + mods/rt2 产物在盘。null（台账无该包记录）= 不显示，宁可不说话也不编状态。
+            row.gameEffective?.let { live ->
+                EratwText(
+                    text = if (live) copy.installedGameEffective else copy.installedGameNotEffective,
+                    tone = EratwTextTone.MUTED,
+                )
+            }
             // 来源与摘要前缀并成一行：两行 11sp 灰字上下叠会让每张已装卡多出一截，而它们
             // 都是「这条记录是从哪来的」——同一件事拆两行只是变长，不是变清楚。
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -774,26 +782,32 @@ internal object MarketCover {
 /**
  * E1 封面位（MarketPackRow 内的第一块，放文件级不挤进 MarketRowParts 的函数数阈值）。
  *
- * 本仓无远程图片加载器（无 Coil/AsyncImage），真机取封面字节属图片层职责（TODO(verify)）。
- * 这里只按 [MarketCover.decision] 摆位：可取的 http(s) url 标成「待加载」，其余一律**占位框**——
- * 绝不把空串 / file:// / 相对路径交给图片层（那是崩溃与 FileUriExposed 的入口）。
+ * 2026-11-30 真接线：判据仍是 [MarketCover.decision]（只放行 http(s)），通过后交
+ * [MarketCoverImage] **真取字节 → 解码 → 上 `Image`**；取不到 / 解码失败 / 加载中都回落到
+ * 同一块占位框（不闪、不跳、不上错误文案）。绝不把空串 / file:// / 相对路径交给图片层
+ * （那是崩溃与 FileUriExposed 的入口）。
+ *
  * 占位用卡面色，不写死第二种底色（与 ShellEdgeFade「只能靠墙纸色渐变」同口径）。
  */
 @Composable
 private fun MarketCoverBox(row: MarketViewModel.MarketRow) {
-    val hasCover = MarketCover.decision(row.entry.coverUrl) is MarketCover.Decision.Render
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(MARKET_COVER_HEIGHT)
-            .background(EratwInk.raised()),
-        contentAlignment = Alignment.Center,
-    ) {
-        // 真机取字节/解码后换成 Image；在此之前两条路都先摆同形框，避免布局跳动、也不崩。
-        EratwText(
-            text = row.entry.name,
-            tone = if (hasCover) EratwTextTone.NOTE else EratwTextTone.MUTED,
-        )
+    val decision = MarketCover.decision(row.entry.coverUrl)
+    val placeholder: @Composable () -> Unit = {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(MARKET_COVER_HEIGHT)
+                .background(EratwInk.raised()),
+            contentAlignment = Alignment.Center,
+        ) {
+            EratwText(text = row.entry.name, tone = EratwTextTone.MUTED)
+        }
+    }
+    when (decision) {
+        // E1：可取的 http(s) ⇒ 真取图；失败时 MarketCoverImage 自己回落到 placeholder。
+        is MarketCover.Decision.Render ->
+            MarketCoverImage(url = decision.url, height = MARKET_COVER_HEIGHT, fallback = placeholder)
+        MarketCover.Decision.Placeholder -> placeholder()
     }
     Spacer(Modifier.height(MARKET_FIELD_GAP))
 }

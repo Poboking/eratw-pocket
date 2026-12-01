@@ -21,8 +21,15 @@ import org.junit.Test
  *
  * 环是进程级状态：起手把两层都清一遍（app 侧 drain 会顺带走空 core 环，再显式
  * [SingleDaemonSlot.clearCapturedFailures] 兜底），避免同 JVM 内其它用例串味。
- * 「`!isRunning` 一观察到留痕必已入环」沿用 `SingleDaemonSlotDrainTest` 的同一口径
- * （JVM 在标记线程死亡之前调用 uncaughtExceptionHandler）。
+ *
+ * **等死用定序，不用墙钟**（2026-11-30 改）：原来靠 `waitUntil(2_000){ !slot.isRunning }`
+ * 轮询——判据变成「这条 `MIN_PRIORITY` 守护线程多久拿到时间片」。同一份源码在本机重活并发时
+ * 三次跑出 3/0、3/0、1 红（`daemon 被 body 异常带死：2000ms 内未成立`），与
+ * `HybridFrameBudgetTrackerTest` 是同一类病：**判据不许依赖实际耗时**。
+ * 现在改用 [SingleDaemonSlot.awaitDeath]（`join` 定序）：它返回时线程已死是事实，且 JVM 保证
+ * uncaught handler 在线程终止前跑完 ⇒ 返回后环里的内容是最终读数，不再有「再等一会儿」。
+ * 上限只用来兜「句柄卡死」，不承担判定：摘掉 `captureDeath(gen, e)`（core-vm
+ * `SingleDaemonSlot.kt:102`）后本类确定性红，与等待时长无关。
  */
 class ErrorReportDaemonWiringTest {
 
@@ -32,21 +39,12 @@ class ErrorReportDaemonWiringTest {
         SingleDaemonSlot.clearCapturedFailures()
     }
 
-    private fun waitUntil(timeoutMs: Long, what: String, cond: () -> Boolean) {
-        val deadline = System.nanoTime() + timeoutMs * 1_000_000L
-        while (System.nanoTime() < deadline) {
-            if (cond()) return
-            Thread.sleep(5)
-        }
-        assertTrue("$what：${timeoutMs}ms 内未成立", cond())
-    }
-
     @Test
     fun `槽内线程非预期死亡_不经宿主装配直接出声在报告行`() {
         val slot = SingleDaemonSlot<Any>("eratw-wire-test")
         try {
             assertTrue(slot.start({ Any() }, { throw RuntimeException("轮询崩了") }))
-            waitUntil(2_000, "daemon 被 body 异常带死") { !slot.isRunning }
+            assertTrue("daemon 被 body 异常带死", slot.awaitDeath(DEATH_JOIN_MS))
 
             val lines = ErrorReportCollector.drainDaemonDeathLines()
             assertEquals("1 行小节头 + 1 行留痕", 2, lines.size)
@@ -98,7 +96,7 @@ class ErrorReportDaemonWiringTest {
         (1..n).forEach { i ->
             val slot = SingleDaemonSlot<Any>("eratw-flood-$i")
             assertTrue(slot.start({ Any() }, { throw RuntimeException("洪水$i") }))
-            waitUntil(2_000, "eratw-flood-$i 带死") { !slot.isRunning }
+            assertTrue("eratw-flood-$i 带死", slot.awaitDeath(DEATH_JOIN_MS))
         }
         val lines = ErrorReportCollector.drainDaemonDeathLines()
         assertEquals(
@@ -109,5 +107,16 @@ class ErrorReportDaemonWiringTest {
         val kept = lines.drop(1).joinToString("|")
         assertTrue("最旧的被 app 环挤出：$kept", !kept.contains("洪水1"))
         assertTrue("最新的必须出声：$kept", kept.contains("洪水$n"))
+    }
+
+    private companion object {
+        /**
+         * `join` 上限：**只兜「句柄卡死」，不承担判定**。
+         *
+         * 取 10 s 的理由：生产里这条线程是 `MIN_PRIORITY`（`SingleDaemonSlot.kt:99`，与调试轮询一致），
+         * 重活并发时被压到秒级拿时间片是常态；判据是 join 返回后环里的内容，等待本身不再断言任何耗时。
+         * 上限太紧就退回到「用墙钟赌调度」，本用例 2026-11-30 就是这么红的。
+         */
+        const val DEATH_JOIN_MS: Long = 10_000L
     }
 }

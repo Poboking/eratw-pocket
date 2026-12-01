@@ -9,7 +9,6 @@ import com.eratw.port.platform.storage.ModStore
 import com.eratw.port.modapi.ModApi
 import java.io.File
 import java.io.IOException
-import java.security.MessageDigest
 import java.util.zip.ZipException
 
 /**
@@ -944,24 +943,6 @@ class ModImportController(
         }
 
     companion object {
-        /** packageId 十六进制小写表（与 SHA-256 摘要前 4 字节同源；供 ModImportOutcomes 的扩展共用）。 */
-        internal const val PACKAGE_ID_HEX: String = "0123456789abcdef"
-
-        /** packageId 取摘要前几字节（裁定 3：8 位十六进制 = 4 字节）。 */
-        internal const val PACKAGE_ID_BYTES: Int = 4
-
-        /** 每字节两位十六进制字符。 */
-        internal const val HEX_CHARS_PER_BYTE: Int = 2
-
-        /** 单字节取数值的掩码。 */
-        internal const val BYTE_MASK: Int = 0xFF
-
-        /** 低半字节掩码（`v and 0x0F`）。 */
-        internal const val NIBBLE_MASK: Int = 0x0F
-
-        /** 高半字节右移位数。 */
-        internal const val NIBBLE_BITS: Int = 4
-
 
         /**
          * 设备端并集产物的固定文件名（mods 根，[ModPatchLoader.PATCH_EXTENSION] 口径）。
@@ -976,22 +957,15 @@ class ModImportController(
         /**
          * 纯资源包载体的包身份派生（MODDX3-A3）：`kojo-` 前缀 + sha256(作者自述包名) 前 8 位十六进制。
          *
-         * 与 [ModImportController.packageIdFor] 同构（同前缀、同摘要前 4 字节、同 hex 表），只是
-         * 输入语义不同：口上源包用「留档源名集合」，载体无源，用 pack.json 自述包名（[PackMeta.packageId]）。
+         * 与 [ModImportController.packageIdFor] 共用同一份实现（[ModPackageIds.forDeclaredPackageId]
+         * 与 [ModPackageIds.forSourceNames]：同前缀、同摘要前 4 字节、同 hex 表），只是输入语义不同：
+         * 口上源包用「留档源名集合」，载体无源，用 pack.json 自述包名（[PackMeta.packageId]）。
          * 借用 kojo- 前缀 = 列表呈现 IMPORTED（[ModManageModel] 三态来源判据只看前缀）、有卸载按钮
          * 且资源面命名空间与普通包一致（ModResourceStore 按 packageId 读 `<pkg>.assets/`）。
          * 同一自述包名的载体重导 = 同 packageId = 原地替换（与口上源包「包级替换」同口径）。
          */
-        internal fun assetPackageIdFor(declaredPackageId: String): String {
-            val digest = MessageDigest.getInstance("SHA-256")
-                .digest(declaredPackageId.toByteArray(Charsets.UTF_8))
-            val hex = StringBuilder(PACKAGE_ID_BYTES * HEX_CHARS_PER_BYTE)
-            for (i in 0 until PACKAGE_ID_BYTES) {
-                val v = digest[i].toInt() and BYTE_MASK
-                hex.append(PACKAGE_ID_HEX[v ushr NIBBLE_BITS]).append(PACKAGE_ID_HEX[v and NIBBLE_MASK])
-            }
-            return ModPackageInventory.PACKAGE_ID_PREFIX + hex.toString()
-        }
+        internal fun assetPackageIdFor(declaredPackageId: String): String =
+            ModPackageIds.forDeclaredPackageId(declaredPackageId)
     }
 }
 

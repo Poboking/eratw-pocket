@@ -54,6 +54,29 @@ internal object ModPackageIdentity {
     /** 侧车文件名（唯一拼装出口；包成员面引用这里，不再另写字面量）。 */
     fun fileName(diskPackageId: String): String = diskPackageId + ModPackageInventory.PACK_ID_EXTENSION
 
+    /**
+     * 「同名源是否真会被覆盖」的**唯一判据**（预览与导入共用，E3 语义去重）。
+     *
+     * 语义：本次要写的字节与盘上留档**不同**才算覆盖（`true`）；盘上没有留档、或本次没有该源的
+     * 字节面，按最保守的「会覆盖」处理。为什么必须内容级：存量 `.patch` 迁移器把 `mods/` 里
+     * 全部留档源原样重编成一个包、同源清单重导会原字节写回——只看名字会把这两条既有路径判死。
+     *
+     * 为什么要抽出来：预览曾经走缺省 `{ true }`（无字节面），比导入更严 ⇒ 同一批「同字节重写」
+     * 在预览里报冲突、导入却成功。现在两侧传同一张 `diskName → 字节` 表，判据只有这一份。
+     *
+     * @param modsDir 留档目录（`mods/`）
+     * @param incomingBytes 本次落盘名 → 内容字节（同名先到者语义由调用方按各自口径去重后给）
+     */
+    fun overwritesArchived(modsDir: File, incomingBytes: Map<String, ByteArray>): (String) -> Boolean = { name ->
+        val incoming = incomingBytes[name]
+        val archived = File(modsDir, name)
+        if (incoming == null || !archived.isFile) {
+            true
+        } else {
+            !runCatching { archived.readBytes() }.getOrDefault(ByteArray(0)).contentEquals(incoming)
+        }
+    }
+
     /** 一次解析的结论：要么落定盘上身份，要么被跨包同名源挡住（整包拒导）。 */
     internal sealed interface Resolution {
         /**
@@ -102,6 +125,11 @@ internal object ModPackageIdentity {
          */
         overwritesArchived: (String) -> Boolean = { true },
     ): Resolution {
+        // C1 老盘台账自愈（见 [ModPackageIdentityBackfill]）：C1 之前装的包没有 .packid，这里按
+        // 盘上残留的作者身份证据（.codeid / 载体 manifest 自述名）补写一次，幂等、失败不影响判据。
+        // 为什么放 resolve 里而不是某个调用点：导入与**预览**都走本函数，两处必须看到同一份台账，
+        // 否则预览会把「本来就该落回同一身份」的老包误报成同名源冲突（预览是玩家确认面，不能自相矛盾）。
+        ModPackageIdentityBackfill.run(rt2Dir)
         val installed = scanInstalled(rt2Dir)
         // 1) 作者身份台账命中 ⇒ 复用那个盘上身份（改名重导 / 换源清单重导）。
         val mapped = declaredId?.let { declared -> installed.firstOrNull { it.declaredId == declared } }
@@ -297,7 +325,6 @@ internal fun ModImportController.resolveImportIdentity(
     // 拿别人的源编译），这条在门口整包拒导，盘上零改动。
     // 读点在编译前、留档前：身份要喂给编译（产物名 = 身份）与依赖体检（selfPackageId）。
     val selfPackageId = packageIdFor(deduped.map { it.diskName })
-    val incomingSourceBytes = deduped.associateBy { it.diskName }
     val identity = ModPackageIdentity.resolve(
         rt2Dir = File(modsDir, ModRuntimeAssembly.RT2_MANIFEST_DIR_NAME),
         contentId = selfPackageId,
@@ -305,15 +332,10 @@ internal fun ModImportController.resolveImportIdentity(
         sourceNames = deduped.map { it.diskName },
         // 同名源只有在**字节不同**时才算真覆盖：内容相同的原地重写（存量 .patch 迁移、
         // 同源清单重导）不构成「互覆源」，不该被判死。
-        overwritesArchived = { name ->
-            val incoming = incomingSourceBytes[name]?.bytes
-            val archived = File(modsDir, name)
-            if (incoming == null || !archived.isFile) {
-                true
-            } else {
-                !runCatching { archived.readBytes() }.getOrDefault(ByteArray(0)).contentEquals(incoming)
-            }
-        },
+        overwritesArchived = ModPackageIdentity.overwritesArchived(
+            modsDir,
+            deduped.associate { it.diskName to it.bytes },
+        ),
     )
     if (identity is ModPackageIdentity.Resolution.Conflict) {
         val owner = identity.ownerDeclaredId ?: identity.ownerDiskId

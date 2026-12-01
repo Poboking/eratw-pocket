@@ -1,0 +1,7 @@
+RT2SCREENS/1
+package example.hud_decor
+count 1
+screen hud.decor
+match * 4 0
+claim status "" -1 decor 10 swallow badge_row 2
+end

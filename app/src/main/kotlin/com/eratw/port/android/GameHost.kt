@@ -10,6 +10,8 @@ import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
+import com.eratw.port.android.hybrid.NativeUiGate
+import com.eratw.port.android.hybrid.SpriteThumbCacheHolder
 import com.eratw.port.android.ui.EratwShellDialog
 import com.eratw.port.core.audio.AUDIO_CHANNEL_SLOT
 import com.eratw.port.core.audio.SoundChannelTable
@@ -36,6 +38,7 @@ import com.eratw.port.core.fn.IMAGE_LOAD_TRACE_SLOT
 import com.eratw.port.core.fn.ImageLoadTrace
 import com.eratw.port.core.fn.InputMirrorPort
 import com.eratw.port.core.fn.KeyEventInputState
+import com.eratw.port.core.fn.NativeUiMethod
 import com.eratw.port.core.fn.TextBoxHost
 import com.eratw.port.core.fn.mapPoolDiagnostics
 import com.eratw.port.core.fn.nativeMethods
@@ -53,6 +56,7 @@ import com.eratw.port.core.host.ImageDecoderHost
 import com.eratw.port.core.host.InputRequest
 import com.eratw.port.core.host.LineBufferConsoleSink
 import com.eratw.port.core.host.MappedPngPayloadStore
+import com.eratw.port.core.host.NativeUiBridge
 import com.eratw.port.core.host.NoopSoundSink
 import com.eratw.port.core.host.PNG_PAYLOAD_SLOT
 import com.eratw.port.core.host.ParallelTask
@@ -103,6 +107,7 @@ import com.eratw.port.platform.image.BitmapImageDecoder
 import com.eratw.port.platform.image.GameImageFiles
 import com.eratw.port.platform.image.ResourceCsvHost
 import com.eratw.port.platform.image.SpriteBitmapSource
+import com.eratw.port.platform.image.newBitmapThumbCache
 import com.eratw.port.platform.sql.AndroidSqliteHost
 import com.eratw.port.platform.storage.GameAssetInstaller
 import com.eratw.port.platform.storage.GameStorage
@@ -347,6 +352,13 @@ class GameHost(
     private val busyIndicator: Boolean = true,
     private val modRuntime: Boolean = false,
     /**
+     * 叙事译文叠层总开关（NARR-1 批次 2c）：`UiPrefs.narrTranslationEnabled` 在 **UI 线程**
+     * 读好、原样传入（同 [busyIndicator] / [modRuntime] 的线程纪律）。true = 会话装配期把
+     * `NarrOverlayRuntime.overlay` 挂到 console 打印入口；false（缺省）= `narrTextTransform`
+     * 保持 null，打印链逐字节零漂移。译文数据源尚未接入 ⇒ 开态当前无可见变化（静默回退原文）。
+     */
+    private val narrTranslationEnabled: Boolean = false,
+    /**
      * 路 B dex 载体供给缝（ADR-013 S5，MODDX4-DEX 组长接线）：`MainActivity` 在 **UI 线程**经
      * [androidDexCarrierProvision] 构造好单路传入（总闸快照与目录读数在构造期定死，装配线程只
      * 消费现成实例，与 `modRuntime` 同一条线程纪律）。缺省 null = 未接线，装配段整段旁路；
@@ -364,6 +376,12 @@ class GameHost(
      */
     private val modPackageOrder: List<String> = emptyList(),
     private val failureCopy: ShellFailureCopy = ShellFailureCopy.ZH,
+    /**
+     * 声明式渲染接管的 mod 面渲染汇（HYB-W4A 壳层接线）：`MainActivity` 在 **UI 线程**经
+     * `HybridRenderController.asModRenderSink()` 造好单路传入（与 `dexCarriers` 同一条线程纪律：
+     * 装配期在 VM 线程上只消费现成实例）。缺省 null = 未接线，装配段整段旁路。
+     */
+    private val renderSink: com.eratw.port.core.mod.ModRenderSink? = null,
     private val compatProfile: RuntimeCompatibilityProfile? = null,
 ) {
 
@@ -462,6 +480,15 @@ class GameHost(
 
     @Volatile
     private var thread: Thread? = null
+
+    /**
+     * C 档宿主 UI 闸：CALLSHARP 的 ANDROID_UI 经它转给 MainActivity 的 NativeUiHost 覆盖层。
+     *
+     * 所有权 = 宿主生命周期（与 [closed] 同段收口），不跟单次会话走：会话失败重试时
+     * 只是 [com.eratw.port.android.hybrid.NativeUiGate.setEnabled] 随混合开关变化，
+     * 闸本身不许关死（关死 = 该宿主余生所有 ANDROID_UI 立刻 CLOSED）。
+     */
+    val nativeUiGate = NativeUiGate()
 
     /**
      * 本宿主唯一的 SQLite 驱动（`CONTRACT-SQLITE-MIGRATION` §3/§5 W3）。
@@ -703,6 +730,9 @@ class GameHost(
         storage = storage,
         failureCopy = failureCopy,
         recordFailure = { kind, text -> recordFailure(kind = kind, text = text) },
+        // 彩蛋屏蔽与解包门用同一个快照：屏蔽档不解包 bad/ 的 6,572 帧（首启文件数 -63%），
+        // 解除屏蔽档照旧全量解包。两处读同一个构造参数，不会出现「策略放行但帧没落盘」。
+        includeBadFrames = !disableBadApple,
     )
 
     fun artifactsAvailable(): Boolean = loadPipeline.artifactsAvailable()
@@ -1546,6 +1576,12 @@ class GameHost(
         )
         trace.mark("session")
 
+        // NARR-1（批次 2c，默认关）：叙事译文叠层接线——开关开时把全局叠层挂到 console
+        // 打印入口（查预译缓存、miss 放行原文，引擎机制见 NarrTextTransform）；关态保持
+        // null，打印链只多一次空判、输出与原版逐字节一致。译文不进存档，关/卸即回退。
+        fresh.console.narrTextTransform =
+            if (narrTranslationEnabled) com.eratw.port.android.narr.NarrOverlayRuntime.overlay else null
+
         // MOD_LINK_CATALOG_SLOT 生产写侧（Lane V）：把装配点的链接产物快照挂进会话 store.aux。
         // 时序硬约束（见 ModRuntimeAssembly.kt 的事件名存在性闸读缝）：必须晚于 GameSession
         // 构造（store 此时才存在）、早于本函数尾段的 ModRuntimeAssembly.attach —— 后者的
@@ -1587,6 +1623,8 @@ class GameHost(
             // context.strings.language()，旧路径要等 attach 返回后才由下面那行补设，
             // 初始化段恒读到缺省 zh（Wave 0B 时序修复）。
             language = settingsLanguage.stored,
+            // HYB-W4A：声明式渲染接管的唯一注入缝（null = 未接线，装配段整段旁路）。
+            renderSink = renderSink,
         )
         // 作者面语言码：壳层这里已按唯一单路取好语言（`:244` settingsLanguage），装配层拿不到
         // Android Context、也不许自判 Locale，故由壳层注入给宿主，供 `context.strings.of()` 用。
@@ -1669,7 +1707,11 @@ class GameHost(
         Log.i(TAG, "CSV 资源表：文件=${contents.fileCount} sprite=${contents.spriteCount} 动画=${contents.animeCount}")
         contents.warnings.forEach { Log.w(TAG, "CSV 资源：$it") }
 
-        val frames = SpriteBitmapSource(session.store.aux, GameImageFiles(gameRoot))
+        // W4B-B2/B3：缩略图缓存随本局认主安装（懒建：首个图片槽才真正建实例，没图片槽时
+        // 一块缓存字节、一条解码线程都不预支）；与取图帧源复用同一份 GameImageFiles。
+        val imageFiles = GameImageFiles(gameRoot)
+        SpriteThumbCacheHolder.install(this) { newBitmapThumbCache(imageFiles) }
+        val frames = SpriteBitmapSource(session.store.aux, imageFiles)
         session.runtime.execContext.graphics = AndroidGraphicsSink(
             layer,
             metrics,
@@ -2559,6 +2601,18 @@ class GameHost(
         val registry = nativeMethods(session.store.aux)
         val absent = ErbPatchPolicy.absentNativeMethodNames()
         registry.markPolicyAbsent(absent)
+        // C 档宿主 UI（HYBRID-OPEN-W4B B4）：CALLSHARP 的 ANDROID_UI 落到 NativeUiGate →
+        // MainActivity 的 NativeUiHost 覆盖层。关态 / 未知屏都由闸侧回失败码（出参 -1），
+        // 不抛不打断脚本；onYieldBoundary 让长等待期间的页边界检查点照常推进。
+        registry.register(
+            "ANDROID_UI",
+            NativeUiMethod(
+                bridge = NativeUiBridge { request, timeoutMillis -> nativeUiGate.await(request, timeoutMillis) },
+                timeoutMs = nativeUiGate.timeoutMs,
+                onYieldBoundary = { session.runtime.noteYieldBoundary() },
+                onDiagnostic = { message -> runCatching { session.runtime.execContext.console.printError(message) } },
+            ),
+        )
         Log.i(TAG, "CALLSHARP 本地方法表（本版无 .NET 插件）：注册 ${registry.names()} · 策略禁用 $absent")
     }
 
@@ -2678,6 +2732,12 @@ class GameHost(
             closed = true
             backgroundPauseIntent = false
         }
+        // 宿主 UI 闸先于 interrupt 收口：VM 若正停在 ANDROID_UI 上，唤醒成 CLOSED 比被
+        // interrupt 打断更干净（后者会经异常静默吃掉一条语句）。
+        runCatching { nativeUiGate.close() }
+            .onFailure { Log.w(TAG, "关闭：宿主 UI 闸关闭失败（继续收后面的）", it) }
+        runCatching { SpriteThumbCacheHolder.uninstall(this) }
+            .onFailure { Log.w(TAG, "关闭：缩略图缓存摘除失败（继续收后面的）", it) }
         runCatching { uiPrompts.cancelPendingSaveMigrationPrompt() }
             .onFailure { Log.w(TAG, "关闭：迁移询问取消失败（继续收后面的）", it) }
         runCatching { session?.console?.setBusyIndicator(null) }

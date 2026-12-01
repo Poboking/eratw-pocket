@@ -171,6 +171,14 @@ object UiPrefs {
     const val DEFAULT_HYBRID_UI_ENABLED: Boolean = false
 
     /**
+     * 叙事译文叠层总开关缺省：**关**（NARR-1 批次 2c）。
+     *
+     * 关态是硬承诺：console 的叠层变换保持 null，打印链只多一次空判，输出与原版逐字节一致；
+     * 译文数据源（外部翻译服务）尚未接入，开关先立、链路通电，翻译源随主人单裁落地后开箱即用。
+     */
+    const val DEFAULT_NARR_TRANSLATION_ENABLED: Boolean = false
+
+    /**
      * RT2 Mod 运行时总闸缺省：**开**（2026-11-17 主人裁定「让 Mod 真正可用」）。
      *
      * 开态装配链会读 `mods/rt2/` 的 manifest 与 `.erbm` 容器、装载随包内置 Mod，并在存档时
@@ -234,6 +242,23 @@ object UiPrefs {
     private const val KEY_BUSY_INDICATOR = "busy_indicator"
     /** 混合覆盖层总开关（玩家面，缺省 [DEFAULT_HYBRID_UI_ENABLED] = 关）：关 = 100% 原版控制台。 */
     private const val KEY_HYBRID_UI_ENABLED = "hybrid_ui_enabled"
+
+    /**
+     * 叙事译文叠层总开关（NARR-1 批次 2c，玩家面，缺省 false = 关）。
+     *
+     * 关 = console 打印入口的叠层变换保持 null（逐字节零漂移）；开 = 挂 [NarrOverlay]，
+     * 打印前查预译缓存、miss 放行原文。译文数据源（外部翻译服务）尚未接入 ⇒ 当前开启
+     * 无可见变化，链路通电等翻译源随主人单裁落地。
+     */
+    private const val KEY_NARR_TRANSLATION_ENABLED = "narr_translation_enabled"
+
+    /**
+     * 声明式渲染逐包关闭名单（StringSet，玩家面，缺省空 = 全部已接管包都开）。
+     *
+     * 它是 [KEY_HYBRID_UI_ENABLED] 的**下挂**开关：总闸关时整条声明式通道不建，本名单不被读；
+     * 总闸开时，名单里的包按「未授权接管」处理，回落到该包自己的绘制路径。
+     */
+    private const val KEY_RENDER_OPEN_DISABLED_PKGS = "render_open_disabled_pkgs"
     /** RT2 Mod 运行时总闸（玩家面，缺省开）：开 = 会话装配走完整 mod 链；关 = 完全不进。 */
     private const val KEY_MOD_RUNTIME = "mod_runtime"
     /**
@@ -864,6 +889,62 @@ object UiPrefs {
 
     internal fun writeHybridUiEnabled(sp: SharedPreferences, enabled: Boolean) {
         sp.edit().putBoolean(KEY_HYBRID_UI_ENABLED, enabled).apply()
+    }
+
+    /** 读叙事译文叠层总开关（缺省 false = 关；下一次装配会话生效）。 */
+    fun narrTranslationEnabled(context: Context): Boolean = readNarrTranslationEnabled(prefs(context))
+
+    /** 写叙事译文叠层总开关（下一次装配会话生效；关方向立即回退原版输出）。 */
+    fun setNarrTranslationEnabled(context: Context, enabled: Boolean) =
+        writeNarrTranslationEnabled(prefs(context), enabled)
+
+    internal fun readNarrTranslationEnabled(sp: SharedPreferences): Boolean =
+        sp.getBoolean(KEY_NARR_TRANSLATION_ENABLED, DEFAULT_NARR_TRANSLATION_ENABLED)
+
+    internal fun writeNarrTranslationEnabled(sp: SharedPreferences, enabled: Boolean) {
+        sp.edit().putBoolean(KEY_NARR_TRANSLATION_ENABLED, enabled).apply()
+    }
+
+    /**
+     * 读声明式渲染的逐包关闭名单（缺省空集 = 全部已接管包都开）。
+     *
+     * 读坏 fail-safe 回空集：与总闸「读坏按关」方向相反，但两者不冲突 —— 总闸读坏时整条通道
+     * 根本不建；这里只决定通道内单个包的开关，读坏退回缺省（全开）既不会越权，也不会让某个包
+     * 因为一次脏写永久消失。读回来的值统一 trim、去空、排序，抵消 StringSet 在真机上被复制进
+     * HashSet 造成的顺序漂移。
+     */
+    fun readRenderOpenDisabledPackages(context: Context): Set<String> =
+        readRenderOpenDisabledPackages(prefs(context))
+
+    internal fun readRenderOpenDisabledPackages(sp: SharedPreferences): Set<String> =
+        runCatching { sp.getStringSet(KEY_RENDER_OPEN_DISABLED_PKGS, emptySet()) }
+            .getOrNull()
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.sorted()
+            ?.toSet()
+            ?: emptySet()
+
+    /**
+     * 拨一枚已接管包的开关：开 = 从名单里摘掉，关 = 写进名单。
+     *
+     * 包名先 trim，空的视作空操作（谁也别往名单里塞一个永远匹配不上的空串）；落盘前统一排序
+     * 去重，让两台设备的文件字节稳定，便于对拍。名单没变时不写，避免无意义的 apply。
+     */
+    fun setRenderOpenPackageEnabled(context: Context, packageId: String, enabled: Boolean) =
+        setRenderOpenPackageEnabled(prefs(context), packageId, enabled)
+
+    internal fun setRenderOpenPackageEnabled(
+        sp: SharedPreferences,
+        packageId: String,
+        enabled: Boolean,
+    ) {
+        val id = packageId.trim()
+        if (id.isEmpty()) return
+        val current = readRenderOpenDisabledPackages(sp)
+        val next = if (enabled) current - id else current + id
+        if (next == current) return
+        sp.edit().putStringSet(KEY_RENDER_OPEN_DISABLED_PKGS, next.sorted().toSet()).apply()
     }
 
     /**

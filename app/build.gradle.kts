@@ -612,6 +612,12 @@ android {
                 "META-INF/*.version",
                 "kotlin/**",
                 "**/*.kotlin_builtins",
+                // `:render` 的 classpath 字体资源会被打进 APK 根（fonts/*.ttf），与
+                // `syncRenderFonts` 同步到 assets/fonts 的同一批文件重复。Android 运行期只用
+                // `assets/fonts`（Typeface.createFromAsset + AndroidFontWidthRuler 的资产读取口），
+                // 根下这份只服务 JVM 单测/桌面工具；不进包省约 8.7 MiB（实测 8 条 ttf 的
+                // 压缩后体积）。advance.txt 保留，不赌任何一处 classpath 读取口。
+                "fonts/*.ttf",
             )
         }
     }

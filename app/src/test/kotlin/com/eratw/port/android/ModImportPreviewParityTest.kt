@@ -11,12 +11,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * B4 判据同源对拍：预览层与导入层在四个判据上必须逐项一致，防预览判据漂移
+ * B4 判据同源对拍：预览层与导入层在三个判据上必须逐项一致，防预览判据漂移
  * （任务书 B4「预览与导入判据同源」，基线 c6325538f / 本波基点 2ef992697）。
  *
- * 不改生产文件：预览侧私有白名单副本（ModImportPreview.kt:851-854）与 S4 侧
- * （ModImportMediaAssets.kt:458-461）分属两个模块，这里用**行为探针**逐扩展名对拍，
- * 任何一边漂移都会让本测试红（反向证明）。
+ * **2026-11-29（E3 语义去重）**：预览侧原有的三份副本（白名单 / 媒体清单冲突扫描 / 身份摘要）
+ * 已下沉 :mod-host，预览与导入现在调用**同一实现**。本类保留为**行为探针**：它比对的是
+ * 「两侧的行为读数」，不是「源码里有没有第二份」——后者由 `ModImportCriteriaUnityTest` 钉。
+ * 两层一起才完整：结构闸防止副本回流，行为闸防止同一实现被改坏（也兜住将来有人重新分叉）。
  *
  * 纯 JVM：内存 zip + 临时目录，不碰 Android 类。
  */
@@ -114,6 +115,146 @@ class ModImportPreviewParityTest {
         assertEquals("kojo-owner-b4", previewOwner)
         tmp.deleteRecursively()
     }
+
+    /**
+     * 判据4（E3 收口）——**跨包同名源**：预览必须与导入同结论、同文案，不许静默降级。
+     *
+     * 旧行为（Ds 喵 取证）：预览把 `Resolution.Conflict` 静默当成 contentId 继续显示「可以导入」，
+     * 导入却整包拒导；`sourceNameConflictFormat` 全仓只有导入侧一个使用点。
+     */
+    @Test
+    fun `判据4——跨包同名源：预览与导入同一拒导文案`() {
+        val tmp = Files.createTempDirectory("eratw-parity").toFile()
+        val mods = File(tmp, "mods")
+        val rt2 = File(mods, ModRuntimeAssembly.RT2_MANIFEST_DIR_NAME)
+        rt2.mkdirs()
+        File(rt2, "kojo-owner-a3" + ModPackageInventory.SOURCES_EXTENSION)
+            .writeText("A.ERB\n", Charsets.UTF_8)
+        File(mods, "A.ERB").writeText("old\n", Charsets.UTF_8)
+
+        val zip = ParityFixture.zipOf("A.ERB" to "new\n".toByteArray(Charsets.UTF_8))
+        val picked = listOf(PickedModFile("口上.zip", zip))
+
+        val ready = ModImportPreview.compute(picked, rt2) as? Preview.Ready
+            ?: throw AssertionError("预览不可用")
+        val warning = ready.warnings.filterIsInstance<PreviewWarning.SourceNameConflict>().single()
+
+        val outcome = ParityFixture.controllerIn(tmp).import(picked)
+        val failed = outcome as? ModImportOutcome.Failed ?: throw AssertionError("导入必须拒导：$outcome")
+        assertEquals("拒导必须落在身份相位", ModImportFailureKind.IDENTITY, failed.kind)
+        assertEquals("预览与导入必须是同一句拒导文案", failed.message, warning.message)
+        assertTrue("文案要点名冲突源：${warning.message}", warning.message.contains("A.ERB"))
+        tmp.deleteRecursively()
+    }
+
+    /**
+     * 判据5（E3 收口）——**同字节重写不算互覆**：预览不再比导入更严。
+     *
+     * 旧行为：预览调 `resolve` 走缺省 `overwritesArchived = { true }`，同字节重写被判冲突；
+     * 导入按字节比较判 `Resolved`。两侧现在共用 `ModPackageIdentity.overwritesArchived`。
+     */
+    @Test
+    fun `判据5——同字节重写不算互覆：预览与导入都不报冲突`() {
+        val tmp = Files.createTempDirectory("eratw-parity").toFile()
+        val mods = File(tmp, "mods")
+        val rt2 = File(mods, ModRuntimeAssembly.RT2_MANIFEST_DIR_NAME)
+        rt2.mkdirs()
+        File(rt2, "kojo-owner-a2" + ModPackageInventory.SOURCES_EXTENSION)
+            .writeText("A.ERB\n", Charsets.UTF_8)
+        File(mods, "A.ERB").writeText("same\n", Charsets.UTF_8)
+
+        val zip = ParityFixture.zipOf("A.ERB" to "same\n".toByteArray(Charsets.UTF_8))
+        val picked = listOf(PickedModFile("口上.zip", zip))
+
+        val ready = ModImportPreview.compute(picked, rt2) as? Preview.Ready
+            ?: throw AssertionError("预览不可用")
+        assertTrue(
+            "同字节重写不该报跨包冲突：${ready.warnings}",
+            ready.warnings.none { it is PreviewWarning.SourceNameConflict },
+        )
+        val denied = (ParityFixture.controllerIn(tmp).import(picked) as? ModImportOutcome.Failed)
+            ?.kind == ModImportFailureKind.IDENTITY
+        assertFalse("同字节重写不该在身份相位被拒导", denied)
+        tmp.deleteRecursively()
+    }
+
+    /** 判据6（E3 收口）——`.assets` 跨来源同名：预览与导入同一拒导文案（导入侧整包拒导）。 */
+    @Test
+    fun `判据6——assets 跨来源同名：预览与导入同一拒导文案`() {
+        val tmp = Files.createTempDirectory("eratw-parity").toFile()
+        val rt2 = File(tmp, "mods/rt2")
+        val zip = ParityFixture.zipOf(
+            "eratw-pack.json" to ParityFixture.packMeta("demo"),
+            "demo.assets/a.png" to ByteArray(4) { 1 },
+            "other.assets/a.png" to ByteArray(4) { 2 },
+        )
+        val picked = listOf(PickedModFile("资源.zip", zip))
+        val ready = ModImportPreview.compute(picked, rt2) as? Preview.Ready
+            ?: throw AssertionError("预览不可用")
+        val warning = ready.warnings.filterIsInstance<PreviewWarning.AssetsConflict>().single()
+        val outcome = ParityFixture.controllerIn(tmp).import(picked)
+        val failed = outcome as? ModImportOutcome.Failed ?: throw AssertionError("导入必须拒导：$outcome")
+        assertEquals("预览与导入必须是同一句拒导文案", failed.message, warning.message)
+        tmp.deleteRecursively()
+    }
+
+    /** 判据7（E3 收口）——媒体白名单外扩展名：预览与导入侧同一条告警原文。 */
+    @Test
+    fun `判据7——媒体白名单外扩展名：预览补齐导入侧告警`() {
+        val tmp = Files.createTempDirectory("eratw-parity").toFile()
+        val rt2 = File(tmp, "mods/rt2")
+        val zip = ParityFixture.zipOf(
+            "eratw-pack.json" to ParityFixture.packMeta("demo"),
+            "resources/mod/demo/a.csv" to ByteArray(4) { 1 },
+        )
+        val ready = ModImportPreview.compute(listOf(PickedModFile("资源.zip", zip)), rt2) as? Preview.Ready
+            ?: throw AssertionError("预览不可用")
+        val warning = ready.warnings.filterIsInstance<PreviewWarning.MediaExtensionRejected>().single()
+        val staged = ModImportMediaAssets.stageSafely(
+            archiveZips = listOf(zip),
+            target = ModImportMediaAssets.MediaTarget("kojo-media-c2", "demo", tmp, rt2),
+            copy = ModImportCopy.ZH,
+        )
+        assertEquals("预览必须复用导入侧同一条告警", staged.warnings.single(), warning.message)
+        assertEquals("导入侧同结论：整面不落盘", 0, staged.entryCount)
+        tmp.deleteRecursively()
+    }
+
+    /**
+     * 判据8（E3 收口）——`.assets` 非法名与同来源重名：预览补齐导入侧告警（读数同、告警也要同）。
+     *
+     * 比对面限定「条目的名字判据」两类（非法名 / 同来源重名）。导入侧还有一条「来源目录名不是本包，
+     * 已重挂」的**信息性**告警（`resourcePrefixRebasedFormat`，不拒导），预览有意不建模「重挂」这件事
+     * ——它按本次身份直接算落点，所以这里把 stage 的 packageId 取成来源目录名以对齐条目前缀；
+     * 那条 rebase 行在交付回执里单列为边界。
+     */
+    @Test
+    fun `判据8——assets 非法名与同来源重名：预览补齐导入侧告警`() {
+        val tmp = Files.createTempDirectory("eratw-parity").toFile()
+        val rt2 = File(tmp, "mods/rt2")
+        val carrier = ParityFixture.zipOf(
+            "eratw-pack.json" to ParityFixture.packMeta("demo"),
+            "demo.assets/a.png" to ByteArray(4) { 1 },
+        )
+        val duplicates = ParityFixture.zipOf(
+            "demo.assets/a.png" to ByteArray(4) { 2 },
+            "demo.assets/../evil.png" to ByteArray(4) { 3 },
+        )
+        val ready = ModImportPreview.compute(
+            listOf(PickedModFile("资源.zip", carrier), PickedModFile("资源2.zip", duplicates)),
+            rt2,
+        ) as? Preview.Ready ?: throw AssertionError("预览不可用")
+        val previewNotices = ready.warnings.filterIsInstance<PreviewWarning.AssetsNotice>().map { it.message }.toSet()
+        val staged = ModImportAssets.stageSafely(
+            archiveZips = listOf(carrier, duplicates),
+            packageId = "demo",
+            rt2Dir = rt2,
+            copy = ModImportCopy.ZH,
+        )
+        val importNotices = staged.warnings.toSet()
+        assertEquals("预览必须补齐导入侧的同一条告警（非法名 + 同来源重名）", importNotices, previewNotices)
+        tmp.deleteRecursively()
+    }
 }
 
 /** 对拍夹具（内存 zip + 控制器实例，不碰 Android 类）。 */
@@ -149,5 +290,12 @@ private object ParityFixture {
         ),
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         csvDir = null,
+    )
+
+    /** 真控制器（同一 gameRoot）；预览与导入的对拍必须打在同一份盘面上。 */
+    fun controllerIn(root: File): ModImportController = ModImportController(
+        modStore = com.eratw.port.platform.storage.ModStore(File(root, "mods")),
+        baseSource = { baseContext() },
+        gameRoot = root,
     )
 }

@@ -1,5 +1,6 @@
 package com.eratw.port.android
 
+import com.eratw.port.android.hybrid.RenderSinkBinding
 import com.eratw.port.core.diag.DiagnosticDomain
 import com.eratw.port.core.diag.DiagnosticOutcome
 import com.eratw.port.core.diag.RuntimeDiagnostics
@@ -193,6 +194,15 @@ class ModRuntimeSession internal constructor(
      */
     internal var packageVersions: Map<String, String> = emptyMap()
 
+    /**
+     * 渲染声明撤销柄（HYBRID-OPEN-W4A）：本会话装配期静态登记过哪些包，收口时逐包撤销，
+     * 免得同包重装的新会话看到上一局残留的屏认领。
+     *
+     * 后期装配而非构造参数：构造面已满 6 条（见 [wiring]），且它只在 renderSink 非空的开态
+     * 装配里才存在。缺省 null = 未接线（无渲染面 / 台架）；[shutdown] 幂等调用它的 revokeAll。
+     */
+    internal var renderSinkBinding: RenderSinkBinding? = null
+
     /** 由 [ModRuntimeAssembly.attach] 在会话构造后、返回前绑定一次；只在开态发生。 */
     internal fun bindRegistry(pkgRegistry: PackageShortIdRegistry, bin: File) {
         registryBinding = RegistryBinding(pkgRegistry, bin)
@@ -353,6 +363,16 @@ class ModRuntimeSession internal constructor(
      */
     internal var hostSeams: ModHostSeams? = null
         internal set
+
+    /**
+     * COM 派发触发器（FAMILY-READY M4 批次 3）：由 [bindHostSeams] 在 attach 之后建、
+     * 挂进 [com.eratw.port.core.mod.FunctionHookWiring] 的 aux 槽；会话收口按实例同一性
+     * 摘除（与 hook 接线同一条纪律）。缺省 null = 未装配 = 派发路径零接触。
+     */
+    internal var comDispatchTrigger: com.eratw.port.core.mod.ComDispatchTrigger? = null
+
+    /** 实体里程碑日变节拍（FAMILY-READY M5）：[bindHostSeams] 建；缺省 null = 未装配全旁路。 */
+    internal var milestoneWire: MilestoneDayWire? = null
 
     @Volatile
     private var shutDown: Boolean = false
@@ -518,6 +538,9 @@ class ModRuntimeSession internal constructor(
                 seams.interactionWire.consumeOnBoundary()
                 seams.uiSurface.refresh()
             }
+            // ⑥ 实体里程碑日拍（FAMILY-READY M5）：DAY 变化后扫一轮（同日多拍零成本；
+            // 无注册 handler 时连角色枚举都不发生）。放在 ⑤ 之后、同一 try 内。
+            milestoneWire?.onBoundary(day)
         } catch (expected: Throwable) {
             // 兜底隔离：节拍绝不把异常抛回页边界；留痕即不静默。
             logSink("mod.tick 边界异常已隔离：${expected.javaClass.simpleName}: ${expected.message}")
@@ -553,6 +576,10 @@ class ModRuntimeSession internal constructor(
                 )
             }
         }
+        // 渲染声明收口排在 lifecycle 之后：mod 的 onDisable / onUnload 仍可能经 context.render
+        // 读自己的声明面，撤销必须等它们跑完；revokeAll 逐包幂等且不抛（见 RenderSinkBinding）。
+        renderSinkBinding?.revokeAll()
+        renderSinkBinding = null
         // 耗时归因上屏（§18.5 扩展）：lifecycle 两段已在 host.shutdown 里记完，此刻正是读数最全的点。
         // 一行一个 (pkg, scope)，作者据此定位「哪个 mod 的哪一段最贵」；关态会话没有账本 ⇒ 零日志。
         // ModDX-3 A：注入单包整会话累计耗时预算，超预算的包多打一行 mod.timing.budget [WARN]。
@@ -572,7 +599,12 @@ class ModRuntimeSession internal constructor(
         }
         // hook 接线收口：mod 的 onDisable / onUnload 仍可能要跑脚本（钩子必须活到它们跑完），
         // 所以解绑排在上面 lifecycle 之后；按引擎实例同一性判「是不是本会话那一份」。
-        FunctionHookWiring.uninstall(store, host.hookPipeline)
+        // 口上路由表同槽收口（FAMILY-READY M2，同一性判据与 hook 一致）。
+        FunctionHookWiring.uninstall(store, host.hookPipeline, host.kojoRouteRegistry)
+        // COM 派发触发器同槽收口（FAMILY-READY M4 批次 3，同一性判据同 hook / 路由）。
+        comDispatchTrigger?.let { FunctionHookWiring.uninstallComTrigger(store, it) }
+        comDispatchTrigger = null
+        milestoneWire = null
         // 事件接线同一口径收口：同样排在 lifecycle 之后（mod 的 onDisable 可能还要注册/派发）；
         // 按注册表实例同一性判「是不是本会话那一份」，不误伤后一会话。
         ModEventWiring.uninstall(store, host.eventHandlers)

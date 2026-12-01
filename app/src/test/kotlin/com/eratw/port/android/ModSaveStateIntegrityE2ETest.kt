@@ -3,6 +3,7 @@ package com.eratw.port.android
 import com.eratw.port.core.code.CodeBuilder
 import com.eratw.port.core.code.Opcode
 import com.eratw.port.core.code.Program
+import com.eratw.port.core.code.SlotAddr
 import com.eratw.port.core.entity.EntityIdCodec
 import com.eratw.port.core.entity.PackageShortIdRegistry
 import com.eratw.port.core.fn.NativeMethodRegistry
@@ -25,6 +26,10 @@ import com.eratw.port.core.proc.ProcessRuntime
 import com.eratw.port.core.save.FileSystemOps
 import com.eratw.port.core.save.RootedSaveFileIo
 import com.eratw.port.core.save.SaveConfig
+import com.eratw.port.core.stmt.FunctionCode
+import com.eratw.port.core.stmt.InstructionStmt
+import com.eratw.port.core.stmt.SpInputsArgument
+import com.eratw.port.core.stmt.VoidArgument
 import com.eratw.port.core.vars.VariableStore
 import com.eratw.port.modapi.ArchetypeDecl
 import com.eratw.port.modapi.DurableStory
@@ -102,6 +107,8 @@ class ModSaveStateIntegrityE2ETest {
         FuncMeta(index = 0, key = "ENTRY"),
         FuncMeta(index = 1, key = "X"),
         FuncMeta(index = 2, key = EVENT_KEY, isEvent = true, defIndex = 2),
+        // index 3 是原版 ERB 输入面合成函数：PRINT → INPUT（取值等待）→ WAIT（无值等待）。
+        FuncMeta(index = 3, key = ENGINE_INPUT_FUNC),
     )
 
     private fun baseProgram(): Program {
@@ -116,14 +123,35 @@ class ModSaveStateIntegrityE2ETest {
         b.declareFunction(EVENT_KEY, b.here(), arity = 0, slotCount = 1)
         b.emit(Opcode._PRINT_LITERAL, b.string("BASE-EVT"), 1, 0, 5)
         b.emit(Opcode._RET, 0, 0, 0, 6)
+        // 原版 ERB 输入面合成函数：PRINT → INPUT（取值等待，写 RESULT）→ WAIT（无值等待，
+        // 走 InputSink.readAnyKey）。marker 形态照编译器口径：a=语句池下标、b=0、c=NONE
+        // （ErbProgramCompiler.emitStatementMarker）。
+        b.declareFunction(ENGINE_INPUT_FUNC, b.here(), arity = 0, slotCount = 2)
+        b.emit(Opcode._PRINT_LITERAL, b.string("ENGINE-PRE"), 1, 0, 7)
+        b.emit(
+            Opcode.INPUT,
+            b.statement(InstructionStmt(FunctionCode.INPUT, SpInputsArgument(null, null, null), 8, "INPUT")),
+            0,
+            SlotAddr.NONE,
+            8,
+        )
+        b.emit(
+            Opcode.WAIT,
+            b.statement(InstructionStmt(FunctionCode.WAIT, VoidArgument(), 9, "WAIT")),
+            0,
+            SlotAddr.NONE,
+            9,
+        )
+        b.emit(Opcode._RET, 0, 0, 0, 10)
         return b.build(entry)
     }
 
     /** store 只从真会话拿（硬闸）：与 `GameHost` 的 `fresh.store` 同一构造口径。 */
-    private fun newSession(root: Path): GameSession = GameSession(
+    private fun newSession(root: Path, inputSinkOverride: InputSink? = null): GameSession = GameSession(
         gameRoot = root,
         program = baseProgram(),
         metadata = BootMetadata(functions = baseMetas),
+        inputSinkOverride = inputSinkOverride,
     )
 
     private fun tempGameRoot(): Path {
@@ -163,7 +191,11 @@ class ModSaveStateIntegrityE2ETest {
     /** 装配后的会话 ↔ 真 store/runtime 对照（`ModRuntimeSession.store` 是 private，只能回查源会话）。 */
     private val gamesByMod: MutableMap<ModRuntimeSession, GameSession> = LinkedHashMap()
 
-    /** 生产装配入口（缺省 newHost = 宿主编排；决策熵尾巴按需注入确定字节）。 */
+    /**
+     * 生产装配入口（缺省 newHost = 宿主编排；决策熵尾巴按需注入确定字节）。
+     * [inputSink] 一参双面（生产口径 GameHost.kt:1604 单 sink 双等待源）：同时喂引擎
+     * 语句输入（[GameSession.inputSinkOverride]）与 mod 续体等待（durableInteractionHost）。
+     */
     private fun attach(
         root: Path,
         providers: List<Pair<String, EraMod>>,
@@ -171,7 +203,7 @@ class ModSaveStateIntegrityE2ETest {
         consoleSink: ConsoleSink? = null,
         inputSink: InputSink? = null,
     ): ModRuntimeSession {
-        val game = newSession(root)
+        val game = newSession(root, inputSink)
         for ((packageId, _) in providers) writeManifest(root, packageId)
         val attached = ModRuntimeAssembly.attach(
             gameRoot = root.toFile(),
@@ -214,6 +246,24 @@ class ModSaveStateIntegrityE2ETest {
 
     private fun loadSlot(store: VariableStore, root: Path) {
         slotOps(store, root).loadData(SLOT_NO)
+    }
+
+    /** 新局 + 读档：`notifyNewGame` 清续体后 `notifySaveLoaded` 不得恢复旧档剧情。 */
+    private fun assertNewGameDoesNotResume(root: Path) {
+        val consoleC = RecordingConsole()
+        val sessionC = attach(
+            root,
+            listOf(PA to DurableMod()),
+            tailOffset = 2,
+            consoleSink = consoleC,
+            inputSink = RecordingInput(),
+        )
+        loadSlot(storeOf(sessionC), root)
+        sessionC.notifyNewGame()
+        sessionC.notifySaveLoaded()
+        assertTrue("新局不得恢复旧档剧情", consoleC.lines.isEmpty())
+        assertEquals("", sessionC.storage.apiFor(PA).get(DURABLE_STORY_KEY))
+        sessionC.shutdown()
     }
 
     private fun conflictingTargetRoot(): Path = tempGameRoot().also { root ->
@@ -288,14 +338,25 @@ class ModSaveStateIntegrityE2ETest {
     private class RecordingInput : InputSink {
         private val values = ArrayDeque<Long>()
 
+        /** 取值等待交付次数（durable 选择与引擎 INPUT 同一条 [InputSink] 面）。 */
+        var consumed: Int = 0
+            private set
+
+        /** 无值等待（WAIT/ENTER 一族走 readAnyKey）进入次数。 */
+        var readAnyKeys: Int = 0
+            private set
+
         fun feed(vararg input: Long) {
             input.forEach(values::addLast)
         }
 
-        override fun readAnyKey(anyKey: Boolean, stopMesSkip: Boolean) = Unit
+        override fun readAnyKey(anyKey: Boolean, stopMesSkip: Boolean) {
+            readAnyKeys++
+        }
 
         override fun waitInput(request: InputRequest): InputOutcome {
             if (values.isEmpty()) throw PauseForSave()
+            consumed++
             return InputOutcome(intValue = values.removeFirst())
         }
     }
@@ -361,14 +422,21 @@ class ModSaveStateIntegrityE2ETest {
         val root = tempGameRoot()
         val modA = DurableMod()
         val consoleA = RecordingConsole()
+        val inputA = RecordingInput()
         val sessionA = attach(
             root,
             listOf(PA to modA),
             consoleSink = consoleA,
-            inputSink = RecordingInput(),
+            inputSink = inputA,
         )
         assertThrows(PauseForSave::class.java) { modA.run(contextOf(sessionA, PA)) }
         assertEquals(listOf("opening", "first.prompt"), consoleA.lines)
+        assertEquals("暂停点 = 第一次选择提交前：一个输入都没消费", 0, inputA.consumed)
+        val savedCheckpoint = requireNotNull(sessionA.storage.apiFor(PA).get(DURABLE_STORY_KEY))
+        assertTrue(
+            "暂停点必须已把续体落进保留键（ERATWDS1 魔数头）",
+            savedCheckpoint.startsWith(DURABLE_CHECKPOINT_MAGIC_HEX),
+        )
         saveSlot(storeOf(sessionA), root)
         sessionA.shutdown()
 
@@ -388,23 +456,16 @@ class ModSaveStateIntegrityE2ETest {
             listOf("first.prompt", "chosen.right", "second.prompt", "nested.1", "after"),
             consoleB.lines,
         )
-        assertEquals("", sessionB.storage.apiFor(PA).get("__eratw.durable-story.v1"))
+        assertEquals("恢复后恰好两次选择提交，多一次少一次都不是同点续跑", 2, inputB.consumed)
+        assertEquals(
+            "两次选择都得经引擎 INPUT/WAIT 边界重新出按钮",
+            listOf("left" to 0L, "right" to 1L, "a" to 0L, "b" to 1L),
+            consoleB.buttons,
+        )
+        assertEquals("", sessionB.storage.apiFor(PA).get(DURABLE_STORY_KEY))
         sessionB.shutdown()
 
-        val consoleC = RecordingConsole()
-        val sessionC = attach(
-            root,
-            listOf(PA to DurableMod()),
-            tailOffset = 2,
-            consoleSink = consoleC,
-            inputSink = RecordingInput(),
-        )
-        loadSlot(storeOf(sessionC), root)
-        sessionC.notifyNewGame()
-        sessionC.notifySaveLoaded()
-        assertTrue("新局不得恢复旧档剧情", consoleC.lines.isEmpty())
-        assertEquals("", sessionC.storage.apiFor(PA).get("__eratw.durable-story.v1"))
-        sessionC.shutdown()
+        assertNewGameDoesNotResume(root)
     }
 
     @Test
@@ -526,6 +587,226 @@ class ModSaveStateIntegrityE2ETest {
         assertTrue("提交前失败不得替换存储", storageBefore.contentEquals(sessionB.storage.encode()))
         assertTrue("提交前失败不得改写注册表", registryBefore.contentEquals(Files.readAllBytes(registryPath)))
         sessionB.shutdown()
+    }
+
+    // ------------------------------------------------------------------
+    // 续体补验面：杀进程模拟态 / 原版 ERB 混合等待点 / 手改存档恢复显式失败
+    //（CONTRACT-MOD-OWN-1-A §9 五件欠账的 app 侧落点；pauseLock 壳层路径无设备，
+    //  由这里的「弃会话 + 盘上档恢复」承担其等价语义。）
+    // ------------------------------------------------------------------
+
+    /**
+     * 杀进程桌面模拟态（绿）：剧情暂停 → 存档落盘 → **不收口直接弃会话**（不调
+     * [ModRuntimeSession.shutdown]，模拟进程死亡——JVM 内会话态等同全灭，恢复证据只能
+     * 来自盘上 `.sav`+`.rt2`）→ 重启装载 → 自动续体从同一点续跑完两次选择。
+     */
+    @Test
+    fun `杀进程模拟态弃会话后盘上checkpoint续跑两次选择`() {
+        val root = tempGameRoot()
+        val modA = DurableMod()
+        val consoleA = RecordingConsole()
+        val sessionA = attach(
+            root,
+            listOf(PA to modA),
+            consoleSink = consoleA,
+            inputSink = RecordingInput(),
+        )
+        assertThrows(PauseForSave::class.java) { modA.run(contextOf(sessionA, PA)) }
+        assertEquals(listOf("opening", "first.prompt"), consoleA.lines)
+        assertTrue(sessionA.storage.apiFor(PA).get(DURABLE_STORY_KEY)!!.isNotEmpty())
+        saveSlot(storeOf(sessionA), root)
+        // 模拟态核心一步：不 shutdown、不收口，直接弃掉整份 JVM 会话态。
+
+        val consoleB = RecordingConsole()
+        val inputB = RecordingInput().apply { feed(1L, 1L) }
+        val sessionB = attach(
+            root,
+            listOf(PA to DurableMod()),
+            tailOffset = 1,
+            consoleSink = consoleB,
+            inputSink = inputB,
+        )
+        loadSlot(storeOf(sessionB), root)
+        sessionB.notifySaveLoaded()
+        assertEquals(
+            listOf("first.prompt", "chosen.right", "second.prompt", "nested.1", "after"),
+            consoleB.lines,
+        )
+        assertEquals("恢复后恰好两次选择提交", 2, inputB.consumed)
+        assertEquals("", sessionB.storage.apiFor(PA).get(DURABLE_STORY_KEY))
+        sessionB.shutdown()
+    }
+
+    /**
+     * 杀进程桌面模拟态（红）：存档发生在剧情开始前，暂停点 checkpoint 只活在 JVM 内存、
+     * 从未落档 ⇒ 弃会话后不可恢复——不得复活续跑，复跑剧情只能从头开始。
+     */
+    @Test
+    fun `杀进程模拟态未落档中间态弃会话后不可恢复`() {
+        val root = tempGameRoot()
+        val modA = DurableMod()
+        val consoleA = RecordingConsole()
+        val sessionA = attach(
+            root,
+            listOf(PA to modA),
+            consoleSink = consoleA,
+            inputSink = RecordingInput(),
+        )
+        saveSlot(storeOf(sessionA), root)
+        assertThrows(PauseForSave::class.java) { modA.run(contextOf(sessionA, PA)) }
+        assertTrue(
+            "中间态此刻只活在内存（档是剧情前存的）",
+            sessionA.storage.apiFor(PA).get(DURABLE_STORY_KEY)!!.isNotEmpty(),
+        )
+        // 模拟态核心一步：不存档、不 shutdown，直接弃掉整份 JVM 会话态。
+
+        val consoleB = RecordingConsole()
+        val modB = DurableMod()
+        val sessionB = attach(
+            root,
+            listOf(PA to modB),
+            tailOffset = 1,
+            consoleSink = consoleB,
+            inputSink = RecordingInput(),
+        )
+        loadSlot(storeOf(sessionB), root)
+        sessionB.notifySaveLoaded()
+        assertTrue("未落档中间态不得被复活续跑", consoleB.lines.isEmpty())
+        assertNull(
+            "盘上从未写过续体键：读档后也不得凭空出现或复活",
+            sessionB.storage.apiFor(PA).get(DURABLE_STORY_KEY),
+        )
+        assertThrows(PauseForSave::class.java) { modB.run(contextOf(sessionB, PA)) }
+        assertEquals(
+            "复跑剧情 = 从头开始：内存中间态已随进程死亡",
+            listOf("opening", "first.prompt"),
+            consoleB.lines,
+        )
+        sessionB.shutdown()
+    }
+
+    /**
+     * 原版 ERB 续体（CONTRACT-MOD-OWN-1-A §9 件3）：合成 ERB 函数 [ENGINE_INPUT_FUNC]
+     * （`INPUT` 取值等待 + `WAIT` 无值等待）与 durableStory 的 say/choose 同走一条
+     * [InputSink]（生产口径 GameHost.kt:1604 单 sink 双等待源）。判据 = 混合等待点不破坏
+     * 续体游标：暂停点续体与纯 AST 序列**逐字节相同**，恢复后剧情行为与纯 AST 序列一致。
+     */
+    @Test
+    fun `原版ERB混合INPUT WAIT等待点不破坏续体游标且恢复行为与纯AST一致`() {
+        // 纯 AST 基线：同剧情同上下文，不经任何引擎等待点。
+        val pureRoot = tempGameRoot()
+        val pureMod = DurableMod()
+        val pureSession = attach(
+            pureRoot,
+            listOf(PA to pureMod),
+            consoleSink = RecordingConsole(),
+            inputSink = RecordingInput(),
+        )
+        assertThrows(PauseForSave::class.java) { pureMod.run(contextOf(pureSession, PA)) }
+        val pureCheckpoint = requireNotNull(pureSession.storage.apiFor(PA).get(DURABLE_STORY_KEY))
+        pureSession.shutdown()
+
+        // 混合趟：引擎 INPUT/WAIT 先行，剧情在选择 1 暂停。
+        val root = tempGameRoot()
+        val sharedInput = RecordingInput().apply { feed(7L) }
+        val modA = DurableMod()
+        val consoleA = RecordingConsole()
+        val sessionA = attach(
+            root,
+            listOf(PA to modA),
+            consoleSink = consoleA,
+            inputSink = sharedInput,
+        )
+        runtimeOf(sessionA).callFunction(ENGINE_INPUT_FUNC)
+        assertEquals("引擎 INPUT 交付写 RESULT", 7L, storeOf(sessionA).readInt("RESULT", longArrayOf(0)))
+        assertEquals("引擎 INPUT 恰好消费一次取值等待", 1, sharedInput.consumed)
+        assertEquals("引擎 WAIT 恰好进入一次无值等待", 1, sharedInput.readAnyKeys)
+        assertThrows(PauseForSave::class.java) { modA.run(contextOf(sessionA, PA)) }
+        val mixedCheckpoint = requireNotNull(sessionA.storage.apiFor(PA).get(DURABLE_STORY_KEY))
+        assertEquals("引擎等待点不得触碰剧情续体游标（逐字节同）", pureCheckpoint, mixedCheckpoint)
+        saveSlot(storeOf(sessionA), root)
+        sessionA.shutdown()
+
+        // 恢复趟：自动续体跑完两次选择，再接一次引擎 INPUT/WAIT。
+        val consoleB = RecordingConsole()
+        val inputB = RecordingInput().apply { feed(1L, 1L, 9L) }
+        val sessionB = attach(
+            root,
+            listOf(PA to DurableMod()),
+            tailOffset = 1,
+            consoleSink = consoleB,
+            inputSink = inputB,
+        )
+        loadSlot(storeOf(sessionB), root)
+        sessionB.notifySaveLoaded()
+        assertEquals(
+            "恢复后剧情行为与纯 AST 序列一致（同件1读数）",
+            listOf("first.prompt", "chosen.right", "second.prompt", "nested.1", "after"),
+            consoleB.lines,
+        )
+        assertEquals("恢复趟先消费两次选择提交", 2, inputB.consumed)
+        runtimeOf(sessionB).callFunction(ENGINE_INPUT_FUNC)
+        assertEquals(9L, storeOf(sessionB).readInt("RESULT", longArrayOf(0)))
+        assertEquals("恢复后引擎 INPUT 再消费一次", 3, inputB.consumed)
+        assertEquals(1, inputB.readAnyKeys)
+        sessionB.shutdown()
+    }
+
+    /**
+     * 手改存档（删/坏 checkpoint 键）→ 读档自动恢复必须**显式失败**且失败文案原样钉死，
+     * 不得静默重建空续体（CONTRACT-MOD-OWN-1-A §6 红线 3 反向证明的生产面）：
+     * 日志行逐字符断言、续体原样保留（fail-closed）、不重放任何正文。
+     */
+    @Test
+    fun `手改存档删坏checkpoint键读档自动恢复显式失败文案钉死且不静默重建`() {
+        val root = tempGameRoot()
+        val modA = DurableMod()
+        val consoleA = RecordingConsole()
+        val sessionA = attach(
+            root,
+            listOf(PA to modA),
+            consoleSink = consoleA,
+            inputSink = RecordingInput(),
+        )
+        assertThrows(PauseForSave::class.java) { modA.run(contextOf(sessionA, PA)) }
+        val saved = requireNotNull(sessionA.storage.apiFor(PA).get(DURABLE_STORY_KEY))
+
+        // 三种手改：坏（翻一个十六进制位）→ 校验和不匹配；删（砍掉 1 个十六进制字符）→
+        // 长度非法；坏（非十六进制字符）→ 不是合法十六进制。三条报错文案逐一钉死。
+        val corruptions = listOf(
+            (if (saved[0] == '4') '5' else '4') + saved.drop(1) to "剧情续体校验和不匹配",
+            saved.dropLast(1) to "剧情续体长度非法",
+            "z" + saved.drop(1) to "剧情续体不是合法十六进制",
+        )
+        for ((corrupted, expectedMessage) in corruptions) {
+            sessionA.storage.putReservedKey(PA, DURABLE_STORY_KEY, corrupted)
+            saveSlot(storeOf(sessionA), root)
+            val consoleB = RecordingConsole()
+            val sessionB = attach(
+                root,
+                listOf(PA to DurableMod()),
+                tailOffset = 1,
+                consoleSink = consoleB,
+                inputSink = RecordingInput(),
+            )
+            val logStart = logs.size
+            loadSlot(storeOf(sessionB), root)
+            sessionB.notifySaveLoaded()
+            assertTrue(
+                "恢复失败必须按原样文案留痕（期望尾段=$expectedMessage）",
+                logs.drop(logStart).any {
+                    it == "mod.durable resume pkg=$PA 失败已隔离：IllegalArgumentException: $expectedMessage"
+                },
+            )
+            assertTrue("拒绝恢复不得重放任何正文", consoleB.lines.isEmpty())
+            assertEquals(
+                "原续体必须原样保留（不得静默重建空续体）",
+                corrupted,
+                sessionB.storage.apiFor(PA).get(DURABLE_STORY_KEY),
+            )
+            sessionB.shutdown()
+        }
+        sessionA.shutdown()
     }
 
     // ------------------------------------------------------------------
@@ -818,5 +1099,14 @@ class ModSaveStateIntegrityE2ETest {
         const val JOB_AT_DAY: Long = 5L
         const val DRAW_COUNT: Int = 4
         const val DRAW_BOUND: Int = 1000
+
+        /** 剧情续体保留键（core `DURABLE_STORY_STORAGE_KEY` 同值；app 测试面拿不到 internal 常量）。 */
+        const val DURABLE_STORY_KEY: String = "__eratw.durable-story.v1"
+
+        /** 续体十六进制编码头 = "ERATWDS1" 魔数的 ASCII 十六进制（钉暂停档形状用）。 */
+        const val DURABLE_CHECKPOINT_MAGIC_HEX: String = "4552415457445331"
+
+        /** 原版 ERB 输入面合成函数名（PRINT → INPUT → WAIT）。 */
+        const val ENGINE_INPUT_FUNC: String = "INP"
     }
 }

@@ -134,6 +134,40 @@ internal class ModInteractionWire(
             dispatchTurnFrame(contextProvider())
         }
 
+    /**
+     * COM 级触发（FAMILY-READY M4 批次 3）：玩家在语料 `@USERCOM` 指令入口发起互动时，
+     * 经 [comTrigger] 在派发漏斗上一拍只读观察、把 witness 帧送进共享管线——与回合级
+     * （[runTurnFrame]）并列的第三条生产触发点，二者共用同一套上下文口径与失败隔离。
+     *
+     * 零开销口径同回合级：管线无任何已注册 handler 时直接旁路，[contextProvider] 不被调用。
+     */
+    fun runComFrame(contextProvider: () -> InteractionContext): Boolean =
+        if (!pipeline.hasRegisteredHandlers()) {
+            false
+        } else {
+            dispatchTurnFrame(contextProvider())
+        }
+
+    /**
+     * 绑定到 [com.eratw.port.core.mod.FunctionHookWiring] 的 COM 派发触发器：
+     * [keys] 是「算一次互动发起」的函数键集（装配策略，归一为大写），命中即跑一帧 COM 级
+     * 交互（id = [COM_INTERACTION_ID]）。键集为空 = 恒不命中（显式关态）。
+     */
+    fun comTrigger(
+        keys: Set<String> = DEFAULT_COM_TRIGGER_KEYS,
+        contextProvider: () -> InteractionContext,
+    ): com.eratw.port.core.mod.ComDispatchTrigger {
+        val normalized = keys.mapTo(HashSet(keys.size)) { it.trim().uppercase() }
+        return object : com.eratw.port.core.mod.ComDispatchTrigger {
+            override fun matches(functionKey: String): Boolean =
+                normalized.contains(functionKey.trim().uppercase())
+
+            override fun onComDispatch(functionKey: String) {
+                runComFrame(contextProvider)
+            }
+        }
+    }
+
     /** 单次回合级派发（异常兜底 + 失败回写 + 读数行）；保证不把异常抛回页边界。 */
     private fun dispatchTurnFrame(context: InteractionContext): Boolean {
         val result = runCatching { pipeline.run(context) { null } }.getOrElse { t ->
@@ -171,6 +205,15 @@ internal class ModInteractionWire(
 
         /** 宿主回合级互动的固定 id（ModDX-4 M4；witness frame 经 metadata 透传）。 */
         const val TURN_INTERACTION_ID: String = "host.turn"
+
+        /** 宿主 COM 级互动的固定 id（FAMILY-READY M4 批次 3；`@USERCOM` 入口触发）。 */
+        const val COM_INTERACTION_ID: String = "host.com"
+
+        /**
+         * COM 触发键缺省集（装配策略）：语料 `@USERCOM` 是玩家指令主入口
+         * （`コマンド関連/USERCOM.ERB:15`）；键归一后按大写比对。
+         */
+        val DEFAULT_COM_TRIGGER_KEYS: Set<String> = setOf("USERCOM")
 
         /** 回合级 metadata 键：在场者角色号清单（逗号分隔，升序；不含 TARGET 本身）。 */
         const val WITNESS_KEY: String = "witness"

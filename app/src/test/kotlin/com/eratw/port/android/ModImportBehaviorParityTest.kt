@@ -12,8 +12,10 @@ import java.io.IOException
 import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.TimeZone
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -156,19 +158,17 @@ class ModImportBehaviorParityTest {
     private fun normalizeZipTimestamps(zip: ByteArray): ByteArray {
         val out = zip.copyOf()
         var eocd = out.size - EOCD_SIZE
-        while (eocd >= 0 && !(out[eocd] == 0x50.toByte() && out[eocd + 1] == 0x4b.toByte() &&
-                out[eocd + 2] == 0x05.toByte() && out[eocd + 3] == 0x06.toByte())
-        ) {
+        while (eocd >= 0 && !hasSignature(out, eocd, EOCD_SIGNATURE)) {
             eocd--
         }
         require(eocd >= 0) { "zip 缺 EOCD 记录" }
         var central = readU32(out, eocd + 16)
         repeat(readU16(out, eocd + 10)) {
-            require(readU32(out, central) == CENTRAL_SIGNATURE) { "中央目录记录签名不符" }
+            require(hasSignature(out, central, CENTRAL_SIGNATURE)) { "中央目录记录签名不符" }
             writeU16(out, central + 12, 0)
             writeU16(out, central + 14, DOS_DATE_1980)
             val local = readU32(out, central + 42)
-            require(readU32(out, local) == LOCAL_SIGNATURE) { "本地文件头签名不符" }
+            require(hasSignature(out, local, LOCAL_SIGNATURE)) { "本地文件头签名不符" }
             writeU16(out, local + 10, 0)
             writeU16(out, local + 12, DOS_DATE_1980)
             central += CENTRAL_HEADER_SIZE + readU16(out, central + 28) +
@@ -176,6 +176,8 @@ class ModImportBehaviorParityTest {
         }
         return out
     }
+
+    private fun hasSignature(b: ByteArray, at: Int, signature: Int): Boolean = readU32(b, at) == signature
 
     private fun readU16(b: ByteArray, at: Int): Int = (b[at].toInt() and 0xFF) or ((b[at + 1].toInt() and 0xFF) shl 8)
 
@@ -396,6 +398,27 @@ class ModImportBehaviorParityTest {
                 a,
             )
         }
+    }
+
+    /**
+     * 回归闸：同一份固定 zip 在 **UTC** 与 **UTC+8** 下必须逐字节相同。
+     *
+     * 2026-11-30 的 CI 首差正是这条性质被破坏：`ZipEntry.time` 的 epoch 由 `ZipOutputStream`
+     * 按默认时区换算成 DOS date/time，UTC+8 写 08:00、UTC 写 00:00，S12 纯 DEX 包的 `.mod`
+     * 名与 sha 各差一处。断言的是字节相等，不是「没报错」。
+     */
+    @Test
+    fun `固定 zip 条目字节与运行机时区无关`() {
+        val original = TimeZone.getDefault()
+        fun zipUnder(zone: String): ByteArray {
+            TimeZone.setDefault(TimeZone.getTimeZone(zone))
+            return try {
+                zipOfFixedTime("A.TXT" to "hello".toByteArray(Charsets.UTF_8))
+            } finally {
+                TimeZone.setDefault(original)
+            }
+        }
+        assertArrayEquals(zipUnder("UTC"), zipUnder("Asia/Shanghai"))
     }
 
     /** 全部场景拼成一份快照文本（行序固定，不做并行/随机）。 */
@@ -683,6 +706,8 @@ class ModImportBehaviorParityTest {
         const val DOS_DATE_1980: Int = 0x0021
 
         const val EOCD_SIZE: Int = 22
+
+        const val EOCD_SIGNATURE: Int = 0x06054b50
         const val CENTRAL_SIGNATURE: Int = 0x02014b50
         const val LOCAL_SIGNATURE: Int = 0x04034b50
         const val CENTRAL_HEADER_SIZE: Int = 46

@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.Debug
 import android.os.SystemClock
 import android.util.Log
+import com.eratw.port.android.hybrid.SpriteThumbCacheHolder
 import com.eratw.port.core.host.CBG_SLOT
 import com.eratw.port.core.host.CbgPool
 import com.eratw.port.core.host.GRAPHICS_SLOT
@@ -14,8 +15,10 @@ import com.eratw.port.core.host.RuntimeAux
 import com.eratw.port.core.host.SpriteEvictScratch
 import com.eratw.port.core.host.SpritePool
 import com.eratw.port.platform.image.SpriteBitmapSource
+import com.eratw.port.platform.image.SpriteThumbCache
 import com.eratw.port.render.canvas.CanvasConsoleView
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.roundToInt
 
 /**
  * 内存水位自救协调器（W1 自 GameHost 拆出）：把「堆 / 进程 / 系统三档水位判据 + 像素 /
@@ -459,6 +462,9 @@ internal class MemoryGovernor(
         graphicsFrames()?.trimCaches()
         runCatching { view.releaseMemoryCaches(deep) }
             .onFailure { Log.w(TAG, "内存压力：本屏位图交还失败（继续）", it) }
+        // 缩略图表与帧表 / 本屏位图相互独立（各有预算，见 SpriteThumbCache 类 KDoc）：
+        // 只收已建实例；currentOrNull 不懒建，内存压力时刻绝不再要一份新预算。
+        NativeTrimPlan.trimThumbs(SpriteThumbCacheHolder.currentOrNull())
         val readout = NativeTrimReadout(before, nativeCacheSnapshot(), deep)
         Log.i(TAG, "trim.graphics deep=$deep viewFreed=${readout.viewFreedMiB()}MiB${readout.suffix()}")
         return readout
@@ -470,6 +476,7 @@ internal class MemoryGovernor(
                 .getOrDefault(0L),
             viewMiB = runCatching { bytesToMiB(view.viewBitmapCacheBytes()) }.getOrDefault(0L),
             nativeAllocMiB = nativeHeapMiB(fallback = 0L),
+            thumbsMiB = NativeTrimPlan.thumbsMiB(SpriteThumbCacheHolder.currentOrNull()),
         )
 
     private fun heapSnapshotMiB(): Pair<Long, Long> {
@@ -512,6 +519,8 @@ internal data class NativeCacheSnapshot(
     val bitmapCacheMiB: Long,
     val viewMiB: Long,
     val nativeAllocMiB: Long,
+    /** 缩略图缓存账面（MiB）；null = 本进程没建过缩略图缓存（未安装 / 从未请求过）。 */
+    val thumbsMiB: Float? = null,
 )
 
 internal class NativeTrimReadout(
@@ -527,6 +536,8 @@ internal class NativeTrimReadout(
 
 internal object NativeTrimPlan {
     private const val BYTES_PER_MIB = 1024L * 1024L
+    private const val SPRITE_MIB = 1024f * 1024f
+    private const val ONE_DECIMAL_SCALE = 10f
 
     private val DEEP_LEVELS = setOf(
         ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN,
@@ -542,12 +553,39 @@ internal object NativeTrimPlan {
             append(" bitmap=").append(before.bitmapCacheMiB).append("->").append(after.bitmapCacheMiB).append("MiB")
             append(" view=").append(before.viewMiB).append("->").append(after.viewMiB).append("MiB")
             append(" native=").append(before.nativeAllocMiB).append("->").append(after.nativeAllocMiB).append("MiB")
+            // 缩略图段只在「本进程建过」时出现：null 硬写 0 会让取证读成「收了 0 MiB」。
+            if (before.thumbsMiB != null || after.thumbsMiB != null) {
+                append(" thumbs=").append(thumbsText(before.thumbsMiB))
+                    .append("->").append(thumbsText(after.thumbsMiB)).append("MiB")
+            }
             if (deep) append(" deep")
         }
 
-    fun reportSuffix(snapshot: NativeCacheSnapshot): String =
-        "本屏位图 ${snapshot.viewMiB} MiB（native：整屏保留面 + 背景烘焙面 + 行缓存 24 MiB + 行池 6 MiB）/ " +
+    fun reportSuffix(snapshot: NativeCacheSnapshot): String {
+        val base = "本屏位图 ${snapshot.viewMiB} MiB（native：整屏保留面 + 背景烘焙面 + 行缓存 24 MiB + 行池 6 MiB）/ " +
             "进程 native 驻留 ${snapshot.nativeAllocMiB} MiB（Debug.getNativeHeapAllocatedSize）"
+        val thumbs = snapshot.thumbsMiB ?: return base
+        return base + " / 缩略图 ${thumbsText(thumbs)} MiB（SpriteThumbCache 独立预算）"
+    }
+
+    /**
+     * 缩略图缓存账面（MiB）；null = 本进程没建过缩略图缓存（未安装 / 从未请求过）。
+     *
+     * 与 [trimThumbs] 共用同一口径：只读 [SpriteThumbCache.cacheBytes]，不触发解码、不创建实例。
+     * 形参取 `SpriteThumbCache<*>` 而非固定 Bitmap：本函数只调两个与元素类型无关的方法，
+     * 定向单测才能用纯 JVM 的 fake 缓存钉住「null 不崩 / trim 后账面下降」。
+     */
+    fun thumbsMiB(cache: SpriteThumbCache<*>?): Float? =
+        cache?.let { it.cacheBytes() / SPRITE_MIB }
+
+    /** 收缩略图缓存；null 时什么也不做 —— 内存压力路径绝不顺手创建（见 [thumbsMiB]）。 */
+    fun trimThumbs(cache: SpriteThumbCache<*>?) {
+        cache?.trimCaches()
+    }
+
+    /** 账面数值一档一位小数；null 记 "-"（三段读数里唯一允许缺席的段）。 */
+    private fun thumbsText(value: Float?): String =
+        if (value == null) "-" else ((value * ONE_DECIMAL_SCALE).roundToInt() / ONE_DECIMAL_SCALE).toString()
 
     fun miB(bytes: Long): Long = if (bytes <= 0L) 0L else bytes / BYTES_PER_MIB
 }

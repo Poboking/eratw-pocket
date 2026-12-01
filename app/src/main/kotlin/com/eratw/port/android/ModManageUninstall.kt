@@ -84,6 +84,11 @@ object ModManageUninstall {
                 runHooks = true,
             ),
         )
+        // 显式卸载 = 整包删除：事务过程残留（<成员>.<nano>.tmp / .bak）跟随清掉，否则「正式名
+        // 永远缺失」的裸 .bak 会永久占盘（老判据只在正式成员在场时才敢删）。这里不受时间窗与
+        // 旧版唯一副本安全线限制——包本身就按玩家意图删了；目录里仍有未收口 journal 时该函数
+        // 自行跳过，残留留给下次启动回放收口。失败不改卸载结局（与媒体面 / code 面同口径）。
+        runCatching { cleanTransactionResiduesOf(rt2Dir, packageId) }
         // 卸载结局只看包级成员：媒体面 / code 产物失败只 WARN、**不**改结局（残留交下一轮孤儿 GC
         // 兜底，那时包级成员已删净 ⇒ 判孤儿），不能把已删净的包报成「卸载失败」让玩家以为要重试。
         // Log 用 runCatching 包住：android.jar 桩在纯 JVM 单测里对 Log 抛「not mocked」（同

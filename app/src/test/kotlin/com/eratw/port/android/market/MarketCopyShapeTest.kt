@@ -101,6 +101,9 @@ class MarketCopyShapeTest {
         "installedSourceContainer" to MarketCopy::installedSourceContainer,
         "installedSourceFolder" to MarketCopy::installedSourceFolder,
         "installedDigestFormat" to MarketCopy::installedDigestFormat,
+        // C3 双状态：+installedGameEffective/installedGameNotEffective 两键。
+        "installedGameEffective" to MarketCopy::installedGameEffective,
+        "installedGameNotEffective" to MarketCopy::installedGameNotEffective,
         "indexLoading" to MarketCopy::indexLoading,
         "statusAbsent" to MarketCopy::statusAbsent,
         "statusInvalidFormat" to MarketCopy::statusInvalidFormat,
@@ -154,15 +157,16 @@ class MarketCopyShapeTest {
 
     @Test
     fun `三档条目数相等且与显式键清单对账`() {
-        // data class 的 toString 逐个列构造属性：1 个 lang + 114 条键 = 115 个 '='
+        // data class 的 toString 逐个列构造属性：1 个 lang + 121 条键 = 122 个 '='
         // （CONTRACT-MKM-W6 缝 1/2：+pullCachedNote、+updateLatestDiverged，updateAhead 改
         // updateAheadFormat 带版本槽；W5-GC 余项：+sweepButton/sweepBusy/sweepDoneFormat/
         // sweepNothing/sweepFailedFormat 五键；MKM-STATS-UI：+filterFavorites/
         // downloadCountFormat/favoriteAdd/favoriteAdded/cardFavoritesFormat/cardNotSynced/
-        // cardPacksLabel 七键；A-4：+bridgeRejectedRt2BusyFormat）。表里的值不许带 '=' 字符
+        // cardPacksLabel 七键；A-4：+bridgeRejectedRt2BusyFormat；C3 双状态：
+        // +installedGameEffective/installedGameNotEffective 两键）。表里的值不许带 '=' 字符
         // （有就换一种计数法，别硬绕）。
-        assertEquals(119, keys.size)
-        CopyShapeGate.assertKeyCount("MarketCopy", copies, keys, expectedPerCopy = 120)
+        assertEquals(121, keys.size)
+        CopyShapeGate.assertKeyCount("MarketCopy", copies, keys, expectedPerCopy = 122)
     }
 
     @Test

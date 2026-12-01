@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import com.eratw.port.android.hybrid.HybridOverlayState
 import com.eratw.port.android.hybrid.HybridOverlaySubmitter
 import com.eratw.port.android.hybrid.HybridRenderController
+import com.eratw.port.android.hybrid.NativeUiHost
 import com.eratw.port.android.portrait.PORTRAIT_HUD_TAIL_LINES
 import com.eratw.port.android.ui.EratwInk
 import com.eratw.port.core.config.ConfigKey
@@ -46,11 +47,13 @@ import com.eratw.port.core.host.InputRequest
 import com.eratw.port.platform.config.SettingsStore
 import com.eratw.port.platform.input.BlankTapPolicy
 import com.eratw.port.platform.input.ConsoleTapDecision
-import com.eratw.port.platform.input.ScrollLineAccumulator
+import com.eratw.port.platform.input.ImeOwner
+import com.eratw.port.platform.input.ImeOwnerPolicy
 import com.eratw.port.platform.input.InputBarState
 import com.eratw.port.platform.input.InputHint
 import com.eratw.port.platform.input.MacroFile
 import com.eratw.port.platform.input.RailScanGate
+import com.eratw.port.platform.input.ScrollLineAccumulator
 import com.eratw.port.platform.input.TouchGestureController
 import com.eratw.port.platform.storage.GameAssetInstaller
 import com.eratw.port.platform.storage.GameAssetTree
@@ -158,6 +161,13 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var storage: GameStorage
     private lateinit var consoleView: CanvasConsoleView
+
+    /**
+     * 慢拖的像素零头累加器（W4B A3）：换算的唯一来源，本类只在装配期把它的两个口注入给
+     * [CanvasConsoleView]（`scrollLineSink` / `scrollLineReset`）—— 绘制模块不认识 platform。
+     * 生命周期与 Activity 同长；一次按下开始时由 `resetScrollAccumulator()` 转发清零头。
+     */
+    private val scrollLineAccumulator = ScrollLineAccumulator()
 
     /**
      * 混合覆盖层枢纽（HYBRID-UI-1 W2）：屏指纹 / 提取 / 声明 / 交付 / 命中闸全在它里面。
@@ -1092,6 +1102,15 @@ class MainActivity : ComponentActivity() {
             // 混合覆盖层命中闸（契约 R2 唯一入口）：坐标已在 tap 里反算成快照行，这里只问
             // 控制器吞不吞。关态恒 false ⇒ 原版命中路径逐字节不变。
             fragmentHitInterceptor = { row, col -> hybridController.interceptHit(row, col) }
+            // 整屏接管（W4B A4）：接管方本帧真交付了覆盖整屏的 BASE 时，绘制期整屏抑制原版
+            // 贴图 —— pump / 忙碌横带 / 首帧通知仍在闸外（见 CanvasConsoleView.baseDrawSuppressed）。
+            // 关态（缺省 lambda 恒 false）与原路径逐字节一致。
+            baseDrawSuppressed = { hybridController.isCoveringOriginalDraw() }
+            // 慢拖的像素换算注入（W4B A3）：换算器只有 platform 这一份实例，canvas 不认识
+            // platform（层级倒挂）；这里成对注入「付行」与「清零头」，ACTION_DOWN 由
+            // resetScrollAccumulator 转发。零分配：只读下面这个字段，不建对象、不拼字符串。
+            scrollLineSink = { dy -> scrollLineAccumulator.add(dy, consoleView.lineHeightPx()) }
+            scrollLineReset = { scrollLineAccumulator.reset() }
         }
         attachGestures()
         reloadMacros()
@@ -1169,6 +1188,9 @@ class MainActivity : ComponentActivity() {
                         onHybridSubmit = guardedTextAction("混合覆盖层") { text -> hybridOverlaySubmitter.submit(text) },
                     )
 
+                    // C 档宿主 UI（HYBRID-OPEN-W4B B4）：gate 挂 GameHost；关态或无在途请求时不画节点。
+                    host?.nativeUiGate?.let { NativeUiHost(gate = it, enabled = hybridOverlayState.enabled) }
+
                     // RT2 P0-LAST：mod 作者注册的交互项（UiApi.registerInteraction）真实上屏。
                     // 独立浮层：入口只在「有贡献项」时出现；点击经 VM 线程派发（runtime.submit
                     // 入队 → 页边界兑现），执行结果/失败回显在面板；1s 低频刷新（禁每帧）。
@@ -1201,6 +1223,13 @@ class MainActivity : ComponentActivity() {
         }
 
         refreshShell()
+
+        // 声明式渲染接管读数口（HYB-W4A 壳层接线）：设置页经 RenderOpenStatusEntry.read() 读
+        // 本实例控制器的注册表事实（与 ModUiSettingsEntry 同一条 install/read 范式）；卸载在
+        // onDestroy（认主，双壳交接窗口下旧壳不得撅空新壳）。
+        RenderOpenStatusEntry.install(this) {
+            RenderOpenStatusEntry.gatedRows(hybridEnabled) { hybridController.renderOpenRows() }
+        }
 
         // 沉浸式必须在 setContent（decorView 建成）之后调用：`window.insetsController`
         // 在 decorView 为 null 时是 NPE（2026-10-23 真机闪退实证：onCreate 里提前调用，
@@ -1908,6 +1937,9 @@ class MainActivity : ComponentActivity() {
         // 槽位，关态当场清空覆盖层节点与命中闸（setEnabled 同步注册表并把状态归 OFF）。
         hybridEnabled = UiPrefs.hybridUiEnabled(this)
         hybridOverlayState = hybridController.setEnabled(hybridEnabled)
+        // 声明式渲染接管的关闭名册（设置页「渲染接管管理」）：回前台同步一次，玩家关掉的包
+        // 从下一帧起不再参与接管；名册是唯一权威（UiPrefs.readRenderOpenDisabledPackages）。
+        hybridController.setDisabledPackages(UiPrefs.readRenderOpenDisabledPackages(this))
         // 音频焦点在这里唯一一次重新申请（后台期间已被 onPause 放弃）。这一步要过
         // AudioManager（真机上有 OEM 抛 IllegalStateException 的形态），抛出去就是
         // 「切回前台，应用没了」—— 而重绘循环还没排上，屏也醒不过来。
@@ -2053,6 +2085,8 @@ class MainActivity : ComponentActivity() {
         ModRuntimeOverviewEntry.uninstall(this)
         // 「最近日志」读数口同一寿命令（MODDX4-G8 组长接线）：认主卸载。
         ModRuntimeLogViewerEntry.uninstall(this)
+        // 声明式渲染接管读数口同一寿命令：认主卸载，双壳交接窗口下旧壳不得撅空新壳。
+        RenderOpenStatusEntry.uninstall(this)
         // CMP-17：调试通道是进程级单代槽，销毁时**必须**真复位（interrupt + join + 清引用）。
         // 顺序放在 host.close() 之后：轮询线程可能还在执行一条命令（它读 host/view 的
         // volatile 快照口），让会话先收口再打断，命令读到的就是「已关闭」而不是半关状态。
@@ -2287,6 +2321,9 @@ class MainActivity : ComponentActivity() {
                 // GameHost 里不许再摸 UiPrefs。
                 busyIndicator = UiPrefs.busyIndicator(this),
                 modRuntime = UiPrefs.modRuntime(this),
+                // NARR-1（默认关）：叙事译文叠层总开关——同一条线程纪律（UI 线程读好 →
+                // 构造参数 → 会话装配期挂 console；装配线程不摸偏好表）。
+                narrTranslationEnabled = UiPrefs.narrTranslationEnabled(this),
                 // 路 B dex 载体供给（MODDX4-DEX S5 组长接线）：UI 线程经 androidDexCarrierProvision
                 // 构造好单路传入（dex 总闸快照在构造期读一次、关态 carriers() 零构造零扫盘，
                 // 出厂缺省关）；装配线程只消费现成缝，GameHost/装配期不摸偏好表。
@@ -2299,6 +2336,9 @@ class MainActivity : ComponentActivity() {
                 // 失败面文案：构造期（UI 线程）一次取好，VM/装载线程的 failure 写点只吃这份
                 // 快照（照 ModImportController「起线程前一次取好进线程」的口径）。
                 failureCopy = ShellFailureCopy.of(UiPrefs.settingsLanguage(this)),
+                // 声明式渲染接管的唯一注入缝（HYB-W4A）：UI 线程经控制器造好单路传入，
+                // 装配期在 VM 线程上只消费；控制器自身按混合总闸决定注册表是否发布。
+                renderSink = hybridController.asModRenderSink(),
             ).also { candidate = it }
             // CONTRACT-BOOTPHASE：装载链分段进度 → UI 线程 → 覆盖层进度条与明细。
             // 照 onConsoleReady 的回调惯例在构造后赋值，不改 GameHost 构造参数表。
@@ -2841,8 +2881,8 @@ class MainActivity : ComponentActivity() {
      * 但生产接线一直绕过它 —— 本方法把接线收回到它身上，手势判定只剩这一处来源。
      *
      * ## 分工
-     * - 滚动：按下即清零头，逐段喂 [ScrollLineAccumulator]（慢拖攒够一行付一行，见该类的
-     *   「为什么要攒零头」），付过就置 `scrolled`，抬手不再补点击。
+     * - 滚动：按下即清零头，逐段把裸位移交给 [CanvasConsoleView.scrollByPixels]（慢拖攒够一行
+     *   付一行，零头结转在 View 侧），付过就置 `scrolled`，抬手不再补点击。
      * - 点击/跳过：抬手时问一次 [TouchGestureController.onUp]，按结论执行
      *   （[handleConsoleTap] / [handleSkip]），并把**执行结果**回填给控制器
      *   （[TouchGestureController.noteTapExecuted]）—— 第二击要不要算跳过，取决于第一击
@@ -2855,8 +2895,6 @@ class MainActivity : ComponentActivity() {
      *   一直往下跳」（根因与系统等待边界的清零口径见 core-vm 的 ConsoleBeginHost）。
      */
     private fun attachGestures() {
-        // 拖动行数的零头累加器（判据与出处见 ScrollLineAccumulator）：只在一次按下之内累加。
-        val scrollLines = ScrollLineAccumulator()
         val touch = TouchGestureController(pixelsPerLine = consoleView.lineHeightPx().positiveOr(19f))
 
         var tracking = false
@@ -2911,7 +2949,7 @@ class MainActivity : ComponentActivity() {
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         // 每次按下都是新的一拖：上一拖没付完的零头不能带过来。
-                        scrollLines.reset()
+                        consoleView.resetScrollAccumulator()
                         scrolled = false
                         tracking = true
                         downX = event.x
@@ -2938,22 +2976,20 @@ class MainActivity : ComponentActivity() {
                         if (tracking) {
                             // 交来的是**相邻两个 MOVE 之间**的增量，不是一共滑了多少：慢速拖动
                             // 每段都不到半行高，逐段四舍五入会一路算成 0 ⇒ 手指推了半屏、画面一格不动
-                            // （2026-10-29 真机「无法向上滑」）。零头交给 [ScrollLineAccumulator] 攒着，
-                            // 攒够一行付一行。
-                            val rows = scrollLines.add(event.y - lastY, consoleView.lineHeightPx())
+                            // （2026-10-29 真机「无法向上滑」）。零头由 View 的滚动入口攒着、攒够一行
+                            // 付一行（换算与结转见 CanvasConsoleView.scrollByPixels / ScrollEntry）。
+                            // 手指下移（dy > 0）= 内容跟着往下 = 把上面的旧行拉回视野（回看更早），
+                            // 手指上移反之 —— 与安卓原生滚动的「跟手」一致，也与
+                            // [TouchGestureController.Action.Scroll] 那一路同向。这里交裸位移、
+                            // **不能**取负（2026-11-02 那版留着的老取负把方向整条翻反了）。
+                            val rows = consoleView.scrollByPixels(event.y - lastY, consoleView.lineHeightPx())
                             lastY = event.y
                             lastX = event.x
                             if (rows != 0) {
                                 // 付过滚动就不再是点击：长按提示取消，抬手也不补点击。
                                 scrolled = true
                                 consoleView.removeCallbacks(longPressTick)
-                                Log.i("EratwGest", "scrollRows($rows) carryPx=${scrollLines.carry()}")
-                                // 手指下移（dy > 0）= 内容跟着往下 = 把上面的旧行拉回视野（回看更早），
-                                // 手指上移反之 —— 与安卓原生滚动的「跟手」一致，也与
-                                // [TouchGestureController.Action.Scroll] 那一路同向。
-                                // 这里**不能**取负：累加器吃的就是裸手指位移，读数已与
-                                // `scrollRows` 同号（2026-11-02 那版留着的老取负把方向整条翻反了）。
-                                consoleView.scrollRows(rows)
+                                Log.i("EratwGest", "scrollRows($rows)")
                             }
                         }
                     }
@@ -3557,6 +3593,18 @@ class MainActivity : ComponentActivity() {
         // WIRE-5：当前等待请求的宏预填开关镜像进壳层（单一来源 = InputRequest.macroEnabled；
         // state.macroEnabled 由 InputBarState.of 从 pending.macroEnabled 推导，壳层不另存真源）。
         shell.macroEnabled = state.macroEnabled
+        // IME 单主（W4B A2）：每帧推导一次，且**必须**在下面 250ms 节流早退之前 —— 那一段每帧
+        // 早退，放后面会让键盘归属慢一拍。TAKEOVER 时输入条不再建可获焦节点（ShellUi 侧只读），
+        // 这里顺手把旧的聚焦态收掉：留着的话 Compose 重组仍会把键盘弹回来。回到 INPUT_BAR
+        // 不主动抢焦点（玩家点输入框照旧弹，与旧行为一致）。
+        val imeOwner = ImeOwnerPolicy.of(
+            hasHost = host != null,
+            takeoverActive = hybridController.isCoveringOriginalDraw(),
+        )
+        if (imeOwner != shell.imeOwner) {
+            shell.imeOwner = imeOwner
+            if (imeOwner == ImeOwner.TAKEOVER) shell.inputFocused = false
+        }
 
         val now = android.os.SystemClock.uptimeMillis()
         // 等待页身份变了 ⇒ **当帧**重扫，不吃 250ms 节流（2026-11-12 泡茶子选单案）。

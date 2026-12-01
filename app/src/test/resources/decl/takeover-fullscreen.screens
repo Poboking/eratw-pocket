@@ -1,0 +1,8 @@
+RT2SCREENS/1
+package example.takeover_fullscreen
+count 1
+takeover="fullscreen"
+screen takeover.full
+match * 4 0
+claim panel "" -1 panel 10 swallow info_card 6
+end

@@ -8,6 +8,7 @@ import com.eratw.port.core.mod.DecisionPipeline
 import com.eratw.port.core.mod.DecisionState
 import com.eratw.port.core.mod.DecisionStateCodec
 import com.eratw.port.core.mod.JobSchedulerSnapshot
+import com.eratw.port.core.mod.MilestoneRegistry
 import com.eratw.port.core.mod.JobSchedulerStateCodec
 import com.eratw.port.core.mod.ModRuntimeHost
 import com.eratw.port.core.proc.DatingForensics
@@ -289,8 +290,12 @@ internal class ModArbitrationRound(
  */
 internal class ModWitnessFrameReader(private val store: VariableStore) {
 
-    /** 读一帧并就地构建回合级 [InteractionContext]（`ModInteractionWire.runTurnFrame` 消费）。 */
-    fun readContext(): InteractionContext {
+    /**
+     * 读一帧并就地构建 [InteractionContext]（`ModInteractionWire.runTurnFrame` /
+     * `runComFrame` 消费；[interactionId] 区分回合级 `host.turn` 与 COM 级 `host.com`，
+     * 帧内容口径完全一致）。
+     */
+    fun readContext(interactionId: String = ModInteractionWire.TURN_INTERACTION_ID): InteractionContext {
         val day = read { store.readInt(DAY_VAR, longArrayOf(0L)) }
         val charaCount = runCatching { store.characters.count }.getOrDefault(0)
         val target = read { store.readInt(TARGET_VAR, longArrayOf(0L)) } ?: -1L
@@ -312,7 +317,7 @@ internal class ModWitnessFrameReader(private val store: VariableStore) {
             put(ModInteractionWire.WITNESS_COUNT_KEY, witnesses.size.toString())
         }
         return InteractionContext(
-            interactionId = ModInteractionWire.TURN_INTERACTION_ID,
+            interactionId = interactionId,
             // 引擎侧没有「玩家角色」的扩展实体身份可传（EntityId 是 pkgShortId+generation+
             // handleSlot 打包值，不是 chara 行号）——与输入触发同款只能 NULL。
             actor = EntityId.NULL,
@@ -395,3 +400,34 @@ internal fun charaReservationAlive(kernel: IEntityKernel): (ReservationKey) -> B
 // 私有作用域与 regbin helper 组同区：object 内函数数已贴 detekt TooManyFunctions 阈值
 // （regbin helper 组既有注释的同一口径），源头修法同源；均为无状态纯过程。
 // ---------------------------------------------------------------------------
+
+/**
+ * 实体里程碑的日变节拍（FAMILY-READY M5 实体里程碑波）：页边界调 [onBoundary]，只有
+ * `DAY` 变了才跑一轮 [MilestoneRegistry.sweep]（同日多拍零成本；先闸后建——无注册
+ * handler 时连角色枚举都不发生）。读数落日志面一行（取证面，非玩家可见文案）。
+ *
+ * 线程：只许 VM 线程（页边界）；registry 的失败隔离在 core 侧。
+ */
+internal class MilestoneDayWire(
+    private val registry: MilestoneRegistry,
+    private val store: VariableStore,
+    private val logSink: (String) -> Unit,
+) {
+    private var lastSweptDay: Long? = null
+
+    /** 页边界调用：日变才扫。返回本轮派发次数（0 = 未触发）。 */
+    fun onBoundary(day: Long): Int {
+        var dispatched = 0
+        if (registry.hasHandlers && lastSweptDay != day) {
+            lastSweptDay = day
+            dispatched = registry.sweep(store, day)
+            logSink("mod.milestone day=$day dispatched=$dispatched")
+        }
+        return dispatched
+    }
+
+    /** 读档/重装后重置日变锚（下一次边界视为日变）。 */
+    fun reset() {
+        lastSweptDay = null
+    }
+}

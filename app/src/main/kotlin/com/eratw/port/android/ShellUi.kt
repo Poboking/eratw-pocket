@@ -128,6 +128,7 @@ import com.eratw.port.android.ui.design.ShellSpace
 import com.eratw.port.android.ui.design.ShellType
 import com.eratw.port.android.ui.design.ShellMotion
 import com.eratw.port.android.portrait.PortraitShellContent
+import com.eratw.port.platform.input.ImeOwner
 import com.eratw.port.platform.input.InputBarState
 import com.eratw.port.render.canvas.CanvasConsoleView
 import com.eratw.port.render.input.MacroKeys
@@ -217,6 +218,15 @@ class ShellState {
      * 玩家打了 5 秒拼音就被收掉输入条。
      */
     var inputFocused by mutableStateOf(false)
+
+    /**
+     * 壳层 IME 所有权（W4B IME 单主）—— 每帧由宿主推导，Compose 侧只读。
+     *
+     * 缺省 [ImeOwner.INPUT_BAR] = 旧行为（点输入框才由 Compose 内建弹键盘）；
+     * [ImeOwner.TAKEOVER] 时 [EratwShell] 不建可获焦输入节点（[InputBar] 跳过
+     * `OutlinedTextField`），但提交按钮与 `onSubmit` 链保持不变。
+     */
+    var imeOwner: ImeOwner by mutableStateOf(ImeOwner.INPUT_BAR)
 
     /** 右侧选项栏是否展开（设置旁螺旋图标控制，状态持久化到 `UiPrefs`）。 */
     var railVisible by mutableStateOf(true)
@@ -1251,6 +1261,14 @@ fun EratwTheme(content: @Composable () -> Unit) {
 }
 
 /**
+ * [ImeOwner.TAKEOVER] 时输入条是否还允许建文本框节点。
+ *
+ * 纯函数：TAKEOVER ⇒ false（不建可获焦节点 ⇒ 无键盘弹出路径）；INPUT_BAR / NONE ⇒
+ * true（逐位回旧行为）。提交按钮不走这道闸。
+ */
+internal fun inputBarTextFieldAllowed(owner: ImeOwner): Boolean = owner != ImeOwner.TAKEOVER
+
+/**
  * 游戏壳：画面（AndroidView）+ 可收起的右侧选项栏 + 自动隐藏输入条 + 设置入口。
  *
  * 分区布局（2026-10-22 真机收口结论）：控制台在上、底栏在下**各占一块**；
@@ -1667,6 +1685,7 @@ fun EratwShell(
                     state = state,
                     onSubmit = onSubmit,
                     onInputChanged = onInputChanged,
+                    textFieldAllowed = inputBarTextFieldAllowed(state.imeOwner),
                 )
             }
         }
@@ -2015,6 +2034,8 @@ private fun InputBar(
     state: ShellState,
     onSubmit: (String) -> Boolean,
     onInputChanged: (String) -> Unit = {},
+    /** false = TAKEOVER 档：不建文本框节点；提交按钮仍保留（唯一提交路是 onSubmit）。 */
+    textFieldAllowed: Boolean = true,
 ) {
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -2061,44 +2082,46 @@ private fun InputBar(
             }
             Spacer(Modifier.width(6.dp))
         }
-        OutlinedTextField(
-            value = state.input,
-            onValueChange = {
-                state.input = it
-                onInputChanged(it)
-            },
-            modifier = Modifier
-                .weight(1f)
-                .onFocusChanged { state.inputFocused = it.isFocused }
-                .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown &&
-                        (event.key == Key.Enter || event.key == Key.NumPadEnter)
-                    ) {
-                        doSubmit()
-                        true
-                    } else {
-                        false
-                    }
+        if (textFieldAllowed) {
+            OutlinedTextField(
+                value = state.input,
+                onValueChange = {
+                    state.input = it
+                    onInputChanged(it)
                 },
-            placeholder = { Text(state.hint, color = EratwInk.textMuted(), style = ShellType.Body) },
-            singleLine = true,
-            // 输入区的字样只取壳层字阶：系统主题的 typography 默认字阶与本壳层不是一族 ——
-            // 壳层没有装配自己的 M3 主题，混用会让输入框文字与旁边按钮不成一族。
-            textStyle = ShellType.Body.copy(color = EratwInk.text()),
-            keyboardOptions = KeyboardOptions(
-                keyboardType = if (state.numberKeyboard) KeyboardType.Number else KeyboardType.Text,
-                imeAction = ImeAction.Done,
-            ),
-            // 有些输入法把「完成」报成 Go/Send；三条都接，配合 250ms 冷却不会重复提交。
-            keyboardActions = KeyboardActions(
-                onDone = { doSubmit() },
-                onGo = { doSubmit() },
-                onSend = { doSubmit() },
-            ),
-            shape = ShellShape.Chip,
-            // 输入框配色只在 ShellField 里定义一份（四挡齐备），本处不再自写色值。
-            colors = ShellField.outlined(),
-        )
+                modifier = Modifier
+                    .weight(1f)
+                    .onFocusChanged { state.inputFocused = it.isFocused }
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown &&
+                            (event.key == Key.Enter || event.key == Key.NumPadEnter)
+                        ) {
+                            doSubmit()
+                            true
+                        } else {
+                            false
+                        }
+                    },
+                placeholder = { Text(state.hint, color = EratwInk.textMuted(), style = ShellType.Body) },
+                singleLine = true,
+                // 输入区的字样只取壳层字阶：系统主题的 typography 默认字阶与本壳层不是一族 ——
+                // 壳层没有装配自己的 M3 主题，混用会让输入框文字与旁边按钮不成一族。
+                textStyle = ShellType.Body.copy(color = EratwInk.text()),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = if (state.numberKeyboard) KeyboardType.Number else KeyboardType.Text,
+                    imeAction = ImeAction.Done,
+                ),
+                // 有些输入法把「完成」报成 Go/Send；三条都接，配合 250ms 冷却不会重复提交。
+                keyboardActions = KeyboardActions(
+                    onDone = { doSubmit() },
+                    onGo = { doSubmit() },
+                    onSend = { doSubmit() },
+                ),
+                shape = ShellShape.Chip,
+                // 输入框配色只在 ShellField 里定义一份（四挡齐备），本处不再自写色值。
+                colors = ShellField.outlined(),
+            )
+        }
         Spacer(Modifier.width(8.dp))
         Button(
             onClick = { doSubmit() },

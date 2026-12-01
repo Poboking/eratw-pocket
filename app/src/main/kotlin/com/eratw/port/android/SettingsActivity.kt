@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -71,7 +70,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -92,6 +90,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.RoundRect
@@ -130,6 +129,8 @@ import com.eratw.port.android.ui.design.ShellField
 import com.eratw.port.android.ui.design.ShellMotion
 import com.eratw.port.android.ui.design.ShellPress
 import com.eratw.port.android.ui.design.ShellProgress
+import com.eratw.port.android.ui.design.ShellRadioRow
+import com.eratw.port.android.ui.design.ShellRadioRowStyle
 import com.eratw.port.android.ui.design.ShellShape
 import com.eratw.port.android.ui.design.ShellSkeletonRow
 import com.eratw.port.android.ui.design.ShellSpace
@@ -189,6 +190,8 @@ import com.eratw.port.android.market.MarketUpdateFailure
 import com.eratw.port.android.market.MarketUpdateReport
 import com.eratw.port.android.market.MarketEndpointUi
 import com.eratw.port.android.market.MarketGameBridge
+import com.eratw.port.android.market.MarketGameEffect
+import com.eratw.port.android.market.MarketGameState
 import com.eratw.port.android.market.MarketImportsLedger
 import com.eratw.port.android.market.MarketIndexState
 import com.eratw.port.android.market.MarketOptimistic
@@ -212,7 +215,6 @@ import com.eratw.port.android.ui.EratwFilledButton
 import com.eratw.port.android.ui.EratwGhostButton
 import com.eratw.port.android.ui.EratwGhostTone
 import com.eratw.port.android.ui.EratwInk
-import com.eratw.port.render.font.BundledFontFamilies
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1764,12 +1766,14 @@ class SettingsActivity : ComponentActivity() {
     ): MarketViewModel.MarketSnapshot = runCatching {
         val index = service.indexState()
         val packs = (index as? MarketIndexState.Ok)?.index?.packs ?: emptyList()
+        val installed = service.installed()
         MarketOptimistic.snapshotOf(
             index = index,
             updates = packs.associate { MarketViewModel.indexRowKey(it) to service.updateCheck(it) },
-            installed = service.installed(),
+            installed = installed,
             installedBytes = service.installedBytes(),
             endpoint = service.endpoint(),
+            gameState = marketGameStateOf(installed),
         )
     }.getOrElse { e ->
         Log.w(TAG, "市场：本地快照读取失败（按失败句呈现）", e)
@@ -1779,6 +1783,26 @@ class SettingsActivity : ComponentActivity() {
             installed = emptyList(),
             installedBytes = 0L,
             endpoint = MarketContract.DEFAULT_INDEX_URL,
+        )
+    }
+
+    /**
+     * 已装行的游戏侧生效态（C3 双状态）：台账末条（谁被装进过游戏、哪个包身份）+ `mods/rt2`
+     * 产物在盘，判定收口在 [MarketGameEffect]（纯函数，定向单测钉死）。
+     *
+     * 台账读不出 / 桥未装配 = 空表：行内状态留空（不知道就不说话），不因为一个附加读数把
+     * 整个市场页判成读取失败。
+     */
+    private fun marketGameStateOf(installed: List<InstalledPack>): Map<String, MarketGameState> {
+        val records = marketImportsLedger?.let { ledger ->
+            runCatching { ledger.all() }
+                .onFailure { e -> Log.w(TAG, "市场：游戏侧生效态的台账读不出（行内状态留空）", e) }
+                .getOrNull()
+        } ?: return emptyMap()
+        return MarketGameEffect.of(
+            installed = installed,
+            records = records,
+            rt2Dir = ModRuntimeAssembly.manifestDirFor(gameRootFile),
         )
     }
 
@@ -1961,6 +1985,14 @@ class SettingsActivity : ComponentActivity() {
             ),
             copy,
         )
+        // C3 双状态：装库（可能连同自动桥）同时改了「库内版本」与「游戏侧产物」两条事实，
+        // 乐观行只是显示先行 —— 再读一次盘面落已装面，否则行内生效态与占用要等下次手动
+        // 刷新才对得上。service 缺位 = 市场未装配（此函数不会被调），兜底跳过。
+        marketService?.let { service ->
+            runCatching {
+                marketPost(MarketUiEvent.InstalledRevalidated(marketLocalSnapshot(service, copy)), copy)
+            }.onFailure { e -> Log.w(TAG, "市场：装库后的已装面重读失败（保留乐观读数）", e) }
+        }
     }
 
     /**
@@ -3309,6 +3341,12 @@ private fun SettingsScreen(
     // 混合覆盖层总开关（HYBRID-UI-1，默认关 = 100% 原版控制台）：随改随存，**返回游戏立刻生效**
     // （MainActivity.onResume 热切：开态下一帧起叠槽位，关态当场清空节点与命中闸、零开销）。
     var hybridUiEnabled by remember { mutableStateOf(UiPrefs.hybridUiEnabled(context)) }
+    // 叙事译文叠层开关（NARR-1 批次 2c，默认关）：开 = 下一局起 console 打印先查预译缓存，
+    // miss 静默回退原文；关 = 打印链保持原版逐字节输出。
+    var narrTranslationEnabled by remember { mutableStateOf(UiPrefs.narrTranslationEnabled(context)) }
+    // 声明式渲染逐包开关（RENDER-OPEN，默认全开）：存的是「关闭名册」，随改随存。总闸仍是
+    // hybridUiEnabled —— 总闸关时卡片整块不渲染，名册读都不读。
+    var renderOpenDisabled by remember { mutableStateOf(UiPrefs.readRenderOpenDisabledPackages(context)) }
     // 逐帧诊断记录（玩家取证通道，默认关）：开 = 回到游戏画面后每帧记一条版面事实，
     // 「分享诊断」时整段进报告；关 = 立刻摘掉并清空环（当场生效，不必等回游戏）。
     var frameTrace by remember { mutableStateOf(UiPrefs.frameTraceEnabled(context)) }
@@ -3421,6 +3459,12 @@ private fun SettingsScreen(
                 val rt2Dir = ModEnablement.rt2Dir(modManageRoot)
                 // marker 是唯一真源：逐项写盘，任何一项失败就把该行回滚成旧值（与单项同口径）。
                 val failed = allowed.filterNot { ModEnablement.setEnabled(rt2Dir, it, enabled) }
+                // 「重开生效」标记的口径是**有任意一项启停成功**就置位（单项路径同判据：写成功才置）：
+                // 部分失败时成功的那几项盘面已经变了，当前局仍跑旧装配，返回游戏必须照常询问；
+                // 全失败 = 盘面没动，才不置。
+                if (modBatchRestartPending(allowed.size, failed.size)) {
+                    UiPrefs.setModRestartPending(context)
+                }
                 if (failed.isNotEmpty()) {
                     val failedSet = failed.toHashSet()
                     val oldEnabled = before.mods.associate { it.packageId to it.enabled }
@@ -3434,8 +3478,6 @@ private fun SettingsScreen(
                         },
                     )
                     Toast.makeText(context, text.modManageToggleFailed, Toast.LENGTH_LONG).show()
-                } else {
-                    UiPrefs.setModRestartPending(context)
                 }
                 // 无论部分失败还是全成，盘面都动过 ⇒ 排一次重扫对齐读数（只排一次）。
                 modScanRequest += 1
@@ -3730,6 +3772,13 @@ private fun SettingsScreen(
                                                 UiPrefs.setHybridUiEnabled(context, enabled)
                                             },
                                         ),
+                                        narrTranslation = SwitchUi(
+                                            checked = narrTranslationEnabled,
+                                            onChange = { enabled ->
+                                                narrTranslationEnabled = enabled
+                                                UiPrefs.setNarrTranslationEnabled(context, enabled)
+                                            },
+                                        ),
                                         modRuntime = SwitchUi(
                                             checked = modRuntime,
                                             onChange = { enabled ->
@@ -3744,6 +3793,21 @@ private fun SettingsScreen(
                                                 UiPrefs.setInputKnobFraction(context, f)
                                             },
                                         ),
+                                    )
+                                }
+                                // 声明式渲染接管（§7-5 单包管理）：独立卡片，判断全在 RenderOpenManage，
+                                // 读数口未安装（旧包 / 总闸关）时卡片整块不渲染，与从前逐像素一致。
+                                val renderOpenRows = RenderOpenStatusEntry.read()
+                                if (renderOpenRows != null) item(key = "ui-render-open") {
+                                    RenderOpenManageCard(
+                                        text = text,
+                                        rows = renderOpenRows,
+                                        disabledPackages = renderOpenDisabled,
+                                        onToggle = { packageId, enabled ->
+                                            UiPrefs.setRenderOpenPackageEnabled(context, packageId, enabled)
+                                            renderOpenDisabled =
+                                                UiPrefs.readRenderOpenDisabledPackages(context)
+                                        },
                                     )
                                 }
                                 // 画面左右留白居中（圆屏适配）：独立卡片，复用既有共用件，不改 ControlCard 形参。
@@ -3965,11 +4029,11 @@ private fun SettingsScreen(
 
                                 // 已安装 Mod（2026-11-26 从「移植版」档整体迁入本档）：玩家进 Mod
                                 // 档先看「装了什么、哪些没生效」，再谈导入与素材。清单只是盘上
-                                // `mods/rt2/` 的镜像（manifest + `.off` 标记），进页扫一次、每次切换
-                                // 开关后重扫；界面不做乐观更新，失败只弹提示。紧随其后的运行读数 /
-                                // 诊断 / 信任 / 代码包 / 加载顺序共用同一次扫描，保证「列表 N / 摘要 M」
-                                // 不分叉。RT2-GATE-OPEN 起卡尾还有只读诊断摘要 + 复制（读数与
-                                // `DevToolsHost.modgate` 同源 [ModGateDiagnostics]）。
+                                // `mods/rt2/` 的镜像（manifest + `.off` 标记），进页在 IO 线程扫一次；
+                                // 启停 / 卸载先本地更新、盘面失败回滚，成功只排一次异步重扫。紧随其后的
+                                // 运行读数 / 诊断 / 信任 / 代码包 / 加载顺序共用同一次扫描，保证
+                                // 「列表 N / 摘要 M」不分叉。只读诊断摘要在紧随其后的独立诊断卡里
+                                // （读数与 `DevToolsHost.modgate` 同源 [ModGateDiagnostics]）。
                                 item(key = "ui-mod-manage") {
                                     ModManageCard(
                                         text = text,
@@ -4525,12 +4589,15 @@ private fun LanguageCard(
         SectionTitle(text.languageTitle)
         Text(text.languageHint, color = UiColors.TextMuted, style = ShellType.Label)
         Spacer(Modifier.height(4.dp))
-        SettingsLanguage.entries.forEach { option ->
-            RadioChoiceRow(
-                selected = language == option,
-                label = option.nativeName,
-                onClick = { onLanguageChange(option) },
-            )
+        Column(modifier = Modifier.selectableGroup()) {
+            SettingsLanguage.entries.forEach { option ->
+                ShellRadioRow(
+                    selected = language == option,
+                    label = option.nativeName,
+                    style = ShellRadioRowStyle(accent = LocalZoneAccent.current),
+                    onClick = { onLanguageChange(option) },
+                )
+            }
         }
     }
 }
@@ -5711,15 +5778,16 @@ private fun CreditsList(caption: String, items: List<String>) {
         style = ShellType.Caption,
         modifier = Modifier.padding(bottom = 6.dp),
     )
-    Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-        Box(
-            modifier = Modifier
-                .width(2.dp)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(1.dp))
-                .background(LocalZoneAccent.current.copy(alpha = 0.35f)),
-        )
-        Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
+    // 左竖条按块高自绘，不用 `height(IntrinsicSize.Min)`：外层是 verticalScroll 的 Column，
+    // 内在高度会按 minWidth=0 量（每字一行），长署名串能把内在高度顶穿 Compose 262143px
+    // 的约束上限而崩（与 ModImportUi 的 ca3cc3bd 同型）。
+    val accent = LocalZoneAccent.current
+    Row(
+        modifier = Modifier.fillMaxWidth().drawBehind {
+            drawRect(accent.copy(alpha = 0.35f), size = Size(2.dp.toPx(), size.height))
+        },
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
             items.forEachIndexed { index, credit ->
                 Text(
                     text = credit,
@@ -5782,51 +5850,6 @@ private class DiagLine(val text: String, val ok: Boolean)
 private fun oneLine(text: String): String {
     val flat = text.replace('\n', ' ').replace('\r', ' ').trim()
     return if (flat.length <= 60) flat else flat.take(60) + "…"
-}
-
-/** 字号与正文字体：两件都影响长文本阅读，独立成卡，方便在宽屏里和操作卡并排。 */
-@Composable
-private fun FontCard(
-    text: SettingsStrings,
-    fontColumns: Int,
-    onFontColumns: (Int) -> Unit,
-    fontName: String,
-    onFontName: (String) -> Unit,
-) {
-    CollapsibleSettingsCard(title = text.fontTitle, hint = text.fontSizeLabel) {
-        UiPrefs.FONT_COLUMN_OPTIONS.forEach { option ->
-            RadioChoiceRow(
-                selected = fontColumns == option.columns,
-                label = text.fontColumnLabel(option.columns),
-                hint = text.fontColumnHint(option.columns),
-                onClick = { onFontColumns(option.columns) },
-            )
-        }
-        HorizontalDivider(color = UiColors.Border, modifier = Modifier.padding(vertical = 8.dp))
-        // 正文字体（GFX-12 换字体波）：选择项来自 BundledFontFamilies.SELECTABLE ——
-        // 表里每个族的覆盖/宽度口径都有实测读数；当前九族全部可选，默认族排第一。
-        PrefCaption(text.fontFamilyLabel)
-        val currentFamily = BundledFontFamilies.resolve(fontName)
-        BundledFontFamilies.SELECTABLE.forEach { family ->
-            RadioChoiceRow(
-                selected = currentFamily.id == family.id,
-                label = family.displayName,
-                // 显示**字数覆盖**（按语料实际出现次数加权）而不是码点种类覆盖：
-                // 后者会骗人（Ark 与 Fusion 种类只差 10 个，缺字数却差 5.8 倍）。
-                hint = text.fontNote(family.id, family.note) + " · " + text.coverage(
-                    String.format(java.util.Locale.ROOT, "%.2f", family.occurrenceCoverage * 100),
-                ),
-                hintMaxLines = 3,
-                onClick = { onFontName(family.family) },
-            )
-        }
-        Text(
-            text = text.fontRestartHint,
-            color = UiColors.TextMuted,
-            style = ShellType.Label,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-    }
 }
 
 /**
@@ -5939,6 +5962,7 @@ private fun ControlCard(
     commandEndWait: SwitchUi,
     busyIndicator: SwitchUi,
     hybridUiEnabled: SwitchUi,
+    narrTranslation: SwitchUi,
     modRuntime: SwitchUi,
     knob: ControlCardKnobUi,
 ) {
@@ -5946,14 +5970,18 @@ private fun ControlCard(
         // 选项按钮大小：右栏的栏宽/按钮高/标题字号一起变（几何表在 ShellUi.railMetricsOf）。
         // 底下那条预览用同一条绘制通路画，所以「选完看到什么就是什么」。
         PrefCaption(text.railSizeLabel)
-        UiPrefs.RailButtonSize.entries.forEach { size ->
-            RadioChoiceRow(
-                selected = rail.buttonSize == size,
-                label = text.railLabel(size),
-                hint = text.railHint(size),
-                hintMaxLines = 3,
-                onClick = { rail.onButtonSize(size) },
-            )
+        Column(modifier = Modifier.selectableGroup()) {
+            UiPrefs.RailButtonSize.entries.forEach { size ->
+                ShellRadioRow(
+                    selected = rail.buttonSize == size,
+                    label = text.railLabel(size),
+                    style = ShellRadioRowStyle(
+                        supportingText = text.railHint(size),
+                        accent = LocalZoneAccent.current,
+                    ),
+                    onClick = { rail.onButtonSize(size) },
+                )
+            }
         }
         RailSizePreview(
             // 预览与右栏同一条绘制通路，连系统字体缩放这一刀也一起照上：
@@ -6017,16 +6045,20 @@ private fun ControlCard(
         HorizontalDivider(color = UiColors.Border, modifier = Modifier.padding(vertical = 8.dp))
         // 底边抓手位置（输入栏的手势条）：三档，避免必须靠拖动来调位置
         PrefCaption(text.knobLabel)
-        listOf(
+        val knobChoices = listOf(
             0.12f to text.knobLeft,
             0.5f to text.knobCenter,
             0.97f to text.knobRight,
-        ).forEach { (fraction, label) ->
-            RadioChoiceRow(
-                selected = kotlin.math.abs(knob.at - fraction) < 0.05f,
-                label = label,
-                onClick = { knob.onPick(fraction) },
-            )
+        )
+        Column(modifier = Modifier.selectableGroup()) {
+            knobChoices.forEach { (fraction, label) ->
+                ShellRadioRow(
+                    selected = kotlin.math.abs(knob.at - fraction) < 0.05f,
+                    label = label,
+                    style = ShellRadioRowStyle(accent = LocalZoneAccent.current),
+                    onClick = { knob.onPick(fraction) },
+                )
+            }
         }
         HorizontalDivider(color = UiColors.Border, modifier = Modifier.padding(vertical = 8.dp))
         SwitchRow(
@@ -6085,6 +6117,14 @@ private fun ControlCard(
             hint = text.hybridUiHint,
             checked = hybridUiEnabled.checked,
             onCheckedChange = hybridUiEnabled.onChange,
+        )
+        // 叙事译文叠层（NARR-1 批次 2c，默认关）：开 = 打印先查预译缓存、miss 静默回退原文；
+        // 译文不进存档。翻译源未接入前开启无可见变化（提示已写明）。
+        SwitchRow(
+            title = text.narrTranslationTitle,
+            hint = text.narrTranslationHint,
+            checked = narrTranslation.checked,
+            onCheckedChange = narrTranslation.onChange,
         )
         // RT2 Mod 运行时（默认开，2026-11-17 主人裁定）：会话构造期参数，关态装配链一次
         // 都不进、磁盘都不碰；开 = 随包内置 Mod 才装载、活动 Mod 数据随存档写 `.rt2` 侧车。
@@ -6468,13 +6508,18 @@ private fun LaunchCard(
     onInstallStagedApk: () -> Unit,
 ) {
     CollapsibleSettingsCard(title = text.launchTitle, hint = text.loadingStyleLabel) {
-        UiPrefs.LoadingStyle.entries.forEach { style ->
-            RadioChoiceRow(
-                selected = loadingStyle == style,
-                label = text.loadingLabel(style),
-                hint = text.loadingHint(style),
-                onClick = { onLoadingStyle(style) },
-            )
+        Column(modifier = Modifier.selectableGroup()) {
+            UiPrefs.LoadingStyle.entries.forEach { style ->
+                ShellRadioRow(
+                    selected = loadingStyle == style,
+                    label = text.loadingLabel(style),
+                    style = ShellRadioRowStyle(
+                        supportingText = text.loadingHint(style),
+                        accent = LocalZoneAccent.current,
+                    ),
+                    onClick = { onLoadingStyle(style) },
+                )
+            }
         }
         HorizontalDivider(color = UiColors.Border, modifier = Modifier.padding(vertical = 8.dp))
         SwitchRow(
@@ -6818,42 +6863,6 @@ private fun RestoreDefaultsBody(text: SettingsStrings, onRestore: () -> Unit) {
         border = ShellButton.border(UiColors.Warn),
     ) {
         Text(text.restoreDefaultsButton, color = UiColors.Warn, style = ShellType.Body)
-    }
-}
-
-/**
- * 一行单选项：整行可点，RadioButton 本身不再吃第二次点击。
- *
- * 宽度交给 `weight`：在手机横屏的两列里，长提示会换行而不是把单选项挤出卡片。
- */
-@Composable
-private fun RadioChoiceRow(
-    selected: Boolean,
-    label: String,
-    hint: String? = null,
-    hintMaxLines: Int = 2,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(ShellShape.Tag)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 2.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected = selected, onClick = null)
-        Text(label, color = UiColors.Text, style = ShellType.Body, maxLines = 1)
-        if (hint != null) {
-            Text(
-                text = hint,
-                color = UiColors.TextMuted,
-                style = ShellType.Label,
-                maxLines = hintMaxLines,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 8.dp).weight(1f),
-            )
-        }
     }
 }
 
@@ -7235,6 +7244,16 @@ private class PendingImport(val members: List<Member>) {
     val fileName: String get() = representative.fileName
 }
 
+/**
+ * 批量启停是否需要置「重开生效」标记：只要有一项真的写盘成功，盘面就变了。
+ *
+ * 口径与单项路径一致（[UiPrefs.setModRestartPending] 的 KDoc：启停成功后置位，写失败说明
+ * 盘面没动）；批量路径此前只在「全成功」分支置位，部分失败时成功项盘面已变却不询问，
+ * 玩家返回游戏会以为改动已经生效。抽成纯判据便于单测（`ModSwitchCallSiteAnchorTest`）。
+ */
+internal fun modBatchRestartPending(allowedCount: Int, failedCount: Int): Boolean =
+    failedCount < allowedCount
+
 /** 把条目快照变成一次编辑请求（点开值按钮时调用，拿的是模型当前值）。 */
 private fun editRequestFor(entry: SettingsEntry, englishLabels: Boolean, text: SettingsStrings): EditRequest {
     val current = display(entry.currentValue)
@@ -7271,7 +7290,6 @@ private fun EditDialog(
     var selected by remember(request) { mutableStateOf(request.initial) }
     var error by remember(request) { mutableStateOf<String?>(null) }
     val isEnum = request.choices.isNotEmpty()
-    val choicePressSource = remember { MutableInteractionSource() }
 
     val confirm: () -> Unit = {
         val candidate = if (isEnum) selected else input
@@ -7298,23 +7316,16 @@ private fun EditDialog(
         ),
     ) {
         if (isEnum) {
-            request.choices.forEach { choice ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(ShellPress.tint(choicePressSource, UiColors.Accent))
-                        .clickable(
-                            interactionSource = choicePressSource,
-                            indication = null,
-                        ) { selected = choice }
-                        .padding(vertical = ShellSpace.CardGap),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(
+            // 枚举项与设置页单选行走同一副骨架：此前这里手拼 Row + RadioButton，整组共用
+            // 一个 interactionSource —— 按任意一行，整组一起泛色；换成共享行后每行各持一源。
+            Column(modifier = Modifier.selectableGroup()) {
+                request.choices.forEach { choice ->
+                    ShellRadioRow(
                         selected = selected == choice,
+                        label = choice,
+                        style = ShellRadioRowStyle(accent = LocalZoneAccent.current),
                         onClick = { selected = choice },
                     )
-                    Text(choice, color = EratwInk.text(), style = ShellType.Body)
                 }
             }
         } else {

@@ -221,6 +221,58 @@ class SettingsStrings private constructor(
         en = "Body font",
         ja = "本文フォント",
     )
+    /** 折起态标题下的当前配置摘要：{0} 档位名、{1} 字体族名、{2} 字数覆盖率。 */
+    val fontSummaryFormat: String = tr(
+        zh = "{0} · {1} · 覆盖 {2}%",
+        en = "{0} · {1} · {2}% coverage",
+        ja = "{0} · {1} · カバー {2}%",
+    )
+    /** 揭示标题行的读屏状态说明（展开 / 收起两句必须成对给，只给一半读屏会静默改口）。 */
+    val disclosureExpanded: String = tr(
+        zh = "已展开",
+        en = "Expanded",
+        ja = "展開済み",
+    )
+    val disclosureCollapsed: String = tr(
+        zh = "已收起",
+        en = "Collapsed",
+        ja = "折りたたみ済み",
+    )
+    /** 字体卡实物预览块的标题与三行样张（样张是「字形样本」，不是 UI 文案）。 */
+    val fontPreviewLabel: String = tr(
+        zh = "预览",
+        en = "Preview",
+        ja = "プレビュー",
+    )
+    /** 预览块右上角的格子口径：{0} 是当前档位的列数。 */
+    val fontPreviewGridNoteFormat: String = tr(
+        zh = "{0} 列",
+        en = "{0} columns",
+        ja = "{0} 列",
+    )
+    val fontPreviewSampleSentence: String = tr(
+        zh = "今夜月色真美，旅人。",
+        en = "The moon is beautiful tonight.",
+        ja = "今宵は月が綺麗ですね。",
+    )
+    /** 数字/单位样张：三语同文 —— 它测的是字形与宽度，不是译文。 */
+    val fontPreviewSampleDigits: String = tr(
+        zh = "体力 1200 気力 850 所持金 3000",
+        en = "体力 1200 気力 850 所持金 3000",
+        ja = "体力 1200 気力 850 所持金 3000",
+    )
+    /** 符号/框线样张：缺字最先翻车的地方，三语同文。 */
+    val fontPreviewSampleSymbols: String = tr(
+        zh = "「」『』（）【】■□◆◇…‥ー〜",
+        en = "「」『』（）【】■□◆◇…‥ー〜",
+        ja = "「」『』（）【】■□◆◇…‥ー〜",
+    )
+    /** 1:2 自证行下面的说明：两行等长才是严格 1:2。 */
+    val fontPreviewAlignNote: String = tr(
+        zh = "上 8 全角 / 下 16 半角：右端对齐即严格 1:2",
+        en = "8 full-width vs 16 half-width: aligned ends mean strict 1:2",
+        ja = "上 8 全角 / 下 16 半角：右端が揃えば厳密 1:2",
+    )
     val coverageFormat: String = tr(
         zh = "字数覆盖 {0}%",
         en = "text coverage {0}%",
@@ -1762,6 +1814,80 @@ class SettingsStrings private constructor(
             "オンにすると、キャラクタ作成やステータスバーなどの一部領域を新しいコンポーネントで描画します。" +
             "コンソールの文字表示と入力送信は従来の経路のままです。オリジナルの画面を見たいときはオフのままにしてください。",
     )
+
+    /** 「叙事译文叠层（试点）」开关标题（NARR-1 批次 2c，默认关；数据源未接）。 */
+    val narrTranslationTitle: String = tr(
+        zh = "叙事译文叠层（试点）",
+        en = "Narrative translation overlay (pilot)",
+        ja = "ナラティブ翻訳オーバーレイ（試験）",
+    )
+
+    /** 关 = 打印入口的叠层变换不挂（逐字节原版）；开 = 查预译缓存、没有译文就显示原文。 */
+    val narrTranslationHint: String = tr(
+        zh = "默认关。关闭时打印链保持原版逐字节输出。开启后，界面文字先查预译缓存，命中显示译文、" +
+            "没有译文时静默显示原文；译文不写入存档，关闭或卸载后立即回到原版文本。当前版本尚未内置翻译服务，" +
+            "开启后暂时没有可见变化，等翻译源接入即可生效。",
+        en = "Off by default. When off, printing stays byte-identical to the original. When on, on-screen text is " +
+            "looked up in the pre-translation cache: hits show the translation, misses silently show the original. " +
+            "Translations never enter save files and disappear as soon as the option is turned off or removed. " +
+            "No translation service is bundled in this version yet, so turning it on has no visible effect until a " +
+            "translation source is connected.",
+        ja = "既定はオフ。オフのときは印刷経路がオリジナルとバイト単位で一致します。オンにすると、画面の文字を先に" +
+            "事前翻訳キャッシュへ問い合わせ、ヒットすれば翻訳を、なければ静かに原文を表示します。翻訳はセーブデータに" +
+            "書き込まれず、オフまたは削除で直ちに原文へ戻ります。本バージョンには翻訳サービスが未搭載のため、" +
+            "オンにしても翻訳元が接続されるまで見た目の変化はありません。",
+    )
+
+    /**
+     * 「声明式渲染接管」卡片标题（RENDER-OPEN 试点；未安装读数口时整块不渲染）。
+     */
+    val renderOpenTitle: String = tr(
+        zh = "声明式渲染接管",
+        en = "Declarative rendering",
+        ja = "宣言型レンダリング",
+    )
+
+    /**
+     * 卡片副文案：说明接管范围与「关掉单个包」的后果。
+     *
+     * 语气对齐 [hybridUiTitle] 试点的说法：不承诺「新界面更好」，只交代哪些画、关掉会怎样。
+     */
+    val renderOpenHint: String = tr(
+        zh = "默认全部开启。这里列出所有声明接管界面的包；关掉某个包后，它的界面改回自己绘制，" +
+            "不影响其它包，也不影响控制台文字与操作提交。",
+        en = "All packages are on by default. This list shows every package that takes over UI drawing. " +
+            "Turning one off makes that package draw its own UI again, with no effect on other packages " +
+            "or on console text and input.",
+        ja = "既定はすべてオン。ここには描画の引き受けを宣言したパッケージが並びます。1 つをオフにすると、" +
+            "そのパッケージは自前の描画に戻ります。他のパッケージやコンソールの文字表示・入力送信には影響しません。",
+    )
+
+    /** 空态：一个申请接管的包都没有（装了带界面的 Mod 之后会在这里出现）。 */
+    val renderOpenEmpty: String = tr(
+        zh = "当前没有包申请接管界面。装了带界面的 Mod 后，这里会列出它们的名字。",
+        en = "No package has asked to take over the UI yet. Once a Mod with a UI is installed, its name appears here.",
+        ja = "現在、描画の引き受けを宣言したパッケージはありません。画面を持つ Mod を入れると、ここに名前が並びます。",
+    )
+
+    /** 冲突徽章模板（{0} = 同一挂点被几个包同时声明的计数）。 */
+    private val renderOpenConflictBadgeFormat: String = tr(
+        zh = "冲突 {0}",
+        en = "Conflict {0}",
+        ja = "競合 {0}",
+    )
+
+    /** 冲突徽章文案。 */
+    fun renderOpenConflictBadge(count: Int): String = fill(renderOpenConflictBadgeFormat, count)
+
+    /** 熔断徽章模板（{0} = 被熔断机制停掉的接管计数）。 */
+    private val renderOpenTombstoneBadgeFormat: String = tr(
+        zh = "熔断 {0}",
+        en = "Suspended {0}",
+        ja = "休止 {0}",
+    )
+
+    /** 熔断徽章文案。 */
+    fun renderOpenTombstoneBadge(count: Int): String = fill(renderOpenTombstoneBadgeFormat, count)
 
     /** 「Mod 运行时」总闸（RT2，默认开；会话构造期参数，改完重开一局生效）。 */
     val modRuntimeTitle: String = tr(
@@ -4272,6 +4398,13 @@ class SettingsStrings private constructor(
         150 -> col150Hint
         else -> col136Hint
     }
+
+    /** 字体卡折起态摘要：档位名 · 字体族名 · 字数覆盖率。 */
+    fun fontSummary(sizeLabel: String, family: String, percent: String): String =
+        fill(fontSummaryFormat, sizeLabel, family, percent)
+
+    /** 预览块的格子口径（当前档位的列数）。 */
+    fun fontPreviewGridNote(columns: Int): String = fill(fontPreviewGridNoteFormat, columns)
 
     /**
      * 竖屏档名：键只认 [UiPrefs.FONT_COLUMN_OPTIONS_PORTRAIT] 里的四档（50/62/75/90），

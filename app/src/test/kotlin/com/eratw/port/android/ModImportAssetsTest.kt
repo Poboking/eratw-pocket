@@ -465,17 +465,25 @@ class ModImportAssetsTest {
             "运行期资源目录后缀改了，导入期会落到读不到的目录：$source",
             text.contains("""ASSET_DIR_SUFFIX: String = ".assets""""),
         )
+        // 2026-11-30 改钉（规矩⑨）：EMBED v2（`018e1500a`）把读侧名字校验从 private 放宽成
+        // internal，好让 embedded 路由与同模块复用同一份实现。旧断言钉的是字面 `private`，
+        // 于是「校验还在、只是可见性变了」被判成「校验改了」。
+        // 新语义：函数必须仍存在于读侧且不得是 public（同模块复用可以，跨模块另开面不行）；
+        // 判据没有放松 —— 函数被删、被改名、或改成 public，仍然红。
         assertTrue(
-            "运行期名字校验改了，导入期会放行读侧拒收的名字：$source",
-            text.contains("private fun isValidResourceName(name: String): Boolean"),
+            "运行期名字校验改了或被公开成跨模块面，导入期会与读侧漂移：$source",
+            Regex("(private|internal) fun isValidResourceName\\(name: String\\): Boolean").containsMatchIn(text),
         )
+        // 同上一条：`018e1500a`（EMBED v2）同时把逐段校验放宽成 internal（embedded 路由复用同一份）。
+        // 判据不变：函数必须在、且不得成 public。
         assertTrue(
-            "运行期逐段校验改了，导入期会接受 .. 段/空段：$source",
-            text.contains("private fun isAllowedSegment(segment: String): Boolean"),
+            "运行期逐段校验改了或被公开成跨模块面，导入期会接受 .. 段/空段：$source",
+            Regex("(private|internal) fun isAllowedSegment\\(segment: String\\): Boolean").containsMatchIn(text),
         )
+        // 同前两条：`018e1500a`（EMBED v2）把单字符校验也放宽成 internal。判据不变。
         assertTrue(
-            "运行期单字符校验改了，导入期会放行控制字符/冒号：$source",
-            text.contains("private fun isAllowedNameChar(ch: Char): Boolean"),
+            "运行期单字符校验改了或被公开成跨模块面，导入期会放行控制字符/冒号：$source",
+            Regex("(private|internal) fun isAllowedNameChar\\(ch: Char\\): Boolean").containsMatchIn(text),
         )
     }
 
