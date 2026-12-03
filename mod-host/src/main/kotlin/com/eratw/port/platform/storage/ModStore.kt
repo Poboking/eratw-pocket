@@ -370,7 +370,14 @@ class ModStore(
             return null
         }
 
-        /** 文件名比较：先按 ASCII 折叠（大小写不敏感）比，再按原文比 —— 全程不碰 locale。 */
+        /**
+         * 文件名比较：先按 ASCII 折叠（大小写不敏感）比，长度不同按长度，**其余一律相等**。
+         *
+         * 末尾不能退回 `a.compareTo(b)`：那会让 `compareNames("a.ERB", "A.ERB") != 0`，
+         * 而全仓（扩展名判定、去重、[ModPackageIds.forSourceNames] 的排序）都假定本函数是
+         * 「大小写不敏感比较」。ext4 大小写敏感 ⇒ 玩家改个大小写重导就会多出一个包。
+         * 折叠后逐字符相等 = 同名，这就是文件名合同。
+         */
         fun compareNames(a: String, b: String): Int {
             val n = minOf(a.length, b.length)
             for (i in 0 until n) {
@@ -378,8 +385,7 @@ class ModStore(
                 val cb = foldCase(b[i])
                 if (ca != cb) return ca.compareTo(cb)
             }
-            if (a.length != b.length) return a.length - b.length
-            return a.compareTo(b)
+            return a.length - b.length
         }
 
         private val FORBIDDEN_CHARS = charArrayOf(':', '*', '?', '"', '<', '>', '|')

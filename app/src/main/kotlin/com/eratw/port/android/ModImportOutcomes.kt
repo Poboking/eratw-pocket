@@ -1,5 +1,7 @@
 package com.eratw.port.android
 
+import com.eratw.port.modhost.ModHostLog
+
 /**
  * 文件职责：导入链的**失败收口与包身份入口**——纯函数，不碰盘、不碰相位、不读配置。
  * 三处口子共用同一套「折成 [ModImportOutcome.Failed]」与「同集合重导 = 同 packageId」的口径，
@@ -26,13 +28,20 @@ internal fun ModImportController.packageIdFor(diskNames: List<String>): String =
 /**
  * 折成失败面。[cause] 可空：**预期内**的失败（加密包还没给密码）不发散栈——
  * 那是正常玩家流程，不是异常；其余一律带 cause 给取证。
+ *
+ * 取证走 [ModHostLog] 统一门面（壳层装配为 logcat 适配器），不再裸 `printStackTrace()`：
+ * 裸写 stderr 会绕过领域日志策略、把绝对路径与完整栈直接甩进 logcat，且桌面/真机两条
+ * 出口不一致。失败面（[ModImportOutcome.Failed] 的 message）仍只带玩家可读文案。
  */
 internal fun ModImportController.failed(
     kind: ModImportFailureKind,
     message: String,
     cause: Throwable? = null,
 ): ModImportOutcome.Failed {
-    cause?.printStackTrace()
+    cause?.let { ModHostLog.w(MOD_IMPORT_LOG_TAG, "导入失败 kind=$kind", it) }
     return ModImportOutcome.Failed(kind, message)
 }
+
+/** 导入链日志标签（与 [ModHostLog] 门面配套；集中一处避免各文件自造字符串）。 */
+internal const val MOD_IMPORT_LOG_TAG: String = "ModImport"
 

@@ -1,5 +1,6 @@
 package com.eratw.port.android.hybrid
 
+import com.eratw.port.android.ui.design.ShellThemeId
 import com.eratw.port.render.api.RenderNode
 import com.eratw.port.render.api.RenderTokenSet
 import com.eratw.port.render.canvas.ConsoleGridMetrics
@@ -132,6 +133,21 @@ data class HybridOverlayState(
     val slots: List<HybridFragmentSlot>,
     /** 本帧接管档位（缺省 OFF，既有构造点零改动）；宿主据此决定 BASE 层要不要铺不透明底色。 */
     val takeoverMode: TakeoverMode = TakeoverMode.OFF,
+    /**
+     * 本帧生效的壳层主题身份（作者声明的 wire 值归一后的结果）。
+     *
+     * null = 没包声明（或声明冲突 / 未知名字）⇒ 宿主按经典档渲染，与声明通道上线前的
+     * 像素输出逐位一致。身份词表属壳层，这里只带身份、不搬令牌集：令牌仍只经
+     * `currentShellTokens()` 一处读，避免出现第二份回落真值。
+     */
+    val themeId: ShellThemeId? = null,
+    /**
+     * 本帧屏指纹（控制器的 `buildScreenKey` 结果）；null = 未接线。
+     *
+     * 只给壳层「这张屏要不要整屏重排」用：`null` 与「非试点屏」同义 —— 试点作用域一律抑制，
+     * 于是接线漏了只会退回既有版式，不会把现代版式铺到不认识的屏上。
+     */
+    val screenKey: String? = null,
 ) {
 
     /**

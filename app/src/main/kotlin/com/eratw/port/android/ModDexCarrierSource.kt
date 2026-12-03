@@ -1,10 +1,14 @@
 package com.eratw.port.android
 
 import android.content.Context
+import com.eratw.port.android.market.JsonArray
+import com.eratw.port.android.market.JsonNode
 import com.eratw.port.android.market.JsonNumber
 import com.eratw.port.android.market.JsonObject
 import com.eratw.port.android.market.JsonString
 import com.eratw.port.android.market.MarketJson
+import com.eratw.port.core.mod.DeclaredPermissions
+import com.eratw.port.core.mod.ModPermission
 import com.eratw.port.modapi.EraMod
 import com.eratw.port.modapi.ModApi
 import java.io.File
@@ -61,8 +65,19 @@ internal const val DEX_MANIFEST_ENTRY_NAME: String = "manifest.json"
 /** dex 包内元数据的编译面键（与 eratw-pack.json 的 compiledSurface 键同名同语义，ADR-013 D2）。 */
 private const val DEX_META_COMPILED_SURFACE_KEY: String = "compiledSurface"
 
+/** dex 包内元数据的能力声明键（路 B S4：作者自述会用到什么；数组或分隔字符串两种写法都收）。 */
+private const val DEX_META_PERMISSIONS_KEY: String = "permissions"
+
 /** 元数据条目字节上限：与 eratw-pack.json 同量级的小 JSON，超限按「没有元数据」处理（不读进堆）。 */
 private const val DEX_META_MAX_ENTRY_BYTES: Int = PACK_META_MAX_ENTRY_BYTES
+
+/**
+ * 设置页只读面读得起的产物上限（64 MiB）：超过这个体积就当「读不到」。
+ *
+ * 装载链自己按流式 / 分块读整包没问题，但概览卡只为一行读数——把上百 MB 的包整体拉进堆，
+ * 在大存档的机器上等于拿设置页换 OOM。超限仍是**只展示**问题：不参与任何装载判定。
+ */
+private const val DEX_META_READ_MAX_ARTIFACT_BYTES: Long = 64L * 1024L * 1024L
 
 // 原因句单源在 [ModCodeCarrierReasons]（provider 与本类共用同一份载荷）。
 private const val REASON_META_INVALID: String = ModCodeCarrierReasons.META_INVALID
@@ -116,11 +131,18 @@ fun interface DexCarrierProvision {
 /**
  * dex 包内元数据的装载面字段（ADR-013 D1 `manifest.json`）。
  *
- * 只解析装载链要消费的四个键（packageId / version / compiledSurface / entrypoint）；
- * `apiVersion` / `minApi` / `requires` / `permissions` 本端不消费（前两者的真闸在 mod 实例
- * 自身——`EraMod.apiVersion` 经 core 版本门、`requires` 经 core 装载规划；permissions 的
- * 「只登记不强制」面 v1 未落，解析了也没有登记 sink，按 D1 的「多余字段忽略」口径跳过，
- * 不拒包）。未知键一律忽略（与 eratw-pack.json 的解析同口径，作者工具加注解不拒收）。
+ * 装载链**消费**四个键（packageId / version / compiledSurface / entrypoint）；
+ * `permissions` 只**登记**不消费（[declaredPermissions]，路 B S4：设置页多一行「声明能力」，
+ * 不进任何闸）；`apiVersion` / `minApi` / `requires` 的真闸在其他面（mod 实例自身经 core
+ * 版本门、`requires` 经 core 装载规划），本端不读。未知键一律忽略（与 eratw-pack.json 的
+ * 解析同口径，作者工具加注解不拒收）。
+ *
+ * ## permissions 的承载面（为什么 RT2 侧车没有它）
+ *
+ * 声明写在**dex 包内**的 `manifest.json` 里，属于包形态（D1），不是 RT2 文本线格式
+ * （`ManifestCodec` 的 RT2MANIFEST 前缀段表）——后者描述编译产物如何被引擎装载，与「作者
+ * 自述会用到什么」无关。所以本增量不碰 `ManifestCodec` / `ModuleDescriptor`：没有
+ * `permissions` 的包，产物编码逐字节不变；有声明的包也不改产物，只改设置页读数。
  */
 internal data class DexPackageMeta(
     /** 作者自述包名（缺失 / 形态非法 ⇒ null，调用方 fail-closed 拒载）。 */
@@ -131,6 +153,13 @@ internal data class DexPackageMeta(
     val compiledSurface: Int?,
     /** 入口类全名（缺失 / 空白 ⇒ null，调用方 fail-closed 拒载——没有入口就无法产出 EraMod）。 */
     val entrypoint: String?,
+    /**
+     * 作者自述的能力声明（缺字段 / 空数组 / 类型写错 ⇒ [DeclaredPermissions.EMPTY]）。
+     *
+     * **只登记不强制**：解析结果不进 [ModDexLoader] 的任何闸、不参与装载结论、不产生告警
+     * ——最多在设置页多一行「声明能力：…」（设置页经 [readDeclaredPermissions] 走同一解析单源）。
+     */
+    val declaredPermissions: DeclaredPermissions = DeclaredPermissions.EMPTY,
 )
 
 /**
@@ -151,8 +180,44 @@ internal fun parseDexPackageMeta(entry: ByteArray?): DexPackageMeta {
         compiledSurface = (obj.opt(DEX_META_COMPILED_SURFACE_KEY) as? JsonNumber)?.intValueOrNull()
             ?.takeIf { it in 0..PACK_META_MAX_COMPILED_SURFACE },
         entrypoint = (obj.opt("entrypoint") as? JsonString)?.value?.takeIf { it.isNotBlank() },
+        declaredPermissions = ModPermission.parseDeclared(permissionsEntries(obj.opt(DEX_META_PERMISSIONS_KEY))),
     )
 }
+
+/**
+ * `permissions` 节点的宽松取值：JSON 数组逐项取字符串（非字符串项丢弃）；单个字符串整条交给
+ * [ModPermission.parseDeclared] 按分隔符切；其余节点（数字 / 对象 / 布尔 / null / 缺字段）一律
+ * 当「没声明」返回空表。
+ *
+ * **任何形态都不拒包**（D1「多余字段忽略」口径 + 本波「只登记不强制」）：类型写错的包照常
+ * 装载，只是设置页显示「未声明」。
+ */
+private fun permissionsEntries(node: JsonNode?): List<String> = when (node) {
+    is JsonArray -> node.items.filterIsInstance<JsonString>().map { it.value }
+    is JsonString -> listOf(node.value)
+    else -> emptyList()
+}
+
+/**
+ * 设置页只读面用：直接从产物 zip 的 `manifest.json` 取能力声明（[parseDexPackageMeta] 是同一
+ * 解析单源，这里不另写一套 JSON 口径）。
+ *
+ * 返回 null = **读不到**（没有产物 / 体积超过 [DEX_META_READ_MAX_ARTIFACT_BYTES] / 读盘失败 / 坏 zip / [ModZipGuard.Rejected] / 包内没有
+ * `manifest.json`），与「读到了但没声明」（[DeclaredPermissions.EMPTY]）严格区分——设置页前者
+ * 显示「—」，后者显示「未声明」。本函数不抛异常、也不做身份自洽闸（那是装载链 readMeta 的
+ * 职责）：它只给概览卡提供一行读数，读不到就照缺数据的口径显示。
+ *
+ * 成本 = 一次整包读取 + 一次条目扫描；按包只在设置页概览卡重建时调用（不缓存）。
+ */
+internal fun readDeclaredPermissions(artifactFile: File?): DeclaredPermissions? =
+    artifactFile
+        ?.takeIf { it.length() <= DEX_META_READ_MAX_ARTIFACT_BYTES }
+        ?.let { file -> runCatching { file.readBytes() }.getOrNull() }
+        ?.let { zipBytes ->
+            runCatching { ModZip.fixedEntryBytes(zipBytes, DEX_MANIFEST_ENTRY_NAME, DEX_META_MAX_ENTRY_BYTES) }
+                .getOrNull()
+        }
+        ?.let { manifest -> parseDexPackageMeta(manifest).declaredPermissions }
 
 /**
  * dex 载体供给核心（纯 JVM；测试注入 factory 与总闸快照即可全跑）。

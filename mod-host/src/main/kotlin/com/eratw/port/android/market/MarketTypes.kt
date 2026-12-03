@@ -234,14 +234,25 @@ object MarketContract {
     /** 当前（也是唯一在用的）清单/索引 schema 版本。 */
     const val SCHEMA_VERSION = 1
 
-    /** 权威索引端点（gh-pages）。 */
-    const val DEFAULT_INDEX_URL = "https://poboking.github.io/kojo-market/index.json"
+    /**
+     * 权威索引端点（eratw 自己的注册表仓 gh-pages）。
+     *
+     * 2026-12 起从 kojo 的 `kojo-market` 切到本仓：两边同一套容器与清单契约，但上架审核、
+     * 作者面发布与 kind 面（mod-pack）都归 eratw 自己管。kojo 仓里现存的是 demo/测试包，
+     * 不存在真实口上包需要迁移的待办。
+     */
+    const val DEFAULT_INDEX_URL = "https://poboking.github.io/eratw-market/index.json"
 
-    /** 镜像回退端点（Worker R2 分发面，miss 时自回源 gh-pages）。 */
-    const val MIRROR_INDEX_URL = "https://market.362573581.xyz/index.json"
+    /**
+     * 镜像回退端点：eratw 自己的 Worker（代理 gh-pages，带边缘缓存）。
+     *
+     * 大陆直连 `github.io` 不稳，这条是程序的第二侯选；两路内容同源，
+     * 健康度排序见 `MarketServiceImpl.endpointOrderWithHealth`。
+     */
+    const val MIRROR_INDEX_URL = "https://eratw-android.asia/market/index.json"
 
     /** GitHub Releases API（下载量统计取数面，CONTRACT-MKM-STATS-UI §1 D1；zip.url 的宿主仓同源）。 */
-    const val RELEASES_API_URL = "https://api.github.com/repos/Poboking/kojo-market/releases?per_page=100"
+    const val RELEASES_API_URL = "https://api.github.com/repos/Poboking/eratw-market/releases?per_page=100"
 
     // 取数候选序现由 MarketServiceImpl.endpointOrderWithHealth 按健康度现算
     // （CONTRACT-MKM-W7-HEALTH：覆盖端点恒第一 → lastSuccess 降序 → 无记录默认序垫后），
@@ -302,6 +313,32 @@ object MarketContract {
     const val UNPACKED_SUFFIX = ".unpacked"
     const val STALE_SUFFIX = ".__previous__"
 
+    /* ---- 发布面（写通道）：与取数面分开，别处不许拼第二份 ---- */
+
+    /**
+     * 发布路由（拼在 Worker 基址后面）。基址来自构建期注入的 `eratw_report_endpoint`——
+     * 发布面与上报面共用同一台 Worker，所以不另设一个构建参数。
+     */
+    const val PUBLISH_PATH = "/market/publish"
+
+    /** 共享口令头：与上报面同一把（`ErrorReportUpload.TOKEN_HEADER` 同值，这里不引 core 常量）。 */
+    const val TOKEN_HEADER = "X-Eratw-Token"
+
+    /** 容器 sha256 声明头：客户端本地算好随请求带走，CI 侧拿实测定值对拍。 */
+    const val ZIP_SHA256_HEADER = "X-Market-Zip-Sha256"
+
+    /** 匿名玩家 id 头（可空）：只用于端点侧限流与追溯，不是身份。 */
+    const val PLAYER_HEADER = "X-Eratw-Player"
+
+    /**
+     * 单次上传的容器体积上限：32 MiB。
+     *
+     * 三处必须同值，否则「本地放过、端点拒收」或反过来：Worker `MAX_UPLOAD_BYTES`（413）、
+     * 作者面板选包时的输入闸、[MarketPublisher] 发送前的最后一道闸。上传是用户主动等待的
+     * 动作，把几十 MB 传完再吃一个 413 是最坏的体验——所以本地先拒，并说清怎么改。
+     */
+    const val MAX_UPLOAD_BYTES: Long = 32L * 1024 * 1024
+
     /** 索引 TTL：6 小时。 */
     const val INDEX_TTL_MS: Long = 6 * 60 * 60 * 1000L
 
@@ -328,6 +365,19 @@ object MarketContract {
 
     /** 一 MiB 字节数（超时公式等处用）。 */
     const val BYTES_PER_MIB: Long = 1024L * 1024L
+
+    /**
+     * 体积读数（`12.3 MB` / `456.0 KB` / `789 B`）。
+     *
+     * 市场域只留这一份：作者面板的已选总量、选包超限提示、上传中断提示都来这里取 —— 三处各写
+     * 一个 `%.1f` 迟早把单位与小数位写散，同一次上传在界面上出现两种读数。固定 `Locale.US`
+     * 是因为默认 locale 会把小数点写成逗号（`1,5 MB`），在中文界面里读起来像千分位。
+     */
+    fun humanBytes(n: Long): String = when {
+        n >= BYTES_PER_MIB -> "%.1f MB".format(java.util.Locale.US, n / BYTES_PER_MIB.toDouble())
+        n >= BYTES_PER_KIB -> "%.1f KB".format(java.util.Locale.US, n / BYTES_PER_KIB.toDouble())
+        else -> "$n B"
+    }
 
     /** `<id>-<version>.zip`：暂存区容器名（下载与解压共用同一名字主体）。 */
     fun packContainerName(id: String, version: String): String = "$id-$version$ZIP_SUFFIX"

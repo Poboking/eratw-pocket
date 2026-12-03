@@ -9,6 +9,8 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.InputType
 import android.util.Log
 import android.view.Gravity
@@ -43,6 +45,7 @@ import com.eratw.port.android.ui.EratwInk
 import com.eratw.port.core.config.ConfigKey
 import com.eratw.port.core.host.AndroidKeyCodes
 import com.eratw.port.core.host.ConsoleOption
+import com.eratw.port.core.plugin.ChatTransport
 import com.eratw.port.core.host.InputRequest
 import com.eratw.port.platform.config.SettingsStore
 import com.eratw.port.platform.input.BlankTapPolicy
@@ -2292,12 +2295,28 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * NativePlugin 适配器表（PLUGIN-ASSEMBLY）：**只在 UI 线程**调用一次。
+     *
+     * 装配、传输选择（清单 `transportId`）、慢提示、诊断上屏全部收敛在 [NativePluginWiring]；
+     * 壳层这里只做一次转发。重构前这段有 60 行 AI 专属代码（配置快照、传输两层套娃、
+     * 慢提示装饰、Toast 通道），加第二个插件就得原样再写一遍（AGENTS §2 铁律 11）。
+     *
+     * 编译期未启用任何插件 ⇒ 空表，宿主照旧给缺席位静默空转，出厂零变化。
+     */
+    private fun nativePluginMethods(): Map<String, com.eratw.port.core.fn.NativeMethod> =
+        NativePluginWiring.methods(this, UiPrefs.settingsLanguage(this))
+
     private fun startGameOrDemo(storage: GameStorage) {
         // 这里是**每一次开局**的入口（首启 / 失败重试 / 兼容档重试 / 设置页重启全汇到这一处，
         // 由首次布局回调在 UI 线程上触发）。整段兜住：宿主构造、游戏根解析、首屏快照任何
         // 一步抛出，都该落到失败屏而不是把进程带走。
         var candidate: GameHost? = null
         try {
+            // NativePlugin 适配器表（PLUGIN-ASSEMBLY）：UI 线程这一拍把配置/凭据快照取好，
+            // 装配期（VM 线程）只消费现成方法表，绝不摸 SharedPreferences/Keystore。
+            // 编译期未启用 ai-chat ⇒ 空表，宿主照旧给缺席位静默空转，出厂零变化。
+            val nativePluginMethods = nativePluginMethods()
             val host = GameHost(
                 storage,
                 consoleView,
@@ -2339,6 +2358,8 @@ class MainActivity : ComponentActivity() {
                 // 声明式渲染接管的唯一注入缝（HYB-W4A）：UI 线程经控制器造好单路传入，
                 // 装配期在 VM 线程上只消费；控制器自身按混合总闸决定注册表是否发布。
                 renderSink = hybridController.asModRenderSink(),
+                // NativePlugin 适配器表：上面 UI 线程取好的现成快照，VM 装配期只消费。
+                nativePluginMethods = nativePluginMethods,
             ).also { candidate = it }
             // CONTRACT-BOOTPHASE：装载链分段进度 → UI 线程 → 覆盖层进度条与明细。
             // 照 onConsoleReady 的回调惯例在构造后赋值，不改 GameHost 构造参数表。

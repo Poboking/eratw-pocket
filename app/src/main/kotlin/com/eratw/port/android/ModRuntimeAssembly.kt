@@ -586,6 +586,10 @@ object ModRuntimeAssembly {
                 audioSink = host.audioSink,
                 renderSink = renderSink,
                 diagnostics = diagnostics,
+                // MOD-OWN-1 B：manifest 的 `#DIM ... GLOBAL` 从「只进声明快照」变成「装配期真声明」。
+                // 声明面必须落在 store（ERB 裸名读写的唯一权威），且由 ErbGlobalDimBinder 在
+                // install 内、onLoad 之前按包序推进；失败整包 fail-closed（active=false 上日志面）。
+                erbGlobalDimDeclarer = { spec -> store.declareUserVar(spec) },
             ),
         )
 

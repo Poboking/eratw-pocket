@@ -15,17 +15,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * ADR-013 D2 闸 2：compat 表的**读侧 + 注入面**（表本身只是拒绝文案的信息面）。
+ * ADR-013 D2 闸 2：compat 表的**读侧 + 注入面 + 判定面**（表闸只能单向收紧，永不放宽）。
  *
  * 判据真源（本类逐条钉住，改坏任何一条会红）：
  * - 读侧：[ModCompatTable.load] 缺失（source 返回 null）或读失败（source 抛异常）⇒
  *   [ModDexGate.SurfaceCompat.EMPTY] 且不抛（ModCompatTable.kt:44-48）；坏行由
  *   [ModDexGate.loadCompatTable] 计数丢弃、不抛（ModDexGate.kt:125-143）。
  * - 注入面：[ModCodeCarrierProvider] 构造参数 `abi`（[ModAbiReadout]，内含 `compat`）单路传到
- *   [ModDexLoader.load] 的 `compat`（ModCodeCarrierProvider.kt:149-155 → ModDexLoader.kt:211-221）；
- *   表只改拒绝文案后缀
- *   （ModDexGate.kt:169-173），判定仍是 `compiledSurface <= engineApiVersion` 一条
- *   （ModDexGate.kt:102-116）——表把 surface 标到更高也不许改变放行结论。
+ *   [ModDexLoader.load] 的 `compat`（ModCodeCarrierProvider.kt:179-197 → ModDexLoader.kt:231）；
+ * - 判定面：门里两道判据（ModDexGate.kt:120-139）。主判据 `compiledSurface > engineApiVersion` 照旧
+ *   拒载，表只在主判据拒载时补一句起供版本后缀（ModDexGate.kt:250-256）；主判据放行后，
+ *   表登记「这层 surface 自更高引擎起才提供」即**追加拒载**（ModDexGate.kt:135-137）——
+ *   表只能把 true 改成 false，没有任何放宽路径；表缺行 / 空表 / 读失败 / 读抛异常一律
+ *   维持主判据结论，绝不因缺信息改判。
  * - 资产内容：`surface<TAB>minEngineApi` 恒等覆盖 1..[MOD_ENGINE_API_VERSION]（证据 = 资产表头注释
  *   引用的 ModApi.kt 版本表 KDoc；本仓没有「surface N 在更早引擎可用」的已发布证据，故不补更低值）。
  */
@@ -95,7 +97,7 @@ class ModCompatTableTest {
         assertEquals(24, table.minEngineApiFor(23))
     }
 
-    // ---- 注入面：表只改文案，不改判定 ----
+    // ---- 注入面与判定面：主判据拒载补文案 / 主判据放行后表闸可追加拒载 ----
 
     @Test
     fun `注入 compat 表后 ABI 超前的拒绝文案带上自引擎版本`() {
@@ -132,7 +134,7 @@ class ModCompatTableTest {
             fixture.logs.any { it.contains("本包编译于 mod-api surface v21，当前引擎 API v20") },
         )
         assertTrue(
-            "空表不许凭空补兼容后缀（表只是信息面，缺信息就不说话）",
+            "空表不许凭空补兼容后缀（表缺信息就不说话）",
             fixture.logs.none { it.contains("compat 表登记") },
         )
     }
@@ -157,30 +159,50 @@ class ModCompatTableTest {
     }
 
     @Test
-    fun `判定不变式 表把 surface 标到更高也不改变判定`() {
-        // 表说「surface 5 要 v99 才有」：若有人让表参与判定，这条会变成 Rejected。
-        val table = ModDexGate.loadCompatTable("5\t99\n")
-        val verdict = ModDexGate.verdict(metaOf(compiledSurface = 5), engineApiVersion = 20, compat = table)
+    fun `判定面 表标到更高时装载级 fail-closed 拒载 日志行带磁盘包名与两侧版本`() {
+        // 表说「surface 5 要 v99 才有」：主判据 5 <= 20 放行，但兼容登记面说这层在 v20 上用不了
+        // ⇒ 必须给出明确结论（拒载 + 零载体），不是只「能查到」。
+        val engine = 20
+        val fixture = fixture(compiledSurface = 5)
+        val provider = providerOf(fixture, engineApiVersion = engine, compat = ModDexGate.loadCompatTable("5\t99\n"))
+        val collection = provider.collect()
+
+        val record = collection.records.single()
         assertEquals(
-            "compiled <= engine 恒 Allowed，与表无关（表不是第二真源）",
-            ModDexGate.Verdict.Allowed,
-            verdict,
+            "compat 登记面够不着当前引擎 ⇒ 装载级必须 fail-closed 拒载，且同属「引擎太旧」",
+            CodeCarrierOutcome.ENGINE_TOO_OLD,
+            record.outcome,
         )
-        val undeclared = ModDexGate.verdict(metaOf(compiledSurface = null), engineApiVersion = 20, compat = table)
-        assertEquals(ModDexGate.Verdict.AllowedUndeclared, undeclared)
+        assertEquals(
+            "版本缺口取表登记的起供版本（v99）而非包编译期 surface（v5）——玩家提示要说对方向",
+            EngineSurfaceGap(required = 99, current = engine),
+            record.engineTooOld,
+        )
+        assertTrue("拒载不许出载体（不留半装状态）", collection.carriers.isEmpty())
+        // 一行可读原因 = 装载日志的 disk= 段（包身份）+ 拒载句里的 surface / 表登记版本 / 当前引擎版本。
+        assertTrue(
+            "拒载要有一行可读日志：磁盘包名 + 包要求版本 + 当前引擎版本，实际日志 ${fixture.logs}",
+            fixture.logs.any { line ->
+                line.contains("outcome=rejected") &&
+                    line.contains("disk=" + DISK_ID) &&
+                    line.contains("surface v5") &&
+                    line.contains("v99") &&
+                    line.contains("v" + engine)
+            },
+        )
     }
 
     @Test
-    fun `判定不变式 表标到更高时装载级仍走通`() {
+    fun `判定面 表登记的起供版本不高于引擎 装载级照旧出载体`() {
         val fixture = fixture(compiledSurface = 5)
-        val provider = providerOf(fixture, compat = ModDexGate.loadCompatTable("5\t99\n"))
+        val provider = providerOf(fixture, engineApiVersion = 20, compat = ModDexGate.loadCompatTable("5\t20\n"))
         val collection = provider.collect()
         assertEquals(
-            "表只是信息面：compiled 5 <= 引擎 21 ⇒ 装出载体，表怎么说都不影响",
+            "表登记 v20、引擎 v20 ⇒ 够新，不许凭空多拒",
             CodeCarrierOutcome.LOADED,
             collection.records.single().outcome,
         )
-        assertEquals(1, collection.carriers.size)
+        assertEquals("放行侧仍装出唯一载体", 1, collection.carriers.size)
     }
 
     // ---- 夹具（与 ModCodeCarrierProviderTest 同款生产写端落盘，不复刻判据） ----

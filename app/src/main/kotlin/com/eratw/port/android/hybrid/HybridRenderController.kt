@@ -1,6 +1,8 @@
 package com.eratw.port.android.hybrid
 
 import com.eratw.port.android.RenderOpenRow
+import com.eratw.port.android.ui.design.ShellThemeId
+import com.eratw.port.android.ui.design.shellThemeIdOf
 import com.eratw.port.core.mod.ModRenderSink
 import com.eratw.port.core.screen.ScreenKey
 import com.eratw.port.core.screen.ScreenKeyBuilder
@@ -122,6 +124,9 @@ class HybridRenderController(
 
     /** 最近一次「多面同时声明 FULLSCREEN」的签名（诊断去重用，不跨帧携带语义）。 */
     private var lastMultiTakeoverSignature: String? = null
+
+    /** 最近一次「本帧主题声明」的签名（诊断去重用；主题本身每帧重算，不缓存身份）。 */
+    private var lastSkinSignature: String? = null
 
     /** 玩家关掉的包名册（设置页写、渲染前查；缺省空 = 全开）。 */
     private var disabledPackages: Set<String> = emptySet()
@@ -371,6 +376,7 @@ class HybridRenderController(
             // 根级意图由 loader 逐屏盖章到每个 RenderDecl（架构组裁决 2）：这里读元素，不改
             // mod-api 的 declare 签名，生产装配行一个字符都不用动。
             rootTakeover = decls.firstOrNull()?.takeover,
+            rootTheme = decls.firstOrNull()?.theme,
         )
         registerSurface(packageId, surface)
     }
@@ -516,6 +522,42 @@ class HybridRenderController(
         if (signature == lastMultiTakeoverSignature) return
         lastMultiTakeoverSignature = signature
         renderLogSink("hybrid.takeover pkg=multi declares=" + signature + " mode=overlay")
+    }
+
+    /**
+     * 本帧的壳层主题身份：只看**本帧真的交付了槽位**的包，取它们声明的主题 token。
+     *
+     * 口径与接管档位同构（都是推导输出、不是输入）：
+     * - 没有包声明主题 ⇒ null（经典档，与声明通道上线前像素一致）；
+     * - 恰好一种 token ⇒ 交给壳层词表归一，未知名字落经典档（不炸渲染）；
+     * - 多种 token ⇒ null 并按签名去重报一条诊断。多包各要各的主题时不猜：随便挑一个会让
+     *   同屏两包互相串色，正确处置是作者自己对齐。
+     *
+     * 为什么按「本帧 active」而不是「登记过的包」：声明了主题但本帧没上屏的包不该染色，
+     * 否则装包先后顺序会让屏上出现「没内容却换了皮」的怪相。
+     */
+    private fun deriveOverlayTheme(active: List<ResolvedFragmentClaim>): ShellThemeId? {
+        val declared = active.mapNotNull { entry ->
+            val surface = surfaces[entry.claim.packageId]?.surface ?: return@mapNotNull null
+            val token = (surface as? SurfaceThemeDeclaring)?.theme ?: return@mapNotNull null
+            entry.claim.packageId to token
+        }.distinct()
+        if (declared.isEmpty()) {
+            lastSkinSignature = null
+            return null
+        }
+        val tokens = declared.map { it.second }.distinct()
+        val id = tokens.singleOrNull()?.let { shellThemeIdOf(it) }
+        val signature = declared.map { it.first + "=" + it.second }.sorted().joinToString(",")
+        if (signature != lastSkinSignature) {
+            lastSkinSignature = signature
+            if (tokens.size > 1) {
+                renderLogSink("hybrid.skin pkg=multi declares=" + signature + " mode=classic")
+            } else if (id == null) {
+                renderLogSink("hybrid.skin theme=" + tokens.single() + " unknown, mode=classic")
+            }
+        }
+        return if (tokens.size == 1) id else null
     }
 
     /** 把整屏接管面全部从注册表释放（登记表保留，等下次切回 FULLSCREEN 再登记）。 */
@@ -686,6 +728,10 @@ class HybridRenderController(
             metrics = metrics,
             slots = slots.toList(),
             takeoverMode = takeoverMode,
+            themeId = deriveOverlayTheme(active),
+            // 屏指纹与片段提取共用同一份快照（:687），壳层据此判试点作用域，不另算一遍。
+            // 只带函数键：壳层要的是「这是哪张屏」，形状/内容哈希属片段仲裁面，不该往状态里漏。
+            screenKey = screenKey.function,
         )
         cachedState = next
         // 帧末解绑（时序硬约束 m00583）：此刻本帧的槽位已 drain 完，摘面不会留悬空引用。

@@ -98,7 +98,10 @@ object ScreenManifestLoader {
         if (!file.isFile) throw ManifestRejected("缺侧车文件 " + source.ref.fileName)
         val decoded = decodeSidecar(readSidecar(file, source), file.name, source.packageId, logSink)
         // 根级意图逐屏盖章（架构组裁决 2）：上游 declare(packageId, screen) 只读元素，装配行不动。
-        val stamped = decoded.copy(screens = decoded.screens.map { it.copy(takeover = decoded.takeover) })
+        // theme 与 takeover 同源同路（都是根级属性），故同一处盖章，避免出现第二条传递链。
+        val stamped = decoded.copy(
+            screens = decoded.screens.map { it.copy(takeover = decoded.takeover, theme = decoded.theme) },
+        )
         return validateSidecar(stamped, source)
     }
 

@@ -43,6 +43,7 @@ import com.eratw.port.render.frame.LayerKind
  * @param snapshotProvider 当前整屏快照读取器（自定义渲染体经 [RenderContext.state] 读）
  * @param logSink 诊断日志面（取证行，非玩家可见文案）
  * @param rootTakeover 根级接管意图的 wire 值（缺省 null = 不声明；只有 fullscreen 升整屏档）
+ * @param rootTheme 根级主题意图的 wire 值（缺省 null = 不声明；词表闭集在壳层，这里只透传 token）
  */
 class DeclarativeRenderSurface(
     val packageId: String,
@@ -50,7 +51,8 @@ class DeclarativeRenderSurface(
     private val snapshotProvider: () -> ScreenStateSnapshot? = { null },
     private val logSink: (String) -> Unit = {},
     private val rootTakeover: String? = null,
-) : HybridSlotSurface, SurfaceTakeoverDeclaring {
+    private val rootTheme: String? = null,
+) : HybridSlotSurface, SurfaceTakeoverDeclaring, SurfaceThemeDeclaring {
 
     private val decls: List<RenderDecl> = declarations.toList()
 
@@ -76,6 +78,14 @@ class DeclarativeRenderSurface(
         } else {
             SurfaceTakeover.FULLSCREEN
         }
+
+    /**
+     * 本包声明的主题 token：来源是声明模型根的 [PackageScreenManifest.theme]（构造时透传），
+     * 词法归一复用 [PackageScreenManifest.parseTheme]；词法非法当「没声明」，语义未知
+     * （合法 token 但壳层词表里没有）原样上抛给壳层落经典档并记日志。
+     */
+    override val theme: String?
+        get() = PackageScreenManifest.parseTheme(rootTheme)
 
     override fun buildClaims(screenKey: ScreenKey, fragments: List<FragmentSnapshot>): List<LayerClaim> {
         claimOf.clear()

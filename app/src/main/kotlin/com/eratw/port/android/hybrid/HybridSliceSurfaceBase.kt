@@ -31,6 +31,20 @@ interface SurfaceTakeoverDeclaring {
         get() = SurfaceTakeover.NONE
 }
 
+/**
+ * 声明式面的主题意图：控制器不认识具体实现类，只读这一条声明来推导本帧主题。
+ *
+ * 与 [SurfaceTakeoverDeclaring] 同构——主题是**面的声明**，不是玩家设置、也不经控制器手填
+ * （否则每个新增面的调用点都得记得补一行，就是耦合泄漏）。值是已归一的 wire token（echo 自
+ * RT2SCREENS 根级 theme 属性），词表闭集留在壳层 [com.eratw.port.android.ui.design.shellThemeIdOf]。
+ * 没实现本接口的面（内置切片、第三方裸 [HybridSlotSurface]）按「未声明」处理。
+ */
+interface SurfaceThemeDeclaring {
+    /** 本面声明的主题 token；缺省 null = 不声明（宿主落经典档）。 */
+    val theme: String?
+        get() = null
+}
+
 /** 内置功能屏切片的标准声明优先级：本包只声明本屏少量片段，压过通用名词类接管方即可。 */
 internal const val SLICE_CLAIM_PRIORITY: Int = 10
 

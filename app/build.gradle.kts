@@ -136,6 +136,11 @@ val requireComplete = providers.gradleProperty("eratwRequireComplete").isPresent
 // （GameAssetInstaller 对缺失的 `bad/` 目录是容忍的：assets.listDir 返回空表即跳过）。
 val skipBadFrames = providers.gradleProperty("eratwSkipBadFrames").isPresent
 
+// NativePlugin 装配层：逗号分隔的插件 id（当前只登记 ai-chat），缺省空 = 全部插件禁载，
+// 与改前 DisabledErbPatchCatalog 的出厂行为逐字节一致。erbcc 编译产物必须用同一个
+// -PeratwNativePlugins 值重编，否则启用档的脚本根本没进 .erbc。
+val nativePluginsRaw = providers.gradleProperty("eratwNativePlugins").orElse("").get().trim()
+
 val gameRootProp = providers.gradleProperty("eratwGameRoot").orNull
 val gameRootEnv = providers.environmentVariable("ERATW_GAMEDIR").orNull
 val erbcDirProp = providers.gradleProperty("eratwErbcDir").orNull
@@ -448,8 +453,11 @@ android {
         // 0.2.481 / 25（2026-11-20）：一键出包工具按发版要求自动抬号。
         // 0.2.484 / 28（2026-11-26）：一键出包工具按发版要求自动抬号。
         // 0.2.486 / 30（2026-11-27）：一键出包工具按发版要求自动抬号。
-        versionCode = 30
-        versionName = "0.2.486"
+        // 0.2.487 / 31（2026-12-02）：一键出包工具按发版要求自动抬号。
+        // 0.2.488 / 32（2026-12-03）：一键出包工具按发版要求自动抬号。
+        // 0.2.489 / 33（2026-12-03）：一键出包工具按发版要求自动抬号。
+        versionCode = 33
+        versionName = "0.2.489"
         // SHELL-PROFILE：第三方包用版本账本的值覆盖上面的 eraTW 号段（缺省 -P 时空 ⇒ 不覆盖）。
         // 覆盖写在字面量之后，pack_one 仍按第一处 `versionCode = <n>` 抬 eraTW 的号，互不干扰。
         if (versionCodeOverride > 0) versionCode = versionCodeOverride
@@ -500,6 +508,12 @@ android {
         val buildStamp = (providers.gradleProperty("eratwBuildStamp").orNull ?: "unknown")
             .replace("\\", "\\\\").replace("\"", "\\\"")
         buildConfigField("String", "eratwBuildStamp", "\"$buildStamp\"")
+
+        // NativePlugin 启用集合：宿主装配与设置页动态卡片共用这一个构建期读数。
+        // 不写进 resValue —— 它不是玩家配置，只有 dex 内的唯一真相；格式由
+        // NativePluginAssembly.parseEnabledIds 统一解析（none/off/0/false = 空表）。
+        val nativePluginsLiteral = nativePluginsRaw.replace("\\", "\\\\").replace("\"", "\\\"")
+        buildConfigField("String", "eratwNativePlugins", "\"$nativePluginsLiteral\"")
 
         // M10-CLOUD 取证装置（androidTest）需要；uiautomator 只能取 2.3.0——2.4.0 的 minSdk 是 23，
         // 会在 manifest 合并处挡住本工程的 minSdk 21（runner/core 1.7.0 与 monitor 1.8.0 都是 minSdk 21）。
@@ -865,3 +879,99 @@ tasks.register("stageErbcAssets") {
     description = "已并入 stageGameAssets（随包口径见 app/build.gradle.kts 文件头）"
     if (bundlingEnabled) dependsOn("stageGameAssets") else doLast { logger.lifecycle("stageErbcAssets: 随包已关闭，无事可做（-PeratwSkipAssets 或未给游戏根/产物）") }
 }
+
+
+// ---------------------------------------------------------------------------
+// ABI 兼容表（assets/mod-api-abi-compat.tsv）生成与漂移闸（ADR-013 D2 信息面）
+//
+// 那张表原先**手写**：表头 + 29 组「# vN = 人工摘要」+ `N<TAB>N` 恒等行，靠 ModCompatTableTest
+// 断言「行恰为 1..MOD_ENGINE_API_VERSION」兜底。手写的失效模式是「bump 了版本、忘了补行」——
+// 测试只在人跑测试时报红，构建本身不拦，表就悄悄落后于引擎 API。
+//
+// 现在唯一真源是 `mod-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt`：
+//   · 行集合 = 该文件 `object ModApi` 的 `const val VERSION`（= :app 侧 MOD_ENGINE_API_VERSION，
+//     见 app/src/main/kotlin/com/eratw/port/android/ModVersionReadout.kt:23 的转发常数）；
+//   · 每行说明 = 该对象 KDoc 里「`N` = …」版本条目的首段逐字截取 + 条目行号区间。
+// 生成器 `devtools/gen_abi_compat.py` 只认这一个文件，脚本里**不抄任何版本号**（ADR-013 D2：
+// 表是信息面、不是第二真源；真源只能是 ModApi.kt）。
+//
+// 接线口径：
+//   · `:app:genAbiCompatTsv` —— 重写那份资产（bump ModApi.VERSION 后跑一次，产物随提交入库）；
+//   · `:app:checkAbiCompatTsv` —— `--check` 逐字节比对，漂移即失败；它挂在 `:app:check` 上，
+//     所以 `./gradlew check` / CI 在「改了 VERSION 没重新生成」时直接报红，不必等人记得跑测试。
+//     app/src/test/.../ModCompatTableGeneratedTest.kt 再独立复核一遍（测试面也拦得住）。
+// 缺 python 时**不静默放行**：闸与测试都会明确报错并给出接线办法（-PeratwPython / ERATW_PYTHON），
+// 放行等于把闸关掉，比不放闸更糟。
+// ---------------------------------------------------------------------------
+
+val abiCompatRepoRoot = rootProject.projectDir
+val abiCompatGenerator = rootProject.file("devtools/gen_abi_compat.py")
+val abiCompatModApiSource = rootProject.file("mod-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt")
+val abiCompatAssetFile = file("src/main/assets/mod-api-abi-compat.tsv")
+
+// python 解析链：-PeratwPython → ERATW_PYTHON → PATH 上的 python/python3。
+// 只做配置期一次解析（任务注册 lambda 里不再读 project 全局态，与上面 staging 段同口径）。
+fun resolveAbiCompatPython(): String? {
+    val override = providers.gradleProperty("eratwPython").orNull
+        ?: providers.environmentVariable("ERATW_PYTHON").orNull
+    if (!override.isNullOrBlank()) return override.trim()
+    val isWindows = providers.systemProperty("os.name").getOrElse("").lowercase().contains("win")
+    val names = if (isWindows) listOf("python.exe", "python3.exe") else listOf("python3", "python")
+    val pathVar = providers.environmentVariable("PATH").getOrElse("")
+    for (dir in pathVar.split(File.pathSeparatorChar)) {
+        if (dir.isBlank()) continue
+        for (name in names) {
+            val candidate = File(dir, name)
+            if (candidate.isFile && candidate.canExecute()) return candidate.absolutePath
+        }
+    }
+    return null
+}
+
+val abiCompatPython = resolveAbiCompatPython()
+val abiCompatMissingPythonHint =
+    "找不到 python（试过 -PeratwPython、ERATW_PYTHON、PATH 上的 python/python3）。" +
+        "该闸需要 python 跑 devtools/gen_abi_compat.py；本仓 devtools 出包链本就依赖 python，" +
+        "钉死版本请用 -PeratwPython=<python 可执行文件绝对路径>。"
+
+val genAbiCompatTsv = tasks.register<Exec>("genAbiCompatTsv") {
+    group = "eratw"
+    description = "从 ModApi.kt 的 VERSION 与版本表 KDoc 重写 assets/mod-api-abi-compat.tsv（禁止手改）"
+    val py = abiCompatPython
+    val generator = abiCompatGenerator
+    val repoRootDir = abiCompatRepoRoot
+    val assetFile = abiCompatAssetFile
+    executable = py ?: "python"
+    args(generator.absolutePath, "--root", repoRootDir.absolutePath, "--out", assetFile.absolutePath)
+    inputs.file(generator)
+    inputs.file(abiCompatModApiSource)
+    outputs.file(assetFile)
+    doFirst {
+        if (py == null) throw GradleException("genAbiCompatTsv: $abiCompatMissingPythonHint")
+    }
+}
+
+val checkAbiCompatTsv = tasks.register<Exec>("checkAbiCompatTsv") {
+    group = "eratw"
+    description = "ABI 兼容表漂移闸：ModApi.kt 与 assets/mod-api-abi-compat.tsv 不一致即失败（挂 :app:check）"
+    val py = abiCompatPython
+    val generator = abiCompatGenerator
+    val repoRootDir = abiCompatRepoRoot
+    val assetFile = abiCompatAssetFile
+    executable = py ?: "python"
+    args(generator.absolutePath, "--root", repoRootDir.absolutePath, "--out", assetFile.absolutePath, "--check")
+    inputs.file(generator)
+    inputs.file(abiCompatModApiSource)
+    // 不声明 assetFile 为输入：它同时是 genAbiCompatTsv 的声明输出，而 check 必须在 gen 重写**之后**
+    // 才读得到新内容、又绝不能 dependsOn(gen)（那会让闸恒绿）。Gradle 对「同一文件既是 A 的输出又是
+    // B 的未声明输入」会在两者同一次调用时判 configuration 冲突；本任务无 outputs、每次真跑，
+    // 少了这条 inputs 只丢 UP-TO-DATE 判据（本来就没有），换来 gen + check 同调用可跑。
+    // 无 outputs ⇒ 每次 check 都真跑（秒级），不吃 UP-TO-DATE。
+    doFirst {
+        if (py == null) throw GradleException("checkAbiCompatTsv: $abiCompatMissingPythonHint")
+    }
+}
+
+// 挂闸：`tasks.matching{}.configureEach` 而不是 `named("check")` —— 后者在任务缺失时配置期就炸，
+// 而本脚本有 `-PeratwSkipAssets` 之类会改变任务图的开关。
+tasks.matching { it.name == "check" }.configureEach { dependsOn(checkAbiCompatTsv) }

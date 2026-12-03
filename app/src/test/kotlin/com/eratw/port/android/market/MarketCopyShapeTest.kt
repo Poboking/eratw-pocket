@@ -31,6 +31,7 @@ class MarketCopyShapeTest {
         "subtitle" to MarketCopy::subtitle,
         "closeButton" to MarketCopy::closeButton,
         "pullButton" to MarketCopy::pullButton,
+        "publishButton" to MarketCopy::publishButton,
         "serviceMissing" to MarketCopy::serviceMissing,
         "kindKojo" to MarketCopy::kindKojo,
         "kindDict" to MarketCopy::kindDict,
@@ -132,6 +133,7 @@ class MarketCopyShapeTest {
         "bridgeBusyFormat" to MarketCopy::bridgeBusyFormat,
         "bridgeRejectedRt2BusyFormat" to MarketCopy::bridgeRejectedRt2BusyFormat,
         "bridgeOkFormat" to MarketCopy::bridgeOkFormat,
+        "bridgeHotOkFormat" to MarketCopy::bridgeHotOkFormat,
         "bridgeEmptyPack" to MarketCopy::bridgeEmptyPack,
         "bridgeNotFound" to MarketCopy::bridgeNotFound,
         "bridgeFailedFormat" to MarketCopy::bridgeFailedFormat,
@@ -157,16 +159,18 @@ class MarketCopyShapeTest {
 
     @Test
     fun `三档条目数相等且与显式键清单对账`() {
-        // data class 的 toString 逐个列构造属性：1 个 lang + 121 条键 = 122 个 '='
+        // data class 的 toString 逐个列构造属性：1 个 lang + 123 条键 = 124 个 '='
         // （CONTRACT-MKM-W6 缝 1/2：+pullCachedNote、+updateLatestDiverged，updateAhead 改
         // updateAheadFormat 带版本槽；W5-GC 余项：+sweepButton/sweepBusy/sweepDoneFormat/
         // sweepNothing/sweepFailedFormat 五键；MKM-STATS-UI：+filterFavorites/
         // downloadCountFormat/favoriteAdd/favoriteAdded/cardFavoritesFormat/cardNotSynced/
         // cardPacksLabel 七键；A-4：+bridgeRejectedRt2BusyFormat；C3 双状态：
-        // +installedGameEffective/installedGameNotEffective 两键）。表里的值不许带 '=' 字符
+        // +installedGameEffective/installedGameNotEffective 两键；MARKET-PUBLISH：+publishButton；
+        // HOTKOJO：+bridgeHotOkFormat）。
+        // 表里的值不许带 '=' 字符
         // （有就换一种计数法，别硬绕）。
-        assertEquals(121, keys.size)
-        CopyShapeGate.assertKeyCount("MarketCopy", copies, keys, expectedPerCopy = 122)
+        assertEquals(123, keys.size)
+        CopyShapeGate.assertKeyCount("MarketCopy", copies, keys, expectedPerCopy = 124)
     }
 
     @Test

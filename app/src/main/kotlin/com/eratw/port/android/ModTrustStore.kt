@@ -282,8 +282,11 @@ internal object TrustMarkerFiles {
         file.inputStream().use { input ->
             val buffer = ByteArray(SHA_BUFFER_SIZE)
             while (true) {
+                // `read == 0` 不是 EOF：旧写法 `read <= 0` 会把它当读完，按截断字节算出一个
+                // 与真实产物不符的摘要 ⇒ 信任绑定错摘要（该包永远 NeedsTrust 或错放行）。
                 val read = input.read(buffer)
-                if (read <= 0) break
+                if (read < 0) break
+                if (read == 0) continue
                 digest.update(buffer, 0, read)
             }
         }
@@ -391,7 +394,11 @@ private fun moveAtomically(tmp: Path, target: Path) {
     val moved = runCatching { Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE) }
         .getOrElse { if (it is AtomicMoveNotSupportedException) null else throw it }
     if (moved == null) {
-        Files.move(tmp, target)
+        // 必须带 REPLACE_EXISTING：本函数的存在意义就是「覆盖重写已有标记」（升级 / 产物变化后
+        // 玩家重新确认信任）。少了它，目标 `<runtimeId>.trusted` 已存在时这里必抛
+        // FileAlreadyExistsException，被外层 `runCatching{...}.getOrDefault(false)` 吞成 false
+        // ⇒ 写入静默失败、旧摘要留在盘上 ⇒ 新产物按摘要匹配不上 ⇒ 该包永久 NeedsTrust。
+        Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING)
     }
 }
 

@@ -189,20 +189,22 @@ object UiPrefs {
     const val DEFAULT_MOD_RUNTIME: Boolean = true
 
     /**
-     * 路 B dex 装载总闸缺省：**关**（ADR-013 D5 组长裁定；与 [DEFAULT_MOD_RUNTIME] 刻意不同）。
+     * 路 B dex 装载总闸缺省：**开**（2026-12-01 主人裁定翻闸；与 [DEFAULT_MOD_RUNTIME] 同向）。
      *
-     * 与 `.erbm` 容器不同，dex 是**可执行的第三方机器码**：开态才会扫 `mods/rt2/<pkg>/code/` 并
-     * 构造 DexClassLoader，一开就是直接执行任意代码的高风险面；缺省关 = 老玩家与没装 dex 包的
-     * 玩家完全不进这条链（`code/` 不扫、DexClassLoader 构造 0 次、磁盘不碰），游戏内容逐字节不变。
-     *
-     * 本片（S2）**不接 UI**：只提供判定函数与偏好键（无设置行、无文案表条目），设置行/文案由 S8 收口。
+     * 历史：ADR-013 D5 曾以「dex 是可执行的第三方机器码」为由缺省关；本闸翻闸（ADR-013 S8）后
+     * 出厂即开，新装与从未改过开关的玩家首次开局就会扫 `mods/rt2/<pkg>/code/` 并建 DexClassLoader。
+     * 风险面改由**信任闸**兜底而不是靠缺省关：[ModDexGate] 的 `<rt2>/<pkg>.trusted` 判定挡住
+     * 未签名 / 未由玩家二次确认的包；没有 `mods/rt2/` 代码包的玩家仍是零扫描（目录不存在即空表），
+     * 游戏内容逐字节不变。关态仍是完整旁路（`DexClassLoader` 构造 0 次、磁盘不碰），
+     * 设置页代码包概览卡的开关行可随时关回。
      */
-    const val DEFAULT_MOD_DEX_LOADER: Boolean = false
+    const val DEFAULT_MOD_DEX_LOADER: Boolean = true
 
     /**
      * 判词 9（PDIAG1）「玩家授权诊断通道」的缺省：**关**。
      *
-     * 与 DEFAULT_MOD_DEX_LOADER 同族的高风险面口径：这条通道一旦被外部够到，等于把本机运行
+     * 与 DEFAULT_MOD_DEX_LOADER 的区别：后者 2026-12-01 翻闸为**开**、风险改由信任闸兜底；
+     * 本闸仍是**关**，因为这条通道一旦被外部够到，等于把本机运行
      * 现场的只读快照交给「能往 files/eratw/dev/cmd.txt 写一行字」的那只手。缺省关 = release 包
      * 连轮询线程都不建；只有玩家在设置页「Mod 与素材」档显式二次确认之后才放开，且只放开
      * 只读/观测命令，写侧与改档命令仍要 debug 包（判据在 DevToolsHost 的命令分类闸）。
@@ -262,7 +264,7 @@ object UiPrefs {
     /** RT2 Mod 运行时总闸（玩家面，缺省开）：开 = 会话装配走完整 mod 链；关 = 完全不进。 */
     private const val KEY_MOD_RUNTIME = "mod_runtime"
     /**
-     * 路 B dex 装载总闸（玩家面，缺省 [DEFAULT_MOD_DEX_LOADER] = 关）：开 = 会话装配链允许扫
+     * 路 B dex 装载总闸（玩家面，缺省 [DEFAULT_MOD_DEX_LOADER] = 开）：开 = 会话装配链允许扫
      * `code/` 并装载 dex；关 = 完全不进。键名独立于 `mod_runtime`（两个闸分开拨）。
      */
     const val KEY_MOD_DEX_LOADER: String = "mod.dex.loader"
@@ -973,7 +975,8 @@ object UiPrefs {
     }
 
     /**
-     * 路 B dex 装载总闸（ADR-013 D5）：缺省 [DEFAULT_MOD_DEX_LOADER]（**关**，与 [modRuntime] 相反）。
+     * 路 B dex 装载总闸（ADR-013 S8，2026-12-01 翻闸）：缺省 [DEFAULT_MOD_DEX_LOADER]（**开**，
+     * 与 [modRuntime] 同向）。
      *
      * 线程纪律照 [modRuntime]：读点只有 UI 线程一处，经构造参数单路传入；关态装载链一次都不进。
      * 纯 JVM 可注入层是 [readModDexLoader]（与 [readModRuntime] 同款）：测试直测它，公开函数只做接线。

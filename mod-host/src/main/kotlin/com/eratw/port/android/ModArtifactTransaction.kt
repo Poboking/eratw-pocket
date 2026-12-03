@@ -1,5 +1,6 @@
 package com.eratw.port.android
 
+import com.eratw.port.core.save.SaveDiagnostics
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -11,11 +12,19 @@ import java.nio.file.StandardCopyOption
  *
  * 只在内存里准备好完整内容再交给 [ModArtifactTransaction]，落盘段不再边算边写；
  * 这样「先在 staging 产出完整四件再原子提交」的契约才对调用方可见。
+ *
+ * 名字校验与 [com.eratw.port.platform.storage.ModStore.validateName] 同口径的**子集**：
+ * 正式名是拼在 `mods/rt2/` 下的单段文件名，任何分隔符 / 穿越段 / 盘符 / 控制字符都意味着
+ * 调用方把路径当名字传了进来（`ArtifactPiece("../x")` 会写到目录外）。这里 fail-fast，
+ * 不指望下游 `File(dir, name)` 兜住——它不校验。
  */
 class ArtifactPiece(val name: String, val bytes: ByteArray) {
     init {
         require(name.isNotEmpty()) { "产物名不能为空" }
         require(!name.contains('/') && !name.contains('\\')) { "产物名不得含路径分隔符：" + name }
+        require(name != "." && name != ".." && !name.contains("..")) { "产物名不得含穿越段：" + name }
+        require(!(name.length >= 2 && name[1] == ':' && name[0].isLetter())) { "产物名不得含盘符：" + name }
+        require(name.none { it < ' ' || it == '\u007f' }) { "产物名不得含控制字符：" + name }
     }
 }
 
@@ -44,9 +53,10 @@ class StagedPiece internal constructor(val piece: ArtifactPiece, val file: File)
  * 3. **Cleanup**：全部成功才删备份。
  *
  * **崩溃可判定（A-2）**：第 2 步的任何 rename 之前先落 [ModArtifactJournal] 的 BEGIN 记录，全部换名完成后
- * 补写 COMMIT；成功与失败两条路径都删 journal。进程被杀时回滚代码不执行，但 journal 留在盘上，
- * 下次启动由 [ModArtifactJournal.replayPending] 按盘面判定回滚（BEGIN）或前滚（COMMIT），
- * 收敛到「完整旧版」或「完整新版」，不再留半成品。
+ * 补写 COMMIT；**确认盘面收敛**（成功或回滚走通）才删 journal。进程被杀时回滚代码不执行，但 journal
+ * 留在盘上，下次启动由 [ModArtifactJournal.replayPending] 按盘面判定回滚（BEGIN）或前滚（COMMIT），
+ * 收敛到「完整旧版」或「完整新版」，不再留半成品。回滚自身失败时 journal **必须保留**——
+ * 那是唯一的收敛线索，删掉就只剩人肉恢复。
  *
  * [move] 是单测注入「第 N 件移动失败」的缝；生产一律走 [moveIntoPlace]（renameTo → ATOMIC_MOVE →
  * REPLACE_EXISTING 三级退让）。本对象不抛 [ValidationFailed] 之外的自有异常：IO 失败原样抛出，由调用方折成
@@ -86,16 +96,35 @@ object ModArtifactTransaction {
         // 备份名同样在此一次性定下（不再由 backupTargets 各自取 nanoTime），否则 journal 与盘面会对不上。
         val begin = beginJournalRecord(dir, pieces)
         val journal = ModArtifactJournal.write(dir, begin)
-        // journal 的删除放在 finally：成功、回滚失败、意外异常三条路径都必须收口，
-        // 否则残留的 BEGIN 会让下次启动把一次已完成的提交回滚掉。
+        // journal 的删除**只在确认盘面收敛后**执行：成功（COMMIT 已落）或回滚走通，两条
+        // 都算收敛。回滚自己失败时盘面可能撕裂（正式名缺失、旧件只剩 .bak），此时 BEGIN
+        // journal 是启动时 replayPending 唯一的判定线索——删掉它等于永久失去收敛能力。
+        val convergence = Convergence()
         try {
-            val backups = backupTargets(dir, staged, begin.entries, move)
-            switchAll(dir, staged, backups, move)
+            val backups = backupTargets(dir, staged, begin.entries, move, convergence)
+            switchAll(dir, staged, backups, move, convergence)
             // 全部换名完成：补写 COMMIT 才允许删备份——备份是 COMMIT 之前唯一的回滚源。
             ModArtifactJournal.write(dir, commitJournalRecord(begin))
             backups.values.forEach { backup -> runCatching { backup.delete() } }
+            convergence.converged = true
         } finally {
-            ModArtifactJournal.delete(journal)
+            if (convergence.converged) {
+                ModArtifactJournal.delete(journal)
+            } else {
+                // 不删 journal：留给下次启动 replayPending 收敛（回滚 / 前滚都幂等）。
+                val failure = convergence.rollbackFailure
+                if (failure == null) {
+                    SaveDiagnostics.note(DIAG_TAG, journal.name, "提交未收口，journal 保留待启动回放")
+                } else {
+                    SaveDiagnostics.report(
+                        DIAG_TAG,
+                        journal.name,
+                        "rollback",
+                        failure,
+                        "回滚未走通，盘面可能撕裂；BEGIN journal 保留，下次启动 replayPending 收敛",
+                    )
+                }
+            }
         }
     }
 
@@ -129,6 +158,7 @@ object ModArtifactTransaction {
         staged: List<StagedPiece>,
         begin: List<ModArtifactJournal.Entry>,
         move: (File, File) -> Unit,
+        convergence: Convergence,
     ): Map<File, File> {
         val backups = LinkedHashMap<File, File>()
         for (item in staged) {
@@ -139,7 +169,7 @@ object ModArtifactTransaction {
             val backup = File(dir, entry.backup)
             val failure = runCatching { move(target, backup) }.exceptionOrNull()
             if (failure != null) {
-                restoreBackups(backups, move)
+                convergence.record(restoreBackups(backups, move))
                 discard(staged.map { it.file })
                 throw IOException("备份旧产物失败：" + target.name, failure)
             }
@@ -154,6 +184,7 @@ object ModArtifactTransaction {
         staged: List<StagedPiece>,
         backups: Map<File, File>,
         move: (File, File) -> Unit,
+        convergence: Convergence,
     ) {
         val switched = ArrayList<File>(staged.size)
         for (item in staged) {
@@ -163,7 +194,7 @@ object ModArtifactTransaction {
                 switched.add(target)
                 continue
             }
-            rollback(switched, backups, move)
+            rollback(switched, backups, move, convergence)
             discard(staged.map { it.file })
             throw IOException("替换产物失败：" + target.name, failure)
         }
@@ -171,15 +202,35 @@ object ModArtifactTransaction {
 
     /**
      * 回滚：先摘掉已切换的新件（原本不存在的新件没有备份条目 ⇒ 摘掉即删净，不留半成品），
-     * 再把旧备份搬回原位。每一步都 runCatching —— 回滚自身的失败绝不能盖掉首错。
+     * 再把旧备份搬回原位。
+     *
+     * 每一步都 runCatching —— 回滚自身的失败绝不能盖掉首错；但**失败必须被记下来**
+     * （[Convergence.rollbackFailure]），由 [commit] 决定是否保留 journal。旧实现把失败
+     * 整个吞掉、journal 又无条件删，盘面撕裂后连收敛线索一起丢了。
      */
-    private fun rollback(switched: List<File>, backups: Map<File, File>, move: (File, File) -> Unit) {
-        switched.forEach { target -> runCatching { target.delete() } }
-        restoreBackups(backups, move)
+    private fun rollback(
+        switched: List<File>,
+        backups: Map<File, File>,
+        move: (File, File) -> Unit,
+        convergence: Convergence,
+    ) {
+        var first: Throwable? = null
+        switched.forEach { target ->
+            val failure = runCatching { target.delete() }.exceptionOrNull()
+            if (failure != null && first == null) first = failure
+        }
+        val restoreFailure = restoreBackups(backups, move)
+        convergence.record(first ?: restoreFailure)
     }
 
-    private fun restoreBackups(backups: Map<File, File>, move: (File, File) -> Unit) {
-        backups.forEach { (target, backup) -> runCatching { move(backup, target) } }
+    /** 把旧备份搬回原位；返回首个失败（null = 全部搬回）。 */
+    private fun restoreBackups(backups: Map<File, File>, move: (File, File) -> Unit): Throwable? {
+        var first: Throwable? = null
+        backups.forEach { (target, backup) ->
+            val failure = runCatching { move(backup, target) }.exceptionOrNull()
+            if (failure != null && first == null) first = failure
+        }
+        return first
     }
 
     private fun discard(files: List<File>) {
@@ -248,3 +299,27 @@ private fun beginJournalRecord(dir: File, pieces: List<ArtifactPiece>): ModArtif
 /** 同一批成员的 COMMIT 记录：成员表与备份名逐字沿用 BEGIN，只有状态变。 */
 private fun commitJournalRecord(begin: ModArtifactJournal.Record): ModArtifactJournal.Record =
     ModArtifactJournal.Record(ModArtifactJournal.STATE_COMMIT, begin.entries)
+
+/**
+ * 一次提交的收敛账本：**盘面是否已回到确定态**（要么完整新版、要么完整旧版）。
+ *
+ * 为什么需要显式记账：`finally` 里要决定「删不删 journal」，而判断依据不能是「有没有抛异常」
+ * —— 抛异常但回滚走通时盘面是干净的旧版，journal 该删；没抛异常但回滚失败时盘面撕裂，
+ * journal 必须留。旧实现把两件事混成「无条件删」，撕裂态因此丢了恢复线索。
+ */
+private class Convergence {
+    /** true = 盘面已收敛（提交成功，或回滚全部走通）。 */
+    var converged: Boolean = false
+
+    /** 回滚过程中首个失败；null = 回滚没跑或全部走通。 */
+    var rollbackFailure: Throwable? = null
+
+    /** 记一次回滚结果：失败即未收敛，并留住首错供诊断。 */
+    fun record(failure: Throwable?) {
+        if (failure != null) rollbackFailure = failure
+        converged = failure == null
+    }
+}
+
+/** 事务层诊断标签（与 [ModArtifactJournal] 的 `MOD_TX` 同域，便于一起 grep）。 */
+private const val DIAG_TAG: String = "MOD_TX"

@@ -2280,14 +2280,19 @@ class SettingsStrings private constructor(
      *   热通知，不是立即生效（Lane CS 用例 `ModSettingsHotTakeEffectEndToEndTest` 钉住）。
      */
     val modManageTakeEffectHint: String = tr(
-        zh = "生效时机（一次说清）：逐个开关、卸载 → 下次进入游戏时生效，本局不变；" +
+        zh = "生效时机（一次说清）：口上包卸载 → 盘上产物即刻删除，本局下一回合起不再使用，" +
+            "无需重进游戏；Mod 开关、非口上包卸载 → 下次进入游戏时生效，本局不变；" +
             "改过源文件后点「重新编译」→ 编完后重开一局生效；" +
             "Mod 设置 → 保存后回到游戏、下一次回合推进时生效，不用重开。",
-        en = "When changes take effect: toggling a mod or uninstalling → next time you enter the " +
-            "game (this session keeps running as-is); tapping Recompile after editing sources → " +
+        en = "When changes take effect: uninstalling a kojo pack → files are removed at once " +
+            "and it stops being used from the next turn of this session, no re-entry needed; " +
+            "toggling a mod or uninstalling a non-kojo pack → next time you enter the game " +
+            "(this session keeps running as-is); tapping Recompile after editing sources → " +
             "restart the game once it finishes; mod settings → apply at the next turn boundary " +
             "after you return to the game, no restart needed.",
-        ja = "反映タイミング：Mod のオン・オフやアンインストール → 次回ゲームを開始したとき" +
+        ja = "反映タイミング：口上パックのアンインストール → ファイルはすぐに削除され、" +
+            "今回のプレイでも次のターンから使われません（ゲーム再入場は不要）。" +
+            "Mod のオン・オフや口上以外のパックのアンインストール → 次回ゲームを開始したとき" +
             "（今回のプレイ中は変わりません）。ソースを編集して「再コンパイル」→ 完了後に" +
             "ゲームを再起動。Mod 設定 → 保存後にゲームへ戻り、次のターン進行時に反映" +
             "（再起動不要）。",
@@ -2854,6 +2859,44 @@ class SettingsStrings private constructor(
         fill(modCodeLoadEngineTooOldFormat, required, current)
 
     // -----------------------------------------------------------------
+    // 第三方代码包概览的「声明能力」（路 B S4）：dex 包内 manifest.json 自述的 permissions，
+    // **只登记不强制**——本端不据此拒载、不降级、不改装载结论，只把作者写了什么显示出来。
+    // 读不到（没产物 / 坏 zip）显示破折号；读到了但没写显示「未声明（本端只登记、不强制）」；
+    // 认不得的名字原样保留（前向兼容：新引擎才认识的名字在老引擎上只多一句未识别说明）。
+    // -----------------------------------------------------------------
+
+    /** 声明能力行标签（与 [modCodePermissionsValue] 组合成「标签：值」句式）。 */
+    val modCodePermissionsLabel: String = tr(
+        zh = "声明能力",
+        en = "declared capabilities",
+        ja = "宣言された権限",
+    )
+
+    /** 读到了包内元数据但没写 permissions：显式说明「只登记、不强制」，别让玩家当成授权状态。 */
+    val modCodePermissionsNone: String = tr(
+        zh = "未声明（本端只登记、不强制）",
+        en = "none declared (recorded only, not enforced)",
+        ja = "宣言なし（記録のみ・強制しません）",
+    )
+
+    /** 读不到包内元数据（没产物 / 坏 zip / 闸拒绝）：照缺数据口径显示破折号，不猜内容。 */
+    val modCodePermissionsUnreadable: String = tr(
+        zh = "—（读不到包内元数据）",
+        en = "— (cannot read the pack's metadata)",
+        ja = "—（パック内メタデータを読み取れません）",
+    )
+
+    /** 认不得的名字原文（前向兼容：只展示、不拒载；[names] 已用 [listSeparator] 拼好）。 */
+    private val modCodePermissionsUnknownFormat: String = tr(
+        zh = "{0}（未识别，原样保留）",
+        en = "{0} (unrecognized, kept as declared)",
+        ja = "{0}（未認識・宣言どおり保持）",
+    )
+
+    /** 认不得的名字整串（[names] = 已拼接的原文清单）。 */
+    fun modCodePermissionsUnknown(names: String): String = fill(modCodePermissionsUnknownFormat, names)
+
+    // -----------------------------------------------------------------
     // 家督继任（task-160 / Lane HB）：mod-family 手动继任面的玩家入口。
     // 数据面 = ModHeirRequests（设置页 → VM 线程页边界）+ ModHeirFeed（会话 → 设置页快照）；
     // 本段只放文案。规则名 / 候选 / 已指定三行都是「真值显示」，读不到就显示破折号，不猜。
@@ -3331,13 +3374,16 @@ class SettingsStrings private constructor(
     /** 卡顶说明：这卡只管导入的口上包，覆盖与启停的语义、生效时机一次说清。 */
     val kojoManageHint: String = tr(
         zh = "这里只列从「口上导入」或口上市场装进来的口上包（与 Mod 列表分立）。" +
-            "开关 = 停用/启用该口上；卸载后该口上对本体的覆盖恢复为原版。改完要重开一局才生效。",
+            "开关 = 停用/启用该口上（下次进入游戏生效）；卸载 = 盘上产物即刻删除，" +
+            "本局下一回合起不再使用，无需重进游戏。",
         en = "Only kojo packs imported from Kojo Import or the market are listed here (separate from " +
-            "the mod list). Toggle = disable/enable a pack; uninstalling restores the original lines " +
-            "it overrode. Restart the game to apply.",
+            "the mod list). Toggle = disable/enable a pack (applies next time you enter the game); " +
+            "uninstalling deletes its files immediately and it stops being used from the next turn " +
+            "of this session, no re-entry needed.",
         ja = "ここには「口上インポート」やマーケットから入れた口上パックだけを表示します" +
-            "（Mod 一覧とは別）。スイッチ＝パックの無効/有効。アンインストールすると" +
-            "上書きしていた本体の口上は元に戻ります。反映にはゲーム再起動が必要です。",
+            "（Mod 一覧とは別）。スイッチ＝パックの無効/有効（次回ゲーム開始時に反映）。" +
+            "アンインストールするとファイルは即時削除され、今回のプレイでも次のターンから" +
+            "使われません（ゲーム再入場は不要）。",
     )
 
     /** 列表为空时的提示（导引到导入入口）。 */

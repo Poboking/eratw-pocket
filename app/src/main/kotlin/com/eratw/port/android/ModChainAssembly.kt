@@ -63,6 +63,13 @@ data class ChainAssemblyInputs(
     val linkOrder: LinkOrder = LinkOrder(),
     val csvContext: ModCsvLoadContext? = null,
     val logSink: (String) -> Unit = {},
+    /**
+     * 跳过装配前的孤儿包 GC（缺省 false = 生产装配期照旧清理）。
+     *
+     * 运行期的热摘除重建传 true：那次装配只用于换运行期视图，不该在游戏进行中顺手改盘
+     * （孤儿清理由下一次冷启动按既有口径做）。
+     */
+    val skipOrphanGc: Boolean = false,
 )
 
 /**
@@ -90,6 +97,15 @@ data class ModChainAssemblyOutcome(
      * 携带；[assemble] 的既有返回形状不带它（既有调用点零改动）。
      */
     val embeddedModules: List<ErbModuleContainer.ErbModule> = emptyList(),
+    /**
+     * 链是否「无声明面」：所有 descriptor 的声明域全空、且运行期计划不带变量维度。
+     *
+     * 运行期换视图只换 program / 函数表 / dispatch / 事件表，**不重建 VariableStore 与
+     * CSV 容量**；新链若引入声明（`#DIM`、CSV 关键字、组件 schema、钩子等），运行期变量表
+     * 与它不匹配。故按盘面重建的热**版本更新**必须先过这道闸（不满足就回退下次启动），
+     * 纯摘除只减不增不受此限。缺省 false = fail-closed（没算过的装配不许当无声明）。
+     */
+    val declarationFree: Boolean = false,
 ) {
     /**
      * 两条会话槽（[MOD_LINK_CATALOG_SLOT] + [MOD_EMBEDDED_MODULES_SLOT]）的**生产写侧**：
@@ -290,7 +306,7 @@ object ModChainAssembly {
         // RT2 MODGC 裁定 3：开态先把 mods/rt2 的孤儿包（半成品 / 源失联）清掉，再收集容器。
         // 执行点必须在容器被读取之前：半成品 `.erbm` 无 manifest 会让 assembleChain 的
         // 单向配对整包 fail-closed（启动砖化）。关态零接触（B1），不扫不删。
-        if (enabled) {
+        if (enabled && !inputs.skipOrphanGc) {
             ModPackageInventory.gcOrphans(
                 rt2Dir = ModRuntimeAssembly.manifestDirFor(gameRoot),
                 modsDir = ModStore.modsDirFor(gameRoot),
@@ -395,8 +411,47 @@ object ModChainAssembly {
             "ERB 模块容器在场但链接产物缺 LinkedProgram —— 装配器不变量破坏，fail-closed 整包拒绝"
         }
         // EMBED v2 装配接线：decode 产物（含 v2 资源索引）随 outcome 走会话槽，见载体 KDoc。
-        return ModChainAssemblyOutcome(plan, linked.catalog, compiled.map { it.second })
+        return ModChainAssemblyOutcome(
+            plan = plan,
+            catalog = linked.catalog,
+            embeddedModules = compiled.map { it.second },
+            declarationFree = isDeclarationFree(chain.descriptors, plan),
+        )
     }
+
+    /**
+     * 链是否「无声明面」（[ModChainAssemblyOutcome.declarationFree] 的唯一判据）。
+     *
+     * 合成两条来源：运行期计划聚合出的变量维度（[ModChainRuntimePlan.globalDims] /
+     * [ModChainRuntimePlan.privateDims]，装配期已从 descriptor 聚合）与 descriptor 上其余
+     * 声明域（CSV 关键字 / 值补丁、实体与关系 schema、钩子、相位任务、角色路由等）。
+     * 运行期换视图不重建 VariableStore 与 CSV 容量，任何一条非空都意味着新链与运行期
+     * 变量面不匹配，热版本更新必须回退。
+     */
+    private fun isDeclarationFree(
+        descriptors: List<ModuleDescriptor>,
+        plan: ModChainRuntimePlan,
+    ): Boolean =
+        plan.globalDims.isEmpty() &&
+            plan.privateDims.isEmpty() &&
+            descriptors.all { it.hasNoDeclarations() }
+
+    /** descriptor 的声明域是否全空（含与 [isDeclarationFree] 重叠的 dims，重复判定无害）。 */
+    private fun ModuleDescriptor.hasNoDeclarations(): Boolean =
+        globalDims.isEmpty() &&
+            privateDims.values.all { it.isEmpty() } &&
+            csvPatches.isEmpty() &&
+            csvValuePatches.isEmpty() &&
+            entityRefs.isEmpty() &&
+            componentSchemas.isEmpty() &&
+            entityArchetypes.isEmpty() &&
+            relationshipSchemas.isEmpty() &&
+            hookDeclarations.isEmpty() &&
+            interactionHookDeclarations.isEmpty() &&
+            phaseDeclarations.isEmpty() &&
+            jobDeclarations.isEmpty() &&
+            jobTemplateDeclarations.isEmpty() &&
+            charaRoutes.isEmpty()
 
     /**
      * ERTM1 `.erbm` 容器解码（判据只压「坏档 / 非 Mod 编译档一律整包拒」）：

@@ -78,13 +78,15 @@ R2 免费档 = 10 GB-month 存储 / 100 万次 Class A（写与删）/ 1000 万�
 
 - 每次发布把清单另存一份 `manifest-<apk-version-code>.txt` 一起推上去 —— 它是桶里唯一的
   「这一版引用了哪些对象」的账，比在本地记台账可靠（换机器发版也读得到）。
-- 上传全部成功并回读核对之后才清理：保留**最近 `--prune-keep` 版（缺省 2 = 当前 + 上一版，
-  留出退路）**引用到的对象，更旧版引用到的对象逐个 `wrangler r2 object delete` 并回读确认没了。
-  被保留清单（含当前 `manifest.txt`）引用的对象**永不删**，清单本身（`manifest.txt` /
+- 上传全部成功并回读核对之后才清理：删掉**出保留窗的旧版**（`--prune-keep` 版，缺省 1 =
+  只留当前 —— 旧版对象在发布成功那刻起就没了读者）引用到的对象，逐个 `wrangler r2 object
+  delete` 并回读确认没了；已被保留清单引用的对象**永不删**，清单本身（`manifest.txt` /
   `manifest-<code>.txt`，各百来字节）也不删 —— 删了就等于把账烧掉，下次算不出该删什么。
 - `--prune-keep 0` 关闭清理；`--prune-dry` 只打印计划不删。
-- 清理只看得见「有 `manifest-<code>.txt` 账」的版本。在这个机制之前手工推上去的对象是孤儿，
-  脚本不猜名字、只会把它们列进告警，要清就手工删。
+- 账本清理只看得见「有 `manifest-<code>.txt` 账」的版本。机制之前手工推上去的对象（账本
+  盲区）由**孤儿清点**兑底：S3 ListObjectsV2 全量列键，把「`.apk`/`.zip` 收尾、不在遥测/
+  市场保护前缀、也不被任何保留清单引用」的对象点名删掉并逐个回读 —— 与账本清理一起在上传
+  成功后自动跑，旧版残留不再依赖谁记得手工删。
 
 ## 数据源闸（更新通道半边，2026-11-04）
 
@@ -207,13 +209,16 @@ def die(text: str) -> None:
 
 
 def version_from_gradle() -> tuple:
-    """从 app/build.gradle.kts 读 (versionName, versionCode)。"""
+    """从 app/build.gradle.kts 读 (versionName, versionCode)。
+
+    只认行首赋值，跳过注释/KDoc 里的示例字面量（如第三方包缺省线 `versionCode = 23`）。
+    """
     if not os.path.isfile(BUILD_GRADLE):
         die(f"找不到 {BUILD_GRADLE}")
     with open(BUILD_GRADLE, "r", encoding="utf-8") as fh:
         text = fh.read()
-    name = re.search(r'versionName\s*=\s*"([^"]+)"', text)
-    code = re.search(r"versionCode\s*=\s*(\d+)", text)
+    name = re.search(r'^\s*versionName\s*=\s*"([^"]+)"', text, re.MULTILINE)
+    code = re.search(r"^\s*versionCode\s*=\s*(\d+)", text, re.MULTILINE)
     if not name or not code:
         die("app/build.gradle.kts 里读不到 versionName / versionCode")
     return name.group(1), code.group(1)
@@ -1640,9 +1645,11 @@ MANIFEST_HISTORY_PREFIX = "manifest-"
 #: （玩家拿到 404），也不会被清理认账（永远留在桶里吃免费额度）。
 ARTIFACT_MANIFEST_KEYS = ("apk-file", "assets-file", "assets-full-file", "assets-delta-file",
                           "assets-blockdelta-file")
-#: 缺省保留最近两版（当前 + 上一版）。一版整包 + 数据包 ≈1.4 GB，R2 免费档只有 10 GB-month，
-#: 留三版以上就开始吃紧；只留一版则新包翻车时没有退路（版本单调闸不许把 code 改回去）。
-DEFAULT_PRUNE_KEEP = 2
+#: 缺省只留当前版。理由不在额度在玩家：远端退路本来就退不了 —— 已装出去的 APK
+#: 远程撤不回，坏版只能靠发史新版修；而还在用旧 APK 的人更新时走的是**现行清单**，
+#: 永远不会再去拉旧版对象，所以旧版文件在发布成功那一刻起读者归零。要留退路
+#: （新发版的头几个小时里保留上一版对象，以便把 manifest.txt 回指旧账）用 --prune-keep 2。
+DEFAULT_PRUNE_KEEP = 1
 #: 往回探多少个版本号找账。连号是常态（每次发版 code +1），探到 24 版之外早已出保留窗。
 PRUNE_SCAN_WINDOW = 24
 
@@ -1709,6 +1716,124 @@ def plan_prune(current_code: int, history: dict, keep: int) -> tuple:
     return retained, pruned, names
 
 
+#: 孤儿清点的形状闸：只把「像更新产物的大家伙」当清理候选。额度的大头是 .apk/.zip
+#: （一版 ≈ 1.4 GiB），其余零星小对象不值得为它们冒删错的风险 —— 留着也无伤。
+ORPHAN_SUFFIX_RE = re.compile(r"\.(?:apk|zip)$")
+#: 保护前缀：遥测（active/ player/）与市场（market/）不是更新面。就算哪天有人把 .zip
+#: 推进 market/pending/，也不能被当成孤儿删掉 —— 待审原件是市场 CI 的口粮。
+ORPHAN_PROTECTED_PREFIXES = ("active/", "player/", "market/")
+#: 清单与版本账本体：删了等于把账烧掉，下次算不出该删什么。
+ORPHAN_LEDGER_RE = re.compile(r"^manifest(?:-\d+)?\.txt$")
+
+
+def orphan_names(all_keys: list[str], referenced: set[str], key_prefix: str) -> list[str]:
+    """桶里「账本盲区」的孤儿：没账、没被任何保留清单引用的旧更新产物。
+
+    三道闸全过才算孤儿（保守删）：键在管辖前缀内；`.apk`/`.zip` 收尾（额度大头，
+    小文件不冒险）；不在保护前缀、不是清单/账本本体、不被保留清单引用。返回排序后的
+    相对名单（剥掉 key_prefix），纯函数 —— `--selftest` 直接钉样本。
+    """
+    out = []
+    for key in all_keys:
+        if not key.startswith(key_prefix):
+            continue
+        name = key[len(key_prefix):]
+        if not ORPHAN_SUFFIX_RE.search(name):
+            continue
+        if name.startswith(ORPHAN_PROTECTED_PREFIXES):
+            continue
+        if ORPHAN_LEDGER_RE.match(name):
+            continue
+        if name in referenced or name in out:
+            continue
+        out.append(name)
+    return sorted(out)
+
+
+def list_all_keys(creds: dict) -> tuple[list[str], str]:
+    """S3 ListObjectsV2 全量列键：返回 `(keys, problem)`，problem 非空即失败原因。
+
+    分页走到 IsTruncated=false（64 页封顶：1000 键/页 × 64 = 6.4 万，再多是桶被塞爆，
+    报错而不是静默截断 —— 截断的清单会漏报孤儿，漏报比报错体面）。响应是 XML，键名
+    用 ElementTree 取，不手写正则（键里出现 `&`、`<` 的那天正则就是隐形炸弹）。
+    """
+    import xml.etree.ElementTree as ElementTree
+
+    out: list[str] = []
+    token = ""
+    for _ in range(64):
+        query = "list-type=2"
+        if token:
+            query += f"&continuation-token={token}"
+        status, _, body = s3_request(creds, "GET", "", query=query)
+        if status != 200:
+            text = body.decode("utf-8", "replace") if isinstance(body, bytes) else str(body)
+            return [], f"ListObjectsV2 回 {status}: {text[:160]}"
+        root = ElementTree.fromstring(body)
+        ns = root.tag.partition("}")[0].lstrip("{")
+
+        def tag(name: str) -> str:
+            return f"{{{ns}}}{name}" if ns else name
+
+        for node in root.iter(tag("Contents")):
+            key_node = node.find(tag("Key"))
+            if key_node is not None and key_node.text:
+                out.append(key_node.text)
+        trunc = root.find(tag("IsTruncated"))
+        if trunc is None or (trunc.text or "") != "true":
+            return out, ""
+        token_node = root.find(tag("NextContinuationToken"))
+        if token_node is None or not token_node.text:
+            return [], "响应 IsTruncated=true 却没给 NextContinuationToken"
+        token = token_node.text
+    return [], "ListObjectsV2 分页 64 页仍未列完（桶里塞了超过 6.4 万个对象）"
+
+
+def run_orphan_sweep(base: str, key_prefix: str, referenced: set[str], dry: bool) -> int:
+    """删掉账本盲区的孤儿并逐个回读（由 [r2_prune] 在账本清理收尾时调）。
+
+    creds 没配、列键失败都只跳过不判红：这条是卫生活，不该卡住一次本已成功的发布；
+    凭据配好后任意一次发布自动补清。删除走 S3 DELETE，回读复用 [remote_state] 的
+    同一套「只有 absent 才算删掉」判据。
+    """
+    props = read_local_props(os.path.join(APP_ROOT, R2_CREDS_NAME))
+    if not all(props.get(k) for k in ("r2_access_key_id", "r2_secret_access_key", "r2_account_id")):
+        log(f"  孤儿清点跳过：{R2_CREDS_NAME} 没配桶级 S3 凭据（列键要 ListObjectsV2，wrangler 给不了）。")
+        return 0
+    creds = load_r2_creds(os.path.join(APP_ROOT, R2_CREDS_NAME))
+    keys, problem = list_all_keys(creds)
+    if problem:
+        warn_big(f"孤儿清点跳过：列键失败（{problem}）。桶里的账照旧，下次发布再试。")
+        return 0
+    names = orphan_names(keys, referenced, key_prefix)
+    if not names:
+        log("  孤儿清点：没有孤儿（桶里的 apk/zip 全被保留清单引用或有账）。")
+        return 0
+    plan = "\n".join(f"    - {key_prefix}{n}" for n in names)
+    if dry:
+        log(f"  --prune-dry：孤儿 {len(names)} 个，本次一个都不删：\n{plan}")
+        return 0
+    log(f"  孤儿清点：删 {len(names)} 个账本盲区对象：\n{plan}")
+    failed = 0
+    for name in names:
+        status, _, body = s3_request(creds, "DELETE", f"{key_prefix}{name}")
+        if status not in (200, 204):
+            text = body.decode("utf-8", "replace") if isinstance(body, bytes) else str(body)
+            print(f"  [失败] 删 {name}: S3 回 {status}（{text[:120]}）", file=sys.stderr)
+            failed += 1
+            continue
+        state = remote_state(base + name)
+        if state != "absent":
+            print(f"  [失败] 删 {name}: 删除请求被收下而线上仍取得到（state={state}）", file=sys.stderr)
+            failed += 1
+            continue
+        log(f"    已删 {name} · 线上确认已无")
+    if failed:
+        die(f"孤儿清点有 {failed} 项没确认删净：下次发布前先手工核对 {R2_BUCKET}/{key_prefix}")
+    log("  孤儿清点完成：账本盲区已清空。")
+    return 0
+
+
 def remote_state(url: str) -> str:
     """对象在不在线：`present` / `absent` / `unknown`。
 
@@ -1762,18 +1887,28 @@ def r2_prune(base: str, key_prefix: str, keep: int, dry: bool) -> int:
     for code in pruned:
         sizes.update(manifest_object_sizes(history[code]))
     total = sum(sizes.get(n, 0) for n in names)
+    # 孤儿清点的引用面 = 当前清单 + 保留窗内各版引用的并集；出窗版本的引用交给上面的账本点名删。
+    referenced: set[str] = set()
+    for code in [current_code] + retained:
+        referenced |= manifest_object_names(history[code])
     if not names:
-        log("  没有可删对象（桶里只剩保留窗内的东西，或更早的版本压根没有账）。")
-        log("  注意：这套清理只认 `manifest-<code>.txt` 点名的对象；机制之前手工推上去的是孤儿，"
-            f"它看不见也不会猜名字，要清就手工清 {R2_BUCKET}/{key_prefix}")
-        return 0
-    if dry:
-        log(f"  --prune-dry：计划删 {len(names)} 个对象（约 {total / 1024 / 1024:.1f} MiB），本次一个都不删：")
+        log("  账本没有点名对象（桶里只剩保留窗内的东西，或更早的版本压根没有账）。")
+    if names and dry:
+        log(f"  --prune-dry：账本点名 {len(names)} 个对象（约 {total / 1024 / 1024:.1f} MiB），本次一个都不删：")
         for name in names:
             log(f"    - {key_prefix}{name}")
+    if dry:
+        # dry 也把孤儿名单点出来：清点计划要能整段预演，而不是只有账本半边。
+        run_orphan_sweep(base, key_prefix, referenced, dry=True)
         return 0
     failed = 0
+    freed = 0
     for name in names:
+        # 先探再删：计划里的对象可能早已不在（此前手工清过 / 上次发布删过）——
+        # 对不在的东西再 spawn 一趟 wrangler 纯属浪费，还把「释放了多少」的账算成假的。
+        if remote_state(base + name) == "absent":
+            log(f"  {name} 本就不在桶里（此前已清），不再重复删。")
+            continue
         cmd = [(shutil.which("npx") or "npx"), "wrangler", "r2", "object", "delete",
                f"{R2_BUCKET}/{key_prefix}{name}", "--remote", "--force"]
         try:
@@ -1797,11 +1932,13 @@ def r2_prune(base: str, key_prefix: str, keep: int, dry: bool) -> int:
             failed += 1
             continue
         log(f"  已删 {name}（{sizes.get(name, 0) / 1024 / 1024:.1f} MiB）· 线上确认已无")
+        freed += sizes.get(name, 0)
     if failed:
         die(f"留存清理有 {failed} 项没确认删净：现在桶里的账与保留窗不一致，"
             f"下次发布前先手工核对 {R2_BUCKET}/{key_prefix}")
-    log(f"留存清理完成：释放约 {total / 1024 / 1024:.1f} MiB（保留窗 {keep} 版）。")
-    return 0
+    log(f"留存清理完成：释放约 {freed / 1024 / 1024:.1f} MiB（保留窗 {keep} 版）。")
+    # 账本删完接着扫孤儿：两次独立点名单、同一套回读判据，孤儿失败同样按未删净处置。
+    return run_orphan_sweep(base, key_prefix, referenced, dry=False)
 
 
 # ---------------------------------------------------------------- S3 传输（wrangler 之上那 300 MiB）
@@ -1875,6 +2012,23 @@ def s3_canonical_path(bucket: str, key: str) -> str:
     return f"/{s3_uri_encode(bucket)}/{encoded_key}"
 
 
+def s3_canonical_query(query: str) -> str:
+    """查询串按 SigV4 规则编码一遍：调用方给**裸值**，URL 与签名共用本函数的输出。
+
+    「编几遍」的历史教训（2026-11-02 路径 %2B 变 %252B）在查询串上换个形状又来了一遍
+    （2026-12-02：R2 的 continuation-token 自带 %3D，URL 用原串、签名再编一次，
+    ListObjectsV2 第二页必 403）—— 治法同一个：编码只发生在这里，签名与请求 URL
+    引用同一串，谁都不许再加工。
+    """
+    if not query:
+        return ""
+    pairs = [p.split("=", 1) for p in query.split("&") if p]
+    return "&".join(
+        f"{s3_uri_encode(p[0])}={s3_uri_encode(p[1] if len(p) > 1 else '')}"
+        for p in sorted(pairs)
+    )
+
+
 def s3_request(creds: dict, method: str, key: str, query: str = "", body: bytes = b"",
                extra_headers: dict | None = None, timeout: int = 600):
     """签一个请求打到 `https://<account>.r2.cloudflarestorage.com/<bucket>/<key>`。
@@ -1892,7 +2046,9 @@ def s3_request(creds: dict, method: str, key: str, query: str = "", body: bytes 
     # 键按段编码一次（段内 `+` → %2B，段间 `/` 留着）；下面签名与 URL 用的就是这一个形态
     path = s3_canonical_path(bucket, key)
     host = f"{account}.r2.cloudflarestorage.com"
-    url = f"https://{host}{path}" + (f"?{query}" if query else "")
+    # 查询串只编一次，且签名与请求 URL 用同一串（见 [s3_canonical_query] 的教训注）
+    canonical_query = s3_canonical_query(query)
+    url = f"https://{host}{path}" + (f"?{canonical_query}" if canonical_query else "")
     now = datetime.datetime.now(datetime.timezone.utc)
     amz_date = now.strftime("%Y%m%dT%H%M%SZ")
     date_stamp = now.strftime("%Y%m%d")
@@ -1902,13 +2058,6 @@ def s3_request(creds: dict, method: str, key: str, query: str = "", body: bytes 
     signed_names = sorted(headers)
     canonical_headers = "".join(f"{n}:{headers[n].strip()}\n" for n in signed_names)
     signed_headers = ";".join(signed_names)
-    canonical_query = ""
-    if query:
-        pairs = [p.split("=", 1) for p in query.split("&") if p]
-        canonical_query = "&".join(
-            f"{s3_uri_encode(p[0])}={s3_uri_encode(p[1] if len(p) > 1 else '')}"
-            for p in sorted(pairs)
-        )
     canonical_request = "\n".join([
         method, path, canonical_query,
         canonical_headers, signed_headers, payload_hash,
@@ -1958,7 +2107,7 @@ def s3_multipart_put(creds: dict, key: str, fpath: str, part_size: int = S3_PART
                 for attempt in range(1, S3_PART_RETRY + 1):
                     status, headers, resp = s3_request(
                         creds, "PUT", key,
-                        query=f"partNumber={index}&uploadId={s3_uri_encode(upload_id)}",
+                        query=f"partNumber={index}&uploadId={upload_id}",
                         body=chunk,
                         extra_headers={"content-length": str(len(chunk))},
                         timeout=1800,
@@ -1974,14 +2123,14 @@ def s3_multipart_put(creds: dict, key: str, fpath: str, part_size: int = S3_PART
                     time.sleep(2 * attempt)
                 index += 1
     except Exception as exc:
-        s3_request(creds, "DELETE", key, query=f"uploadId={s3_uri_encode(upload_id)}")
+        s3_request(creds, "DELETE", key, query=f"uploadId={upload_id}")
         raise RuntimeError(f"{key} 分片上传中止：{exc}（UploadId 已 Abort，桶里不留半成品）") from exc
     xml = ["<CompleteMultipartUpload>"]
     for number, etag in parts:
         xml.append(f"<Part><PartNumber>{number}</PartNumber><ETag>{etag}</ETag></Part>")
     xml.append("</CompleteMultipartUpload>")
     payload = "".join(xml).encode("utf-8")
-    status, _, resp = s3_request(creds, "POST", key, query=f"uploadId={s3_uri_encode(upload_id)}",
+    status, _, resp = s3_request(creds, "POST", key, query=f"uploadId={upload_id}",
                                  body=payload, extra_headers={"content-length": str(len(payload))})
     if status not in (200, 201):
         raise RuntimeError(f"CompleteMultipartUpload 失败 {status}: {resp[:220]!r}")
@@ -2045,12 +2194,29 @@ def retention_selftest() -> int:
     ok("manifest.txt 排最后（清单永远不指向不存在的对象）", order[-1] == MANIFEST_NAME)
     ok("版本账排在玩家清单之前", order[-2] == "manifest-12.txt")
     ok("产物名去重且排序", order[:-2] == ["a.apk", "z.zip"])
+    # 孤儿判式：账本盲区（机制上线前手工推的对象）的点名要保守 —— 三道闸缺一不删
+    keys = ["manifest.txt", "manifest-30.txt", "eraTW-x-0.2.486+30.apk", "eratw-assets-30.zip",
+            "eratw-assets-23.zip", "eratw-assets-delta-23.zip", "active/2026-11-09/abc",
+            "player/p1", "market/pending/x-1.zip", "notes.txt"]
+    refs = {"eraTW-x-0.2.486+30.apk", "eratw-assets-30.zip"}
+    got = orphan_names(keys, refs, "")
+    ok("孤儿=没账没引用的 apk/zip", got == ["eratw-assets-23.zip", "eratw-assets-delta-23.zip"])
+    ok("遥测/市场/账本本体/小文件全被挡住",
+       all(not n.startswith(ORPHAN_PROTECTED_PREFIXES) and not ORPHAN_LEDGER_RE.match(n)
+           for n in got))
+    ok("管辖前缀内外的键各归各位",
+       orphan_names(["smoke/old.zip"], refs, "") == ["smoke/old.zip"]
+       and orphan_names(["smoke/old.zip", "other/x.zip"], refs, "smoke/") == ["old.zip"])
     # S3 那条路上最容易签错的就是键的编码：产物名里的 `+` 必须成 %2B，而前缀目录的 `/` 不能动
     ok("S3 键编码：+ 百分号化、未保留字符留着", s3_uri_encode("eratw-0.2.37+12-a~b.c")
        == "eratw-0.2.37%2B12-a~b.c")
     ok("S3 路径编码：段间斜杠按 keep_slash 决定", s3_uri_encode("smoke/a.zip") == "smoke%2Fa.zip"
        and "/".join(s3_uri_encode(s) for s in "smoke/a.zip".split("/")) == "smoke/a.zip"
        and s3_uri_encode("eratw-0.2.37+12-a", keep_slash=True) == "eratw-0.2.37%2B12-a")
+    ok("S3 查询串只编一次（URL 与签名共用同一串）",
+       s3_canonical_query("partNumber=1&uploadId=ab/c d%2Be=f")
+       == "partNumber=1&uploadId=ab%2Fc%20d%252Be%3Df"
+       and s3_canonical_query("uploads=") == "uploads=")
     ok("wrangler 上限就是实测的那 300 MiB", WRANGLER_PUT_LIMIT == 300 * 1024 * 1024
        and S3_PART_SIZE >= 8 * 1024 * 1024)
     # 编码「做几遍」这件事必须钉在**组合口**上：单测 s3_uri_encode 认不出「编完再编」。

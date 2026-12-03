@@ -6,8 +6,6 @@ import java.util.zip.DataFormatException
 import java.util.zip.Inflater
 import javax.crypto.Cipher
 import javax.crypto.Mac
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
@@ -76,6 +74,9 @@ object ModZipCrypto {
     /** AES 密码校验值长度。 */
     private const val AES_VERIFY_BYTES = 2
 
+    /** 传统 ZipCrypto 的加密头长度（12 字节），不属于明文。 */
+    private const val ZIP_CRYPTO_HEADER_BYTES = 12
+
     // PBKDF2 迭代次数与杂凑/校验纯工具收在文件底端，避免 object 超过 TooManyFunctions 阈值。
 
     private const val SIG_LOCAL = 0x04034b50
@@ -90,7 +91,12 @@ object ModZipCrypto {
      *
      * 返回 null = 没有加密条目（此时解包失败就是坏包，走原有文案）；结构读不通同样返回
      * null（调用方已有「解包失败」面，不在这里另造一套错误语言）。
+     *
+     * `TooGenericExceptionCaught` / `SwallowedException`：本函数是**纯探测**，任何读不通
+     * 都等价于「判不出来」，吞掉原始异常是刻意的——上层不区分探测失败的原因，统一走
+     * 「解包失败」面。`Error` 不在此列，照常快速失败。
      */
+    @Suppress("TooGenericExceptionCaught", "SwallowedException")
     fun inspect(zipBytes: ByteArray): Info? = try {
         val cd = CentralDirectory.parse(zipBytes)
         var encrypted = 0
@@ -103,6 +109,11 @@ object ModZipCrypto {
         }
         if (encrypted == 0) null else Info(scheme ?: Scheme.ZIP_CRYPTO, encrypted)
     } catch (e: Unsupported) {
+        null
+    } catch (e: Exception) {
+        // 畸形目录还可能抛 IndexOutOfBounds / ArithmeticException 一类运行期异常。
+        // 本函数只是「有没有加密」的探测，任何读不通都折成 null（调用方已有「解包失败」面），
+        // 绝不让一条探测把整条导入链带崩。Error（OOM / SOE）不在此列，照常快速失败。
         null
     }
 
@@ -122,6 +133,11 @@ object ModZipCrypto {
             // 目录条目（名字以 '/' 收尾）不进包：ModZip 侧本来也一律跳过。
             val name = entry.meta.nameBytes
             if (name.isNotEmpty() && name.last() == '/'.code.toByte()) continue
+            // 条目数闸在**处理本条之前**判（与 ModZipGuard.Progress.beginEntry 同形）：
+            // 放在循环末尾会让第 513 条先跑完解密 + PBKDF2 才被拒，条目洪泛因此白烧一轮算力。
+            if (out.size >= ModZipGuard.MAX_ENTRIES) {
+                throw ModZipGuard.Rejected(ModZipGuard.Reason.ENTRY_COUNT, nameOf(entry), (out.size + 1).toLong())
+            }
             val budget = ModZipGuard.MAX_TOTAL_BYTES - total
             val plain = entry.plainBytes(zipBytes, pwd, budget)
             total += plain.size
@@ -129,9 +145,6 @@ object ModZipCrypto {
                 throw ModZipGuard.Rejected(ModZipGuard.Reason.TOTAL_SIZE, nameOf(entry), total)
             }
             out += StoredEntry(entry.meta, plain)
-            if (out.size > ModZipGuard.MAX_ENTRIES) {
-                throw ModZipGuard.Rejected(ModZipGuard.Reason.ENTRY_COUNT, nameOf(entry), out.size.toLong())
-            }
         }
         return StoredZipWriter.write(out)
     }
@@ -186,23 +199,31 @@ object ModZipCrypto {
          */
         fun plainBytes(zipBytes: ByteArray, password: ByteArray, budget: Long): ByteArray {
             val dataOff = localDataOffset(zipBytes, meta.localOffset)
-            if (compSize < 0 || dataOff + compSize > zipBytes.size) {
+            // 边界用 Long 算：`dataOff + compSize` 的 Int 加法在极端值下会溢出成负数，
+            // 绕过越界检查后由 copyOfRange 抛未受控异常（Rejected 面丢失）。
+            if (compSize < 0 || dataOff.toLong() + compSize.toLong() > zipBytes.size.toLong()) {
                 throw Unsupported("zip 条目数据越界：${nameOf(this)}")
             }
-            val raw: ByteArray
-            val compression: Int
-            if (!encrypted) {
-                raw = zipBytes.copyOfRange(dataOff, dataOff + compSize)
-                compression = method
+            val compression = if (encrypted && aes != null) aes.realMethod else method
+            // STORED 的明文长度**此刻就能算出来**：必须先判额度再分配。否则「边解边判」的
+            // 承诺在 STORED 分支上是纸面话——整段先 copy / 解密进堆，判的时候炸弹已经落地。
+            if (compression == 0) {
+                val plainLen = storedPlainLength()
+                if (plainLen > ModZipGuard.MAX_ENTRY_BYTES) {
+                    throw ModZipGuard.Rejected(ModZipGuard.Reason.ENTRY_SIZE, nameOf(this), plainLen)
+                }
+                if (plainLen > budget) {
+                    throw ModZipGuard.Rejected(ModZipGuard.Reason.TOTAL_SIZE, nameOf(this), plainLen)
+                }
+            }
+            val raw: ByteArray = if (!encrypted) {
+                zipBytes.copyOfRange(dataOff, dataOff + compSize)
             } else {
                 val aesParams = aes
                 if (aesParams != null) {
-                    val r = aesDecrypt(zipBytes, dataOff, this, aesParams, password)
-                    raw = r.first
-                    compression = r.second
+                    aesDecrypt(zipBytes, dataOff, this, aesParams, password).first
                 } else {
-                    raw = zipCryptoDecrypt(zipBytes, dataOff, this, password)
-                    compression = method
+                    zipCryptoDecrypt(zipBytes, dataOff, this, password)
                 }
             }
             val plain = when (compression) {
@@ -217,6 +238,19 @@ object ModZipCrypto {
             // （个别 AE-1 打包器不写 CRC，此时无从自证，只能信前面的校验）。
             if (encrypted && crc32 != 0L && crc32Of(plain) != crc32) throw WrongPassword()
             return plain
+        }
+
+        /**
+         * STORED 条目的**明文**长度（加密头 / 校验值 / 认证码都不算明文）。
+         *
+         * 只在 [plainBytes] 分配之前用来判额度；结构长度不足时返回负数，交给后续分支的
+         * 既有校验（`Unsupported`）报错，本函数不另造错误面。
+         */
+        private fun storedPlainLength(): Long = when {
+            !encrypted -> compSize.toLong()
+            aes != null -> compSize.toLong() -
+                aesSaltLen(aes.strength) - AES_VERIFY_BYTES - AES_AUTH_BYTES
+            else -> compSize.toLong() - ZIP_CRYPTO_HEADER_BYTES
         }
     }
 
@@ -233,6 +267,12 @@ object ModZipCrypto {
                 if (total == 0xFFFF || cdOff == -1 || cdSize == -1) throw Unsupported("ZIP64 不受支持")
                 if (cdOff < 0 || cdSize < 0 || cdOff.toLong() + cdSize > b.size) {
                     throw Unsupported("zip 中央目录越界")
+                }
+                // 条目数上限前置：EOCD 声明的条目数最多 65,535，恶意目录可以拖着解析器
+                // 逐条建对象（每条还有 copyOfRange 分配）。超上限直接按闸门拒因抛，
+                // 与后续 decryptToPlainZip 的条目数闸同一口径，不白烧一轮解析。
+                if (total > ModZipGuard.MAX_ENTRIES) {
+                    throw ModZipGuard.Rejected(ModZipGuard.Reason.ENTRY_COUNT, null, total.toLong())
                 }
                 val entries = ArrayList<CdEntry>(minOf(total, 64))
                 var p = cdOff
@@ -332,16 +372,8 @@ object ModZipCrypto {
         aes: AesExtra,
         password: ByteArray,
     ): Pair<ByteArray, Int> {
-        val saltLen = when (aes.strength) {
-            1 -> 8
-            2 -> 12
-            else -> 16
-        }
-        val keyLen = when (aes.strength) {
-            1 -> 16
-            2 -> 24
-            else -> 32
-        }
+        val saltLen = aesSaltLen(aes.strength)
+        val keyLen = aesKeyLen(aes.strength)
         if (entry.compSize < saltLen + AES_VERIFY_BYTES + AES_AUTH_BYTES) {
             throw Unsupported("AES 条目长度不足：${nameOf(entry)}")
         }
@@ -381,14 +413,22 @@ object ModZipCrypto {
             counter[1] = ((c ushr 8) and 0xFF).toByte()
             counter[2] = ((c ushr 16) and 0xFF).toByte()
             counter[3] = ((c ushr 24) and 0xFF).toByte()
-            val ks = aes.update(counter)
-            val n = minOf(16, ct.size - off)
+            // 用 doFinal 而不是 update：`update` 的缓冲语义由 provider 自定（部分实现会攒到
+            // 下一次 update 才吐块，返回空/短数组），拿返回值直接下标会越界或 XOR 出乱码，
+            // 而乱码会被 CRC 自证误诊成「密码不对」。doFinal 对整块 ECB 恒返 16 字节，
+            // 且结束后 Cipher 回到 init 后的状态，下一块可继续用同一个实例。
+            val ks = aes.doFinal(counter)
+            if (ks.size != BLOCK_BYTES) throw Unsupported("AES 块加密返回异常长度 ${ks.size}")
+            val n = minOf(BLOCK_BYTES, ct.size - off)
             for (i in 0 until n) out[off + i] = (ct[off + i].toInt() xor ks[i].toInt()).toByte()
             off += n
             c = (c + 1) and 0xFFFFFFFFL
         }
         return out
     }
+
+    /** AES 块长（16 字节）：CTR keystream 的块粒度，也是计数器块的固定长度。 */
+    private const val BLOCK_BYTES = 16
 
     // pbkdf2 / hmacSha1 见文件末尾纯工具函数。
 
@@ -400,7 +440,7 @@ object ModZipCrypto {
         val keys = ZipCryptoKeys()
         for (p in password) keys.update(p.toInt() and 0xFF)
         val len = entry.compSize
-        if (len < 12) throw Unsupported("ZipCrypto 条目长度不足：${nameOf(entry)}")
+        if (len < ZIP_CRYPTO_HEADER_BYTES) throw Unsupported("ZipCrypto 条目长度不足：${nameOf(entry)}")
         val dec = ByteArray(len)
         for (i in 0 until len) {
             val c = b[dataOff + i].toInt() and 0xFF
@@ -410,12 +450,12 @@ object ModZipCrypto {
         }
         // 头部最后一字节的校验：无 data descriptor 用 crc32 高字节，有则用 dosTime 高字节。
         val expect = if (entry.flags and 0x8 != 0) {
-            (entry.meta.dosTime ushr 8) and 0xFF
+            (entry.meta.dosTime ushr SHIFT_BYTE_1) and BYTE_MASK
         } else {
-            ((entry.crc32 ushr 24) and 0xFF).toInt()
+            ((entry.crc32 ushr SHIFT_BYTE_3) and BYTE_MASK_LONG).toInt()
         }
-        if ((dec[11].toInt() and 0xFF) != expect) throw WrongPassword()
-        return dec.copyOfRange(12, len)
+        if ((dec[ZIP_CRYPTO_HEADER_BYTES - 1].toInt() and BYTE_MASK) != expect) throw WrongPassword()
+        return dec.copyOfRange(ZIP_CRYPTO_HEADER_BYTES, len)
     }
 
     /** PKZIP 流密码的三个 32 位密钥（crc32 表滚动，spec: APPNOTE.TXT §6.1）。 */
@@ -464,8 +504,13 @@ object ModZipCrypto {
                     throw Unsupported("deflate 流停滞或截断：${nameOf(entry)}")
                 }
                 total += n
-                if (total > ModZipGuard.MAX_ENTRY_BYTES || total > budget) {
+                // 两种越限的拒因必须分开：`total > budget` 是**整包**剩余额度用尽，
+                // 报成「单条目过大」会让玩家与取证日志都指错方向（闸门文案按 reason 选）。
+                if (total > ModZipGuard.MAX_ENTRY_BYTES) {
                     throw ModZipGuard.Rejected(ModZipGuard.Reason.ENTRY_SIZE, nameOf(entry), total)
+                }
+                if (total > budget) {
+                    throw ModZipGuard.Rejected(ModZipGuard.Reason.TOTAL_SIZE, nameOf(entry), total)
                 }
                 out.write(buf, 0, n)
             }
@@ -587,19 +632,93 @@ object ModZipCrypto {
 /** PBKDF2 迭代次数（WinZip AES 规范固定 1000）。 */
 private const val AES_ITERATIONS = 1000
 
-/** 每字节位数，用于将派生密钥字节长换算为 PBEKeySpec 位长。 */
-private const val BITS_PER_BYTE = 8
+/** 单字节取值掩码（Int 通道）。 */
+private const val BYTE_MASK: Int = 0xFF
+
+/** 单字节取值掩码（Long 通道，crc32 一类 64 位读数用）。 */
+private const val BYTE_MASK_LONG: Long = 0xFFL
+
+/** 右移 8 位取次低字节（`dosTime ushr 8` 的那个字节）。 */
+private const val SHIFT_BYTE_1: Int = 8
+
+/** 右移 24 位取最高字节（`crc32 ushr 24` 的那个字节）。 */
+private const val SHIFT_BYTE_3: Int = 24
+
+/** HMAC-SHA1 摘要长度（PBKDF2 的 hLen）。 */
+private const val HMAC_SHA1_BYTES = 20
 
 private fun crc32Of(data: ByteArray): Long = CRC32().apply { update(data) }.value
 
 private fun rank(s: ModZipCrypto.Scheme?): Int = s?.let { it.ordinal + 1 } ?: 0
 
+/**
+ * AES 各强度的 salt 长度（AE-1/AE-2 规范：8 / 12 / 16）。
+ *
+ * 放文件级而不是 object 成员：[ModZipCrypto] 的函数数已在 detekt 阈值上（见对象头 KDoc），
+ * 这两件是纯查表工具，不占对象名额。
+ *
+ * `MagicNumber`：8 / 12 / 16 就是规范原文里的字节数，抽成常量只会多一层跳转。
+ */
+@Suppress("MagicNumber")
+private fun aesSaltLen(strength: Int): Int = when (strength) {
+    1 -> 8
+    2 -> 12
+    else -> 16
+}
+
+/** AES 各强度的密钥长度（AES-128 / 192 / 256）；放文件级理由同 [aesSaltLen]，MagicNumber 同理。 */
+@Suppress("MagicNumber")
+private fun aesKeyLen(strength: Int): Int = when (strength) {
+    1 -> 16
+    2 -> 24
+    else -> 32
+}
+
+/**
+ * PBKDF2-HMAC-SHA1，**密码直接吃 `ByteArray`**（RFC 2898 §5.2）。
+ *
+ * 为什么不用 `PBEKeySpec`：它只接受 `char[]`，而密码在 zip 里是**字节串**。原实现把
+ * `password` 按 UTF-8 解成 `String` 再 `toCharArray()`，再指望 JCE 把 `char[]` 按 UTF-8
+ * 编回同样的字节——这条等价只对「恰好是合法 UTF-8 且 JCE 编码口径与 UTF-8 一致」成立。
+ * 对非 ASCII 密码（日文 / 中文口上包很常见）在 Conscrypt / BouncyCastle 与桌面 JVM 之间
+ * 一旦口径不同，派生密钥就不同 ⇒ 真机上一律 `WrongPassword`，桌面单测却全绿。
+ * 手搓 PBKDF2 直接对字节做 HMAC，绕开这条隐性依赖，两平台逐字节一致。
+ *
+ * `MagicNumber`：24 / 16 / 8 是 INT_BE(blockIndex) 的字节位移，属 RFC 2898 的编码细节。
+ */
+@Suppress("MagicNumber")
 private fun pbkdf2(password: ByteArray, salt: ByteArray, len: Int): ByteArray {
-    // PBEKeySpec 只吃 char[]；密码按 UTF-8 解出的 char 序列再交给它，等价于原字节
-    // （规范里密码就是「UTF-8 字节」，非 ASCII 密码此处与 7-Zip/WinRAR 同口径）。
-    val chars = String(password, Charsets.UTF_8).toCharArray()
-    val spec = PBEKeySpec(chars, salt, AES_ITERATIONS, len * BITS_PER_BYTE)
-    return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1").generateSecret(spec).encoded
+    val mac = Mac.getInstance("HmacSHA1")
+    mac.init(SecretKeySpec(password, "HmacSHA1"))
+    val blocks = (len + HMAC_SHA1_BYTES - 1) / HMAC_SHA1_BYTES
+    val derived = ByteArray(blocks * HMAC_SHA1_BYTES)
+    val u = ByteArray(HMAC_SHA1_BYTES)
+    val next = ByteArray(HMAC_SHA1_BYTES)
+    for (blockIndex in 1..blocks) {
+        // U1 = HMAC(P, S || INT_BE(blockIndex))
+        mac.update(salt)
+        mac.update(
+            byteArrayOf(
+                (blockIndex ushr 24).toByte(),
+                (blockIndex ushr 16).toByte(),
+                (blockIndex ushr 8).toByte(),
+                blockIndex.toByte(),
+            ),
+        )
+        mac.doFinal(u, 0)
+        val t = u.copyOf()
+        // U2..Uc 依次 HMAC，异或进 T（c = AES_ITERATIONS）。
+        repeat(AES_ITERATIONS - 1) {
+            mac.update(u)
+            mac.doFinal(next, 0)
+            for (i in 0 until HMAC_SHA1_BYTES) {
+                t[i] = (t[i].toInt() xor next[i].toInt()).toByte()
+            }
+            next.copyInto(u)
+        }
+        t.copyInto(derived, (blockIndex - 1) * HMAC_SHA1_BYTES)
+    }
+    return derived.copyOf(len)
 }
 
 private fun hmacSha1(key: ByteArray, data: ByteArray): ByteArray {

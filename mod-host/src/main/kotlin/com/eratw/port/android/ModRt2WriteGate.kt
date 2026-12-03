@@ -1,5 +1,6 @@
 package com.eratw.port.android
 
+import com.eratw.port.modhost.ModHostLog
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -78,10 +79,18 @@ class ModRt2WriteGate {
      * [threadName] 线程跑 [block]；线程退出（正常或异常）由 finally 归还闸。抢不到闸跑
      * [onBusy] 并返回 false —— 此时 [beforeLaunch] 与 [block] 一次都不跑，界面上不留半截状态。
      *
-     * 为什么不让调用点自己 `tryEnter` + 线程里 `release`：异步入口是最容易漏配对的地方
-     * （漏 release 就是闸永久占用，用户得杀进程才能再导入一次）。包进助手后「进闸 →
-     * 起线程 → 线程收尾归还」只有一个形状。
+     * **线程体异常必须留痕**：线程里没有 catch 时，`block` 抛出的异常只会交给线程默认
+     * 处理器（Android 上 = 直接崩进程），诊断面什么都看不到——玩家只看到闪退，取证只能靠
+     * 猜。这里在交回默认处理器之前先落一条 [ModHostLog] ERROR（带完整栈），崩溃语义保持
+     * 原样（不吞异常：吞掉会让「导入失败」变成「界面永远停在导入中」）。
+     * 两条调用链（[com.eratw.port.android.SettingsActivity.runModImport] /
+     * `marketBridgeImportWork`）各自已在 `block` 内把业务失败折成导入失败面，
+     * 走到这里的只会是它们没接住的意外异常。
+     *
+     * `TooGenericExceptionCaught`：这里是**线程的最后一层兜底**，目的就是「任何东西都先留痕」，
+     * 没有更窄的可捕类型；不吞（记完照原样抛）以保持崩溃语义。
      */
+    @Suppress("TooGenericExceptionCaught")
     inline fun withWriterAsync(
         owner: Writer,
         threadName: String,
@@ -98,6 +107,9 @@ class ModRt2WriteGate {
         Thread({
             try {
                 block()
+            } catch (t: Throwable) {
+                ModHostLog.e(MOD_RT2_WRITE_GATE_TAG, "后台写相位未捕获异常（thread=$threadName）", t)
+                throw t
             } finally {
                 release(owner)
             }
@@ -105,6 +117,13 @@ class ModRt2WriteGate {
         return true
     }
 }
+
+/**
+ * 写闸的诊断标签。`@PublishedApi internal`：被公开 `inline` 函数
+ * [ModRt2WriteGate.withWriterAsync] 的线程体引用，普通 `private` 会让内联失败。
+ */
+@PublishedApi
+internal const val MOD_RT2_WRITE_GATE_TAG: String = "ModRt2WriteGate"
 
 /**
  * 生产用的进程级单例：`:app` 与 `:mod-host` 在同一个 Android 进程、同一个

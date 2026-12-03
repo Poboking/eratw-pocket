@@ -4,6 +4,7 @@ import com.eratw.port.core.diag.DiagnosticDomain
 import com.eratw.port.core.diag.DiagnosticOutcome
 import com.eratw.port.core.diag.RuntimeDiagnostics
 import com.eratw.port.core.mod.InteractionPipeline
+import com.eratw.port.core.mod.WitnessFrame
 import com.eratw.port.modapi.EntityId
 import com.eratw.port.modapi.InteractionContext
 import java.util.concurrent.atomic.AtomicInteger
@@ -200,6 +201,11 @@ internal class ModInteractionWire(
     }
 
     companion object {
+        /**
+         * metadata 键名单源 = core `WitnessFrame` 的 `META_*` 常量（L8 起本类不再另写一份字面量，
+         * 键值不变、键序由 core `metadata()` 决定）。
+         */
+
         /** 宿主输入互动的固定 id（引擎无 interaction key 声明字段，只能自造稳定标识）。 */
         const val INTERACTION_ID: String = "host.input"
 
@@ -216,19 +222,22 @@ internal class ModInteractionWire(
         val DEFAULT_COM_TRIGGER_KEYS: Set<String> = setOf("USERCOM")
 
         /** 回合级 metadata 键：在场者角色号清单（逗号分隔，升序；不含 TARGET 本身）。 */
-        const val WITNESS_KEY: String = "witness"
+        const val WITNESS_KEY: String = WitnessFrame.META_WITNESS
 
         /** 回合级 metadata 键：在场者人数（与 [WITNESS_KEY] 条目数一致）。 */
-        const val WITNESS_COUNT_KEY: String = "witnessCount"
+        const val WITNESS_COUNT_KEY: String = WitnessFrame.META_WITNESS_COUNT
 
-        /** 回合级 metadata 键：当前 TARGET 角色号（无效 = -1，如实透传不发明）。 */
-        const val TARGET_KEY: String = "target"
+        /** 回合级 metadata 键：当前 TARGET 角色号（TARGET 无效 ⇒ 无帧 ⇒ 键缺席，不发明哨兵值）。 */
+        const val TARGET_KEY: String = WitnessFrame.META_TARGET
 
         /** 回合级 metadata 键：TARGET 的现在位置读数（`CFLAG` 300 号元素；读不到缺席）。 */
-        const val TARGET_POS_KEY: String = "targetPos"
+        const val TARGET_POS_KEY: String = WitnessFrame.META_TARGET_POS
 
         /** 回合级 metadata 键：边界游戏日读数（与页边界 ② 同一 `DAY` 读数源；读不到缺席）。 */
-        const val DAY_KEY: String = "day"
+        const val DAY_KEY: String = WitnessFrame.META_DAY
+
+        /** 回合级 metadata 键：边界时段档读数（`TIME`；读不到缺席）。 */
+        const val TIME_KEY: String = WitnessFrame.META_TIME
 
         /** 采集来源：控制台按钮点击（含鼠标色字/bg 按钮）、控制台命令/键盘提交。 */
         const val SOURCE_CLICK: String = "click"

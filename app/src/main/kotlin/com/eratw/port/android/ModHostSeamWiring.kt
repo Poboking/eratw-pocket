@@ -54,10 +54,11 @@ internal fun bindHostSeams(
     // `@USERCOM` 入口发起指令时当场跑一帧交互（witness 帧 id = host.com），与回合级并列。
     // 零开销：管线无注册 handler 时 runComFrame 旁路（contextProvider 不被调用）；
     // 会话收口经 FunctionHookWiring.uninstallComTrigger（ModRuntimeSession.shutdown）。
-    session.comDispatchTrigger = interactionWire.comTrigger {
+    val comTrigger = interactionWire.comTrigger {
         ModWitnessFrameReader(store).readContext(ModInteractionWire.COM_INTERACTION_ID)
     }
-    com.eratw.port.core.mod.FunctionHookWiring.installComTrigger(store, session.comDispatchTrigger!!)
+    session.comDispatchTrigger = comTrigger
+    com.eratw.port.core.mod.FunctionHookWiring.installComTrigger(store, comTrigger)
     // M5 实体里程碑日变节拍（FAMILY-READY 批次 5）：页边界按 DAY 变化触发一轮实体遍历；
     // 无注册 handler 时 onBoundary 直接 0 返回（连角色枚举都不发生）。
     session.milestoneWire = MilestoneDayWire(host.milestoneRegistry, store, logSink)

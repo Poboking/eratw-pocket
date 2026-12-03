@@ -6,6 +6,8 @@ import android.os.Debug
 import android.os.SystemClock
 import android.util.Log
 import com.eratw.port.core.host.BusyIndicator
+import com.eratw.port.core.host.MemorySnapshot
+import com.eratw.port.core.host.MemorySnapshotLog
 import java.io.File
 
 /**
@@ -59,6 +61,12 @@ internal object RunWatch {
 
     /** 内存里的滚动轨迹（旧在前）。只在 [lock] 内读写。 */
     private val trail = ArrayDeque<String>()
+
+    /**
+     * 六相位内存快照的滚动账（MEMBUDGET-1 / W1 第二批）。自带锁，与 [trail] 的 [lock] 无关 ——
+     * 快照写盘不该等轨迹写者，反之亦然。
+     */
+    private val memLog = MemorySnapshotLog(maxLines = RunTrail.SNAPSHOT_MAX_LINES)
 
     /** 上一次真正落盘的毫秒（[originMs] 基准）；-1 = 还没落过。只在 [lock] 内读写。 */
     private var lastWriteMs = -1L
@@ -321,6 +329,53 @@ internal object RunWatch {
      */
     fun forceSample(context: Context, phase: String, heartbeat: Heartbeat? = null) {
         appendAndMaybeWrite(context, SystemClock.elapsedRealtime(), phaseWithHeartbeat(phase, heartbeat), true)
+        // 系统压力 / 切前后台 / 崩溃前那一发，同时记一条带分项的内存快照（MEMBUDGET-1 W1-b）。
+        snapshot(context, phase, force = true)
+    }
+
+    /**
+     * 六相位内存快照（MEMBUDGET-1 / W1 第二批）：heap + PSS 四列 + native 堆，落 `mem.txt`。
+     *
+     * ## 与 [sampleTurn] / [forceSample] 的分工
+     *
+     * 轨迹行是**崩溃取证**（只三列、4 KB、`RunTrailTest` 钉着形状）；快照是**趋势观测**
+     * （分项、32 KB 左右、独立文件）。两者互不污染：轨迹不因观测需求变宽，快照不挤占轨迹。
+     *
+     * ## 相位怎么来
+     *
+     * 已自动覆盖：`boot`（起进程）、切前后台 / 系统压力 / 崩溃前（走 [forceSample]）。
+     * `scene.enter` / `scene.leave` / `decode.pre`·`decode.post` / `day.settle` / `day.N`
+     * 由游戏侧显式调用本函数（那些相位只有宿主知道）。
+     *
+     * ## processCeiling 未校准（主人 2026-12-01）
+     *
+     * 这里**只报读数**、`pssCalibrated=false`：分母要真机校准，未校准前不许算填充率。
+     * 采样失败（`PssSampler` 返回 null 且无旧值）写 `pss=?`，不编 0。
+     *
+     * 整段 `runCatching`：观测把游戏搞崩是本末倒置。
+     */
+    fun snapshot(context: Context, phase: String, force: Boolean = false) {
+        runCatching {
+            val nowMs = SystemClock.elapsedRealtime()
+            val runtime = Runtime.getRuntime()
+            val pss = PssSampler.sample(nowMs) ?: PssSampler.lastSample()
+            val snap = MemorySnapshot(
+                phase = phase,
+                elapsedMs = nowMs - originMs,
+                heapUsed = runtime.totalMemory() - runtime.freeMemory(),
+                heapMax = runtime.maxMemory(),
+                pssTotal = pss?.totalBytes ?: -1L,
+                pssDalvik = pss?.dalvikBytes ?: -1L,
+                pssNative = pss?.nativeBytes ?: -1L,
+                pssOther = pss?.otherBytes ?: -1L,
+                pssCalibrated = false,
+                nativeHeapAllocated = runCatching { Debug.getNativeHeapAllocatedSize() }.getOrDefault(-1L),
+            )
+            val lines = memLog.maybeAppend(nowMs, snap, force) ?: return
+            if (!RunTrail.writeSnapshotFile(snapshotFile(dir(context)), lines)) {
+                Log.w(TAG, "内存快照落盘失败（不影响游戏）")
+            }
+        }.onFailure { Log.w(TAG, "内存快照失败（不影响游戏）", it) }
     }
 
     /**
@@ -442,6 +497,8 @@ internal object RunWatch {
 
     private fun trailFile(dir: File): File = File(dir, RunTrail.TRAIL_FILE)
 
+    private fun snapshotFile(dir: File): File = File(dir, RunTrail.SNAPSHOT_FILE)
+
     private const val DIR_NAME = "eratw-run"
 }
 
@@ -550,6 +607,12 @@ internal object RunTrail {
 
     /** 运行轨迹文件（滚动，只留最后 [MAX_LINES] 行）。 */
     const val TRAIL_FILE = "trail.txt"
+
+    /** 六相位内存快照文件（滚动，只留最后 [SNAPSHOT_MAX_LINES] 行；MEMBUDGET-1 / W1 第二批）。 */
+    const val SNAPSHOT_FILE = "mem.txt"
+
+    /** 快照保留行数：256 行 ≈ 32 KB。足够看「启动 → 场景 → 日结算 → 多日」的整段趋势。 */
+    const val SNAPSHOT_MAX_LINES = 256
 
     /** 轨迹保留行数。一行约 60 B ⇒ 上限约 4 KB，报告体积不受影响。 */
     const val MAX_LINES = 64
@@ -1068,6 +1131,10 @@ internal object RunTrail {
     /** 落整份运行轨迹（覆盖写，只留最后 [MAX_LINES] 行）。口径同 [writeStateFile]。 */
     fun writeTrailFile(trailFile: File, lines: List<String>): Boolean =
         writeCreatingDir(trailFile, lines.joinToString("\n"))
+
+    /** 落整份内存快照（覆盖写，只留最后 [SNAPSHOT_MAX_LINES] 行）。口径同 [writeStateFile]。 */
+    fun writeSnapshotFile(snapshotFile: File, lines: List<String>): Boolean =
+        writeCreatingDir(snapshotFile, lines.joinToString("\n"))
 
     private fun writeCreatingDir(file: File, text: String): Boolean = runCatching {
         val parent = file.parentFile

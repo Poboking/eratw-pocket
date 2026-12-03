@@ -419,7 +419,7 @@ class ModChainAssemblyKojoContentEndToEndTest {
     private companion object {
         /** 真源相对 `整合内容` 的两包入口文件（第三方字节只读，不入库）。 */
         const val AYA_ERB = "风神少女v0.01/M_KOJO_K29_1_COUNTER系.ERB"
-        const val REMILIA_ERB = "蕾米莉亚色情特化v1.4.1/M_KOJO_K16_5_日记（简易版）.ERB"
+        const val REMILIA_ERB = "蕾米莉亚色情特化v1.4.2/M_KOJO_K16_5_日记（简易版）.ERB"
 
         /** 覆写主候选 A（真源 341-346 行）与借文候选 B（真源 306-312 行）。 */
         const val KOJO_OVERRIDE = "M_KOJO_风神少女_MESSAGE_COUNTER_K29_20"

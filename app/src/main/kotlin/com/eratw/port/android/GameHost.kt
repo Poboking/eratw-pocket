@@ -38,6 +38,7 @@ import com.eratw.port.core.fn.IMAGE_LOAD_TRACE_SLOT
 import com.eratw.port.core.fn.ImageLoadTrace
 import com.eratw.port.core.fn.InputMirrorPort
 import com.eratw.port.core.fn.KeyEventInputState
+import com.eratw.port.core.fn.NativeMethod
 import com.eratw.port.core.fn.NativeUiMethod
 import com.eratw.port.core.fn.TextBoxHost
 import com.eratw.port.core.fn.mapPoolDiagnostics
@@ -74,8 +75,13 @@ import com.eratw.port.core.loader.BootFailures
 import com.eratw.port.core.loader.BootMetadata
 import com.eratw.port.core.loader.ProgramLoader
 import com.eratw.port.core.mod.EraA3AssetOverlay
+import com.eratw.port.core.mod.ErbModuleContainer
+import com.eratw.port.core.mod.ModHotAppender
+import com.eratw.port.core.patch.ManifestSource
 import com.eratw.port.core.patch.ModuleLinker
+import com.eratw.port.core.compat.NativePluginData
 import com.eratw.port.core.policy.ErbPatchPolicy
+import com.eratw.port.core.policy.NativePluginAssembly
 import com.eratw.port.core.proc.BeginType
 import com.eratw.port.core.proc.BootViewMetrics
 import com.eratw.port.core.proc.EchoInputMode
@@ -362,7 +368,8 @@ class GameHost(
      * 路 B dex 载体供给缝（ADR-013 S5，MODDX4-DEX 组长接线）：`MainActivity` 在 **UI 线程**经
      * [androidDexCarrierProvision] 构造好单路传入（总闸快照与目录读数在构造期定死，装配线程只
      * 消费现成实例，与 `modRuntime` 同一条线程纪律）。缺省 null = 未接线，装配段整段旁路；
-     * 缝实现内判 dex 总闸（关 = 不扫 code 目录、不建类加载器、返回空表），总闸缺省关 = 出厂零行为差。
+     * 缝实现内判 dex 总闸（关 = 不扫 code 目录、不建类加载器、返回空表）。总闸缺省**开**（ADR-013 S8，
+ * 2026-12-01 主人裁定翻闸）；没有 `mods/rt2/` 代码包的玩家目录不存在 ⇒ 空表零扫描，出厂行为仍无差。
      */
     private val dexCarriers: DexCarrierProvision? = null,
     /**
@@ -383,6 +390,15 @@ class GameHost(
      */
     private val renderSink: com.eratw.port.core.mod.ModRenderSink? = null,
     private val compatProfile: RuntimeCompatibilityProfile? = null,
+    /**
+     * NativePlugin 适配器表（PLUGIN-ASSEMBLY）：键 = [com.eratw.port.core.compat.NativePluginDescriptor.nativeMethods]
+     * 里的 CALLSHARP 方法名，值 = `NativeMethodRegistry` 唯一协议下的实现。
+     *
+     * UI 线程在 `MainActivity` 侧按构建期启用集合造好；装配期（VM 线程）只消费这张现成表，
+     * 不读 SharedPreferences / Keystore。缺省空表 = 没有任何适配器，启用档里缺实现的方法
+     * 一律打策略缺席位静默空转，绝不以官方缺插件噪声打扰玩家。
+     */
+    private val nativePluginMethods: Map<String, NativeMethod> = emptyMap(),
 ) {
 
     // =========================================================================
@@ -526,6 +542,23 @@ class GameHost(
      */
     @Volatile
     private var modGameRoot: File? = null
+
+    /** 热变更链装配的后台管线（单飞 + 代号作废，见 [HotChangePipeline]）。 */
+    private val hotChangePipeline = HotChangePipeline()
+
+    /**
+     * 正在等待后台装配结果的那一批重建请求（VM 线程独占）。非 null 表示「已提交、尚未发布」；
+     * [HotChangePipeline] 完成或被作废后，由页边界统一回填结果并清空。
+     */
+    private var pendingHotRebuild: PendingHotRebuild? = null
+
+    /** 一批等待后台装配的重建请求 + 其代号与所属会话。 */
+    private data class PendingHotRebuild(
+        val session: GameSession,
+        val requests: List<ModHotChangeRequests.Request>,
+        val requireDeclarationFree: Boolean,
+        val generation: Long,
+    )
 
     @Volatile
     private var lastScreen: ConsoleScreen? = null
@@ -952,6 +985,16 @@ class GameHost(
         lastFailureScreenKind = FailureScreenKind.LOAD
         trace.mark("start")
 
+        // 新会话按最新盘面整体重装：此前积压的热变更请求与在飞装配都已被这次重装吸收，
+        // 必须丢弃/作废——否则首个页边界会重复重建，或把「旧会话的装配结果」发布到新会话
+        // 并误置「下次启动生效」。
+        ModHotChangeRequests.drain()
+        pendingHotRebuild?.requests?.forEach {
+            ModHotChangeRequests.publishResult(it.packageId, ModHotOutcome.Fallback)
+        }
+        pendingHotRebuild = null
+        hotChangePipeline.invalidate()
+
         // A1 分级的状态位：drive 被调起即置位。之后穿出大块的非 CodeEE 异常按执行期收口
         // （runtimeFaultAction → handleRuntimeFault），之前的一律维持装载失败收口。局部变量
         // 即可：本函数只跑在 VM 线程，catch 与置位同线程，无需 volatile。
@@ -1161,6 +1204,10 @@ class GameHost(
         // 设置页「重试装载」积压（Lane DZ）：同一拍、同一条 VM 线程页边界执行，
         // 会话缺席 = 请求丢弃（未兑现积压在收口 clear 里一并清）。
         ModReinstallRequests.drain().forEach { packageId -> retryRolledBackMod(packageId) }
+        // 口上包热变更（无感安装 / 换版本 / 卸载）：设置页入队，本页边界统一消费——
+        // 重建类（换版本 / 卸载）按盘面重建一次链，追加类（新装 / 启用）把新 .erbm 追加进
+        // 运行中程序。失败回退「下次启动生效」并置重开标记，绝不半挂载。
+        drainHotChangeRequests(fresh)
         drainModHeirBridge()
         memory.releaseImagePixelsIfHeapHigh()
         // 串表运行期回收（同一拍、同一条 VM 线程页边界）。**只能挂在这种安全点上**：
@@ -1174,6 +1221,203 @@ class GameHost(
             EventJournal.record("turn.strpool", mapOf("line" to r.line))
         }
         releaseCodeCachesIfHeapHigh("turn")
+    }
+
+    /**
+     * 口上包热变更请求的消费端（VM 线程页边界，单一入口）。
+     *
+     * 一次 drain 覆盖三类变更：重建类（换版本 / 卸载）先交后台管线装配、本拍只提交，
+     * 完成后在后续页边界统一发布（见 [publishCompletedHotRebuild]）；追加类（新装 / 启用）
+     * 在无在飞装配时逐个追加（只动尾部）。
+     *
+     * 重建类遇尾段活跃帧整批回流下一拍；装配失败 / 会话已换 / 代号过期 / 换版本引入新
+     * 声明面时整批回退「下次启动生效」，旧会话保持原样。有在飞装配期间任何新请求都回流，
+     * 绝不让基于旧盘面的结果覆盖运行中视图。
+     *
+     * 每个追加请求独立 fail-closed：读盘/解码/链接/换视图任一失败都只把该包回退成
+     * 「下次启动生效」（产物已在 `mods/rt2`，冷启按既有链路装载），不打断同拍其它请求。
+     * 结果写回 [ModHotChangeRequests]，设置页可回显「已启用（下一回合生效）」。
+     */
+    private fun drainHotChangeRequests(fresh: GameSession) {
+        // 先发布上一拍提交、本拍才完成的后台重建（若仍在飞则本拍只回流不提交）。
+        publishCompletedHotRebuild(fresh)
+
+        val requests = ModHotChangeRequests.drain()
+        if (requests.isEmpty()) return
+        val rebuilds = requests.filter { it !is ModHotChangeRequests.Request.Add }
+        val adds = requests.filterIsInstance<ModHotChangeRequests.Request.Add>()
+        when {
+            // 有在飞装配：任何新请求都回流，绝不让基于旧盘面的结果覆盖运行中视图。
+            hotChangePipeline.hasInFlight() ->
+                requests.forEach(ModHotChangeRequests::requeue)
+            rebuilds.isEmpty() ->
+                if (adds.isNotEmpty()) drainHotAdds(fresh, adds)
+            else ->
+                settleHotRebuilds(fresh, requests, rebuilds, adds)
+        }
+    }
+
+    /** 重建类本拍的落点：无尾段模块即算成功 / 活跃帧回流 / 否则交后台装配。 */
+    private fun settleHotRebuilds(
+        fresh: GameSession,
+        requests: List<ModHotChangeRequests.Request>,
+        rebuilds: List<ModHotChangeRequests.Request>,
+        adds: List<ModHotChangeRequests.Request.Add>,
+    ) {
+        val baseCount = fresh.program.functions.size
+        when {
+            // 会话里没有尾段模块（链没装载）：本来就不在运行中，直接算成功。
+            fresh.runtime.program.functions.size <= baseCount -> {
+                rebuilds.forEach { publishHotChange(it, ModHotOutcome.Applied) }
+                if (adds.isNotEmpty()) drainHotAdds(fresh, adds)
+            }
+            // 尾段有活跃帧（被变更包可能正在执行/等输入）：整批回流下一拍。
+            fresh.runtime.hasActiveFramesAtOrAbove(baseCount) ->
+                requests.forEach(ModHotChangeRequests::requeue)
+            else -> {
+                submitHotRebuild(fresh, rebuilds)
+                // 追加类也要等重建落定、在换过的视图上追加：一并回流下一拍。
+                adds.forEach(ModHotChangeRequests::requeue)
+            }
+        }
+    }
+
+    /** 重建类变更的页边界结果发布 + 留痕（协议只走类型化枚举）。 */
+    private fun publishHotChange(
+        request: ModHotChangeRequests.Request,
+        outcome: ModHotOutcome,
+    ) {
+        ModHotChangeRequests.publishResult(request.packageId, outcome)
+        // 回退 = 本会话没能热生效：盘上已是新产物，必须置「下次进入游戏生效」标记，
+        // 否则玩家会以为已经在跑新版本（更新链入口在提交时无法预知会不会被声明面拦下）。
+        if (outcome == ModHotOutcome.Fallback) {
+            UiPrefs.setModRestartPending(view.context)
+        }
+        Log.i(TAG, "mod.hot.change pkg=${request.packageId} outcome=$outcome")
+    }
+
+    /**
+     * 提交一次后台链装配，把重建批与代号挂进 [pendingHotRebuild]，本拍不发布。
+     *
+     * 输入在 VM 线程采集（会话 base / 元数据 / 内置变量名 / 链接序），装配本身在
+     * [hotChangePipeline] 的后台线程完成；留痕由后台缓冲、发布时回放（见 [HotChangePipeline]）。
+     */
+    private fun submitHotRebuild(
+        fresh: GameSession,
+        rebuilds: List<ModHotChangeRequests.Request>,
+    ) {
+        // 换版本会换掉运行中包的代码，要求重建链不引入新的声明面（运行期不重建变量表）；
+        // 纯摘除只减不增，不受该闸限制。
+        val requireDeclarationFree = rebuilds.any { it is ModHotChangeRequests.Request.Update }
+        val builtin = ModRuntimeAssembly.builtinVariableNames()
+        val generation = hotChangePipeline.submit { logSink ->
+            ModChainAssembly.assembleWithCatalog(
+                ChainAssemblyInputs(
+                    gameRoot = fresh.gameRoot.toFile(),
+                    // 会话能跑在尾段函数上 ⇒ 装载期总闸是开的；重建按同一盘面口径。
+                    enabled = true,
+                    base = fresh.program,
+                    baseMetas = fresh.baseFunctionMetas(),
+                    builtinVariableNames = { builtin },
+                    linkOrder = com.eratw.port.core.patch.LinkOrder(modPackageOrder),
+                    logSink = logSink,
+                    // 游戏进行中只换视图，不顺手做孤儿 GC（留给下一次冷启动）。
+                    skipOrphanGc = true,
+                ),
+            )
+        }
+        pendingHotRebuild = PendingHotRebuild(fresh, rebuilds, requireDeclarationFree, generation)
+    }
+
+    /**
+     * 发布后台重建结果（VM 线程，页边界调用）：取回完成件、回放留痕、在会话上换视图并把
+     * 结果回填给重建批。
+     *
+     * 四种作废/失败都整批回退「下次启动生效」，旧会话保持原样：会话已换、代号过期、
+     * 装配抛错、或换版本引入声明面。换视图本身在 [GameSession.rebuildModViews] 里再核一次
+     * 尾段活跃帧，被拦下同样回退。
+     */
+    private fun publishCompletedHotRebuild(fresh: GameSession) {
+        val pending = pendingHotRebuild ?: return
+        if (hotChangePipeline.hasInFlight()) return
+        val completed = hotChangePipeline.poll()
+        pendingHotRebuild = null
+        completed?.let { done ->
+            done.logLines.forEach(modLogSink)
+            done.error?.let { Log.w(TAG, "mod.hot.rebuild 重建链失败", it) }
+        }
+        val applied = hotRebuildApplies(fresh, pending, completed)
+        pending.requests.forEach {
+            publishHotChange(it, if (applied) ModHotOutcome.Applied else ModHotOutcome.Fallback)
+        }
+    }
+
+    /**
+     * 后台结果是否真能落到运行中会话：会话未换、代号匹配、装配无错、换版本不带新声明面，
+     * 且 [GameSession.rebuildModViews] 换视图成功。任一条不满足都整批回退。
+     */
+    private fun hotRebuildApplies(
+        fresh: GameSession,
+        pending: PendingHotRebuild,
+        completed: HotChangePipeline.Completed?,
+    ): Boolean = when {
+        completed == null -> false
+        completed.generation != pending.generation -> false
+        pending.session !== fresh -> false
+        completed.error != null -> false
+        pending.requireDeclarationFree && completed.outcome?.declarationFree == false -> false
+        else -> fresh.rebuildModViews(completed.outcome?.plan)
+    }
+
+    /** 追加类（新装 / 启用）的消费端：每个请求独立 fail-closed，不打断同拍其它请求。 */
+    private fun drainHotAdds(
+        fresh: GameSession,
+        requests: List<ModHotChangeRequests.Request.Add>,
+    ) {
+        val metaFile = File(
+            File(fresh.gameRoot.toFile(), LoadPipeline.ARTIFACT_DIR),
+            LoadPipeline.META_FILE,
+        )
+        val baseSignatureOf = ModChainAssembly.signatureDirectoryOfFile(metaFile)
+        val builtinVariableNames = ModRuntimeAssembly.builtinVariableNames()
+        for (request in requests) {
+            if (!request.manifestFile.isFile || !request.moduleFile.isFile) {
+                // 入队后被卸载删掉了：静默作废（否则会误置「下次启动生效」）。
+                ModHotChangeRequests.publishResult(request.packageId, ModHotOutcome.Skipped)
+                continue
+            }
+            val result = runCatching {
+                val manifest = ManifestSource(request.manifestFile.name, request.manifestFile.readBytes())
+                val module = ErbModuleContainer.decodeFile(request.moduleFile).toCompiledModule()
+                fresh.appendModModule(
+                    manifest = manifest,
+                    module = module,
+                    baseSignatureOf = baseSignatureOf,
+                    builtinVariableNames = builtinVariableNames,
+                )
+            }.getOrElse { e ->
+                ModHotAppender.Result.Rejected(
+                    "读取失败：${e.message ?: e.javaClass.simpleName}",
+                )
+            }
+            when (result) {
+                is ModHotAppender.Result.Applied -> {
+                    ModHotChangeRequests.publishResult(request.packageId, ModHotOutcome.Applied)
+                    Log.i(
+                        TAG,
+                        "mod.hot.change pkg=${request.packageId} applied=+${result.addedFunctions}",
+                    )
+                }
+                is ModHotAppender.Result.Rejected -> {
+                    ModHotChangeRequests.publishResult(request.packageId, ModHotOutcome.Fallback)
+                    UiPrefs.setModRestartPending(view.context)
+                    Log.w(
+                        TAG,
+                        "mod.hot.change pkg=${request.packageId} fallback=${result.reason}",
+                    )
+                }
+            }
+        }
     }
 
     /**
@@ -2599,8 +2843,27 @@ class GameHost(
 
     private fun wireCorpusNativeMethods(session: GameSession) {
         val registry = nativeMethods(session.store.aux)
-        val absent = ErbPatchPolicy.absentNativeMethodNames()
+        val enabledIds = NativePluginAssembly.parseEnabledIds(BuildConfig.eratwNativePlugins)
+        val assembly = NativePluginAssembly.resolve(NativePluginData.PLUGINS, enabledIds)
+        if (!assembly.ok) {
+            Log.w(TAG, "NativePlugin 启用集合含未知 id：${assembly.unknownIds}（已忽略，清单未登记）")
+        }
+        // 先给未启用插件打缺席位，再登记启用插件的适配器：装载趟预填此前严格保持此序，
+        // 缺席位必须先于任何 register 定型（PluginPolicyCatalogTest 钉的顺序不变量）。
+        val absent = assembly.absentMethods.toMutableList()
         registry.markPolicyAbsent(absent)
+        assembly.activePlugins.forEach { plugin ->
+            plugin.nativeMethods.forEach { name ->
+                val adapter = nativePluginMethods[name]
+                if (adapter != null) {
+                    registry.register(name, adapter)
+                } else {
+                    if (name !in absent) absent.add(name)
+                    registry.markPolicyAbsent(listOf(name))
+                    Log.w(TAG, "NativePlugin ${plugin.id} 已启用但缺 $name 适配器：该语句静默空转")
+                }
+            }
+        }
         // C 档宿主 UI（HYBRID-OPEN-W4B B4）：CALLSHARP 的 ANDROID_UI 落到 NativeUiGate →
         // MainActivity 的 NativeUiHost 覆盖层。关态 / 未知屏都由闸侧回失败码（出参 -1），
         // 不抛不打断脚本；onYieldBoundary 让长等待期间的页边界检查点照常推进。
@@ -2613,7 +2876,11 @@ class GameHost(
                 onDiagnostic = { message -> runCatching { session.runtime.execContext.console.printError(message) } },
             ),
         )
-        Log.i(TAG, "CALLSHARP 本地方法表（本版无 .NET 插件）：注册 ${registry.names()} · 策略禁用 $absent")
+        Log.i(
+            TAG,
+            "CALLSHARP 本地方法表：启用 ${assembly.activePlugins.map { it.id }} · " +
+                "注册 ${registry.names()} · 策略禁用 $absent",
+        )
     }
 
     /**
@@ -2761,6 +3028,13 @@ class GameHost(
         if (!loadPipeline.cancelInflightMeta()) {
             Log.w(TAG, "装载中途关闭：eratw-meta ${LoadPipeline.META_JOIN_MS}ms 内未收口（daemon，随进程退出）")
         }
+        // 热变更后台管线：作废在飞/待发布结果并收线程；等待中的重建批一律回退（会话已终）。
+        // 排在 VM 线程 join 之后：pendingHotRebuild 是 VM 线程独占字段，此时读才不会与写并发。
+        pendingHotRebuild?.requests?.forEach {
+            ModHotChangeRequests.publishResult(it.packageId, ModHotOutcome.Fallback)
+        }
+        pendingHotRebuild = null
+        hotChangePipeline.close()
         // 会话升进程级（2026-11-13）：close = 宿主生命的终点，认主出槽。所有 close 路
         // （玩家退出 / restartGame 拆旧 / 启动失败收口）都在 UI 线程走到这里，一处收口
         // 不漏；旧壳迟到的 close 不会把新壳刚接回的槽撅空（认主语义，见 SessionVault）。

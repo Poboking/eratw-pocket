@@ -121,13 +121,14 @@ class SettingsZoneCopyGateTest {
         assertEquals("Installed kojo packs", all[1].kojoManageTitle)
         assertEquals("口上パック管理", all[2].kojoManageTitle)
 
-        // 两张卡的说明句都得把「改完要重开一局」与「开关的对象」讲清（玩家最容易踩的口径）。
+        // Mod 列表说明句讲「改完要重开一局」与「开关的对象」；口上卡说明句讲无感卸载口径。
         val restartWord = listOf("重开一局", "Restart the game", "ゲーム再起動")
         val toggleWord = listOf("开关", "Toggle", "オン・オフ")
+        val hotWord = listOf("下一回合", "next turn", "次のターン")
         all.forEachIndexed { i, t ->
             assertTrue("${t.lang.stored} Mod 列表说明丢了重开口径", t.modManageHint.contains(restartWord[i]))
             assertTrue("${t.lang.stored} Mod 列表说明没讲开关对象", t.modManageHint.contains(toggleWord[i]))
-            assertTrue("${t.lang.stored} 口上说明丢了重开口径", t.kojoManageHint.contains(restartWord[i]))
+            assertTrue("${t.lang.stored} 口上说明丢了无感卸载口径", t.kojoManageHint.contains(hotWord[i]))
         }
     }
 

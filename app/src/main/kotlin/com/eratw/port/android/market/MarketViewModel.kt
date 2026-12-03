@@ -929,6 +929,11 @@ internal object MarketOptimistic {
  * 记录**（玩家此前装过游戏）才调桥 `importInstalled`（传入新版本的记账条）；台账无记录 =
  * 只装库、不擅自改游戏状态；装库失败根本进不到桥段（既有拒因文案收口）。链路失败各自
  * 出声：桥段失败折进既有 bridgeNote 五态，装库成功段不重复播报。
+ *
+ * **HOTKOJO 口径（2026-12-03）**：首次安装 = 下载与启用两段（玩家单独点「启用」）；
+ * **已启用包的更新自动生效**——台账有记录且未被 `.off` 停用时，更新装库成功后自动调桥，
+ * 口上包再排热启用（下一回合生效、不重启），Mod 包照旧重启。生产落点见
+ * `SettingsActivity.marketInstallOkFinished` 与 `ModHotChangeRequests`。
  */
 internal object MarketUpdateChain {
 
@@ -959,8 +964,12 @@ internal object MarketUpdateChain {
         name: String,
         version: String,
         chainOutcome: MarketBridgeOutcome?,
+        hotQueued: Boolean = false,
     ): String = when {
-        chainOutcome == null -> MarketPhrases.installDonePhrase(copy, isUpdate = true, name, version)
+        // 热启用是自动生效的内部细节，更新成功句只说「已更新」；「重启生效」只留给真需要
+        // 重启的 Mod 包（updateChainDoneFormat）。
+        chainOutcome == null || (hotQueued && chainOutcome is MarketBridgeOutcome.Ok) ->
+            MarketPhrases.installDonePhrase(copy, isUpdate = true, name, version)
         chainOutcome is MarketBridgeOutcome.Ok -> copy.fill(copy.updateChainDoneFormat, name, version)
         else -> MarketBridgeUi.bridgeNote(copy, name, chainOutcome)
     }

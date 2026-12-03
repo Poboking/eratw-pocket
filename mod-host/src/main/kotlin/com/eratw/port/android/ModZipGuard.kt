@@ -46,7 +46,14 @@ object ModZipGuard {
     /** 整包累计解压字节上限：**单一真相在 [ModImportLimits.ARCHIVE_TOTAL_BYTES]**（源 + 媒体预算之和）。 */
     const val MAX_TOTAL_BYTES: Long = ModImportLimits.ARCHIVE_TOTAL_BYTES
 
-    /** 压缩比上限：解压 / 压缩 > [MAX_COMPRESSION_RATIO] 且解压量 > [RATIO_MIN_BYTES] ⇒ 拒。 */
+    /**
+     * 压缩比上限：解压 / 压缩 > [MAX_COMPRESSION_RATIO] 且解压量 > [RATIO_MIN_BYTES] ⇒ 拒。
+     *
+     * **分母口径**（写死在这里，别再去猜）：分母是 zip 文件本身的**压缩后字节数**
+     * （[Progress.archiveBytes]，含头开销 ⇒ 略低估真实压缩比 ⇒ 只会更宽松，不会误伤）。
+     * `archiveBytes == 0`（空字节数组，正常不可能走到本闸）时任何越过 [RATIO_MIN_BYTES] 的
+     * 解压量都会命中「> 0 倍」判据 ⇒ **fail-closed 拒**；这是刻意的：分母不可信时不放行。
+     */
     const val MAX_COMPRESSION_RATIO = 120L
 
     /** 压缩比闸的生效下限：解压量不越过它不判压缩比（小包压缩比虚高）。 */
@@ -54,6 +61,12 @@ object ModZipGuard {
 
     /** 流式读取块大小：8 KiB。超限检查按块粒度，早退的读放大最多一块。 */
     const val READ_CHUNK_BYTES = 8 * 1024
+
+    /**
+     * 连续零字节读的上限（`read() == 0` 不是 EOF）。越过即按流停滞抛 [IOException]，
+     * 防止畸形流把扫描拖成忙等。正常 `ZipInputStream` 不会连续返回 0，此阈值对合法包不可达。
+     */
+    private const val MAX_IDLE_READS = 64
 
     /** 1 MiB 的字节数（文案里的 MiB 读数按它换算，避免魔法数）。 */
     const val BYTES_PER_MIB = ModImportLimits.BYTES_PER_MIB
@@ -141,12 +154,21 @@ object ModZipGuard {
      * 把当前条目流式读完并计数：[out] 非空才把字节写进堆（命中过滤条件的条目），`null` 表示
      * 只计数不落堆（跳过条目仍要读——计数口径是整包）。任一道闸命中时 [Progress.onRead]
      * 立刻抛 [Rejected]，不会读完整个条目。
+     *
+     * `read == 0` 不是 EOF（EOF 是负数）：继续无脑轮询会变成忙等。连续零读越过
+     * [MAX_IDLE_READS] 按「流停滞」抛 [IOException]，交给调用方折成存储类失败。
      */
     fun readThrough(zin: ZipInputStream, name: String, progress: Progress, out: OutputStream?) {
         val buffer = ByteArray(READ_CHUNK_BYTES)
+        var idle = 0
         while (true) {
             val read = zin.read(buffer)
             if (read < 0) return
+            if (read == 0) {
+                if (++idle > MAX_IDLE_READS) throw IOException("zip 条目读取停滞：$name")
+                continue
+            }
+            idle = 0
             progress.onRead(name, read)
             out?.write(buffer, 0, read)
         }

@@ -43,6 +43,8 @@ data class MarketCopy(
     val closeButton: String,
     /** 工具条上的回源按钮（照 market-view.ts「拉取列表」那条既有说法）。 */
     val pullButton: String,
+    /** 页脚「发布到市场」（作者面一键上传）；宿主未接线时按钮不出现。 */
+    val publishButton: String,
     /** 服务未装配时覆盖层的诚实一句（照 market-source.ts NO_SERVICE_VIEW :144-149 口径）。 */
     val serviceMissing: String,
 
@@ -135,6 +137,7 @@ data class MarketCopy(
     val updateDoneFormat: String,
     /** 更新并装进游戏（一键更新链的「装库+装游戏」完成形态，CONTRACT-MKM-W4-UI3 裁定 1/5）：{0} 包名、{1} 版本。 */
     val updateChainDoneFormat: String,
+    /** 口上包热启用成功：{0} packageId 短码；下一回合生效、无需重启。 */
 
     // ------------------------------------------------------------ 拒因人话表（穷尽骨架 18 码封闭集，market-view.ts :77-114）
     /** schema-version。 */
@@ -295,6 +298,8 @@ data class MarketCopy(
     val bridgeRejectedRt2BusyFormat: String,
     /** 装成：{0} 新产物 packageId 短码；只说已入 mods/rt2 与重启生效（裁定 5：总闸口径不进文案）。 */
     val bridgeOkFormat: String,
+    /** 口上包热启用成功：{0} packageId 短码；下一回合生效、无需重启。 */
+    val bridgeHotOkFormat: String,
     /** 空包指路：包里没有可导入的 .ERB/.ERH 条目（语义对齐 ModImportCopy.zipNoEntriesFormat :201 的空包口径）。 */
     val bridgeEmptyPack: String,
     /** 已装包不在位（多半刚被卸载）：没有任何写入发生（Outcome NotFound 的「零写入」要如实）。 */
@@ -334,6 +339,7 @@ data class MarketCopy(
             subtitle = "浏览注册表上的口上包 / 字典包 / 模板包 / Mod 包，下载并装进本机市场库",
             closeButton = "关闭",
             pullButton = "拉取列表",
+            publishButton = "发布到市场",
             serviceMissing = "市场服务还没装配：入口先挂在这里，等取数管线接好再用",
             kindKojo = "口上包",
             kindDict = "字典包",
@@ -354,7 +360,7 @@ data class MarketCopy(
             detailSourceFormat = "来源主页：{0}",
             detailFilesFormat = "内容 {0} 个文件，共 {1}",
             minAppVersionFormat = "这个包要求应用不低于版本 {0}",
-            actionInstall = "安装",
+            actionInstall = "下载",
             actionUpdate = "更新",
             updateUpdatableFormat = "可更新到 {0}",
             updateAheadFormat = "本机已是 {0}（比注册表那条新）",
@@ -442,10 +448,11 @@ data class MarketCopy(
             endpointInvalidFormat = "没有保存：{0}",
             groupHeaderFormat = "{0}（{1}）",
             groupCountFormat = "{0} 个",
-            bridgeInstallButton = "装进游戏",
+            bridgeInstallButton = "启用",
             bridgeBusyFormat = "正在把「{0}」装进游戏…",
             bridgeRejectedRt2BusyFormat = "另一次导入正在写入游戏，本次没有把「{0}」装进游戏，稍后再试",
             bridgeOkFormat = "已装进游戏（{0}）：内容已入 mods/rt2，重启游戏生效",
+            bridgeHotOkFormat = "已启用（{0}）：下一回合生效，无需重启",
             bridgeEmptyPack =
                 "这个包里没有可导入的 .ERB/.ERH 条目，本机没动：" +
                 "口上源要放在包的 files/ 树里（素材类内容不用装进游戏）",
@@ -464,6 +471,7 @@ data class MarketCopy(
             subtitle = "Browse kojo / dict / template / mod packs from the registry, download and install them locally",
             closeButton = "Close",
             pullButton = "Fetch list",
+            publishButton = "Publish",
             serviceMissing =
                 "The market service is not wired up yet: this entry is parked " +
                 "here until the fetch pipeline lands",
@@ -486,7 +494,7 @@ data class MarketCopy(
             detailSourceFormat = "Home page: {0}",
             detailFilesFormat = "{0} content files, {1} unpacked",
             minAppVersionFormat = "This pack needs app version {0} or newer",
-            actionInstall = "Install",
+            actionInstall = "Download",
             actionUpdate = "Update",
             updateUpdatableFormat = "Update available: {0}",
             updateAheadFormat = "Local copy is {0} (newer than the registry entry)",
@@ -599,7 +607,7 @@ data class MarketCopy(
             endpointInvalidFormat = "Not saved: {0}",
             groupHeaderFormat = "{0} ({1})",
             groupCountFormat = "{0} packs",
-            bridgeInstallButton = "Install to game",
+            bridgeInstallButton = "Enable",
             bridgeBusyFormat = "Installing \"{0}\" into the game...",
             bridgeRejectedRt2BusyFormat =
                 "Another import is writing the game right now, so \"{0}\" was not " +
@@ -607,6 +615,8 @@ data class MarketCopy(
             bridgeOkFormat =
                 "Installed into the game ({0}): the content is in mods/rt2 and " +
                 "takes effect after restarting the game",
+            bridgeHotOkFormat =
+                "Enabled ({0}): active from the next turn, no restart needed",
             bridgeEmptyPack =
                 "This pack has no importable .ERB/.ERH entries, nothing was touched: " +
                 "kojo sources sit under the pack's files/ tree (asset content does not go into the game)",
@@ -628,6 +638,7 @@ data class MarketCopy(
             subtitle = "登録にある口上パック / 辞書パック / テンプレートパック / Mod パックを見て、端末のマーケット庫に入れます",
             closeButton = "閉じる",
             pullButton = "一覧を取得",
+            publishButton = "公開する",
             serviceMissing = "マーケットサービスが未接続です：取得経路がつながるまで入口だけ置いておきます",
             kindKojo = "口上パック",
             kindDict = "辞書パック",
@@ -648,7 +659,7 @@ data class MarketCopy(
             detailSourceFormat = "配布元：{0}",
             detailFilesFormat = "内容 {0} ファイル、合計 {1}",
             minAppVersionFormat = "このパックにはアプリ バージョン {0} 以上が必要です",
-            actionInstall = "インストール",
+            actionInstall = "ダウンロード",
             actionUpdate = "更新",
             updateUpdatableFormat = "{0} に更新できます",
             updateAheadFormat = "端末は {0}（登録のものより新しいです）",
@@ -736,12 +747,13 @@ data class MarketCopy(
             endpointInvalidFormat = "保存できませんでした：{0}",
             groupHeaderFormat = "{0}（{1}）",
             groupCountFormat = "{0} 件",
-            bridgeInstallButton = "ゲームへ導入",
+            bridgeInstallButton = "有効化",
             bridgeBusyFormat = "「{0}」をゲームへ導入しています…",
             bridgeRejectedRt2BusyFormat =
                 "別のインポートがゲームへ書き込み中のため、今回は「{0}」を導入していません。" +
                 "少し待ってからもう一度お試しください。",
             bridgeOkFormat = "ゲームへ導入しました（{0}）：内容は mods/rt2 に入っています、ゲーム再起動で有効になります",
+            bridgeHotOkFormat = "有効化しました（{0}）：次のターンから反映されます、再起動は不要です",
             bridgeEmptyPack =
                 "このパックには導入できる .ERB/.ERH エントリがありません、端末側はそのままです：" +
                 "口上ソースはパックの files/ ツリーの下に置いてください（素材類はゲームへ導入しません）",

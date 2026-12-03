@@ -10,6 +10,7 @@ import android.util.LruCache
 import com.eratw.port.core.host.GRAPHICS_SLOT
 import com.eratw.port.core.host.GraphicsBuffer
 import com.eratw.port.core.host.GraphicsPool
+import com.eratw.port.core.host.MemoryBudget
 import com.eratw.port.core.host.MemoryTier
 import com.eratw.port.core.host.RuntimeAux
 import com.eratw.port.core.host.SPRITE_SLOT
@@ -246,6 +247,7 @@ class SpriteBitmapSource(
         override fun entryRemoved(evicted: Boolean, key: String, oldValue: Bitmap, newValue: Bitmap?) {
             // newValue != null 表示这次是「同键替换」，旧值确实不该再被任何人引用；
             // 容量淘汰与 evictAll 都给 null。两种都要回收，所以只判 oldValue 非回收态。
+            lifecycle.onSheetEvict()
             if (!oldValue.isRecycled) sheetRecycle.add(oldValue, SystemClock.elapsedRealtime())
         }
     }
@@ -265,6 +267,14 @@ class SpriteBitmapSource(
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
     private val sheetRecycle = DeferredRecycle<Bitmap>(RECYCLE_GRACE_MS)
+
+    /**
+     * native 位图生命周期的计数面（MEMBUDGET-1 / W1 第二批；**零行为**，只加计数）。
+     *
+     * 读出口见 [lifecycleReadout]；它答的是「实际有几份 / 是否真回收 / 是否重复解」，
+     * 与 `cacheBytes()`（账上多少）是两回事，两者并读才解释得清内存。
+     */
+    private val lifecycle = LifecycleCounters()
 
     /**
      * 降级缓冲的 native 位图缓存（2026-11-08「查看其他人的位置」OOM 收尾刀）：键 = gid。
@@ -299,6 +309,7 @@ class SpriteBitmapSource(
             override fun entryRemoved(evicted: Boolean, key: Int, oldValue: DemotedEntry, newValue: DemotedEntry?) {
                 // 与 sheetCache.entryRemoved 同口径：同键替换与容量淘汰/evictAll 都算作废，
                 // 只判 oldValue 非回收态。宽限期内当前帧可能还引用着旧图，不当场 recycle。
+                lifecycle.onDemotedEvict()
                 if (!oldValue.bitmap.isRecycled) sheetRecycle.add(oldValue.bitmap, SystemClock.elapsedRealtime())
             }
         }
@@ -749,6 +760,7 @@ class SpriteBitmapSource(
         val now = clockMs()
         if (missingFiles.shouldSkip(resource, now)) return null
         lastDecodeThreadSample = Thread.currentThread().name
+        lifecycle.onDecode(resource)
         val decoded = files.decodeByResourceName(resource)
         logSlowDecode("资源名 $resource", now, clockMs(), onMainThread())
         if (decoded == null) {
@@ -932,6 +944,15 @@ class SpriteBitmapSource(
         bufferCache.size() + fileCache.size() + sheetCache.size() + demotedCache.size()
 
     /**
+     * 生命周期计数一行（MEMBUDGET-1 / W1 第二批）：解码次数、重复解码、逐出条数、
+     * 宽限期后真正 `recycle` 的张数、跨表双持次数、队列待回收张数。
+     *
+     * 与 [cacheBytes] 并读才解释得清内存：`cacheBytes` 答「账上有多少」，本行答
+     * 「实际有几份、有没有还回去」。**零行为**——不参与任何判式，只被诊断口调用。
+     */
+    fun lifecycleReadout(): String = lifecycle.describe(pendingRecycle = sheetRecycle.size)
+
+    /**
      * 宿主排周期重绘用的读数：`SETANIMETIMER` 的毫秒数折算后的结果，0 = 不排。
      *
      * 原版 `setRedrawTimer`（EmueraConsole.cs:967-980）：`<= 0` 关定时器、`< 10` 抬到 10。
@@ -1067,7 +1088,9 @@ class SpriteBitmapSource(
      * [drainSheetRecycleOnClose] 两条路都先过了 Looper 判定）。
      */
     private fun recycleSheetBitmap(bitmap: Bitmap) {
-        if (!bitmap.isRecycled) runCatching { bitmap.recycle() }
+        val already = bitmap.isRecycled
+        lifecycle.onRecycle(alreadyRecycled = already)
+        if (!already) runCatching { bitmap.recycle() }
     }
 
     /** 缓冲 → 位图（按 gid 缓存，数组引用换了才重建）。 */
@@ -1085,6 +1108,7 @@ class SpriteBitmapSource(
             // `File.isFile` + `decodeFile`（见 FailedLookupCache 的类 KDoc）。
             val now = clockMs()
             if (missingPaths.shouldSkip(sourcePath, now)) return null
+            lifecycle.onDecode(sourcePath)
             val decoded = files.decodeFileByPath(sourcePath)
             // 立绘工作表这条支路是**单张最大**的同步解码（8000x4000 ⇒ 122 MiB，见类 KDoc），
             // 而且逐出后会每帧重解 ⇒ 取证行必须覆盖它，否则最该看见的那条链反而是哑的。
@@ -1294,6 +1318,8 @@ class SpriteBitmapSource(
         val bytes = bitmap.byteCount.toLong()
         if (fitsFileCache(bytes, fileCacheBudgetBytes)) {
             val previous = fileCache.put(resource, bitmap)
+            // 跨表双持（生命周期审计的第一项）：同一文件同时被工作表表与名表各持一份位图。
+            if (sheetCache.get(resource) != null) lifecycle.onCrossTableHold()
             if (previous != null && previous !== bitmap && !previous.isRecycled) {
                 fileCache.put(resource, previous)
                 runCatching { bitmap.recycle() }
@@ -1303,6 +1329,7 @@ class SpriteBitmapSource(
         }
         if (fitsSheetCache(bytes, sheetBytes)) {
             sheetCache.put(resource, bitmap)
+            if (fileCache.get(resource) != null) lifecycle.onCrossTableHold()
             return bitmap
         }
         return bitmap
@@ -1456,7 +1483,8 @@ class SpriteBitmapSource(
          * 全程 Long 字面量再收窄（192 MiB = 201,326,592 < `Int.MAX_VALUE`，不溢出；
          * 旧口径的「`maxMemory()/2` 溢出成负数」教训已随运行期除法一起废除）。
          */
-        internal const val SHEET_CACHE_BUDGET_BYTES: Int = 192 * 1024 * 1024
+        internal const val SHEET_CACHE_BUDGET_BYTES: Int =
+            MemoryBudget.NATIVE_CACHE_CONSERVATIVE_BYTES.toInt()
 
         /**
          * 放开档（判式两个条件见 `core/host/MemoryTier.kt`：API >= 26 **且** Java 堆 >= 512 MiB）
@@ -1476,7 +1504,8 @@ class SpriteBitmapSource(
          * 报告里的 PSS 分项；**放开档在真机上的 PSS 分布尚未取证**，登记在交付报告
          * TODO(verify)。
          */
-        internal const val SHEET_CACHE_BUDGET_BYTES_GENEROUS: Int = 384 * 1024 * 1024
+        internal const val SHEET_CACHE_BUDGET_BYTES_GENEROUS: Int =
+            MemoryBudget.NATIVE_CACHE_GENEROUS_BYTES.toInt()
 
         /**
          * 本档生效的工作表缓存预算（构造期一次现取，见 [sheetBytes]，不在绘制热路径上）：
@@ -1493,11 +1522,8 @@ class SpriteBitmapSource(
          * 并钉住「本函数确实查了档位」这条接线，生产不传。
          */
         fun defaultSheetCacheBytes(maxMemoryBytes: Long = Runtime.getRuntime().maxMemory()): Int =
-            if (MemoryTier.isGenerous(maxMemoryBytes)) {
-                SHEET_CACHE_BUDGET_BYTES_GENEROUS
-            } else {
-                SHEET_CACHE_BUDGET_BYTES
-            }
+            // W2：数值供给上收到 `MemoryBudget.capsFor`（单一供给点），本题只剩「取整回 Int」。
+            MemoryBudget.capsFor(maxMemoryBytes).nativeCacheBytes.toInt()
 
         /**
          * 降级位图缓存的预算（字节，[demotedCache] 用）。

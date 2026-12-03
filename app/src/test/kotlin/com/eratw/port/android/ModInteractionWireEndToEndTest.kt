@@ -42,7 +42,8 @@ import org.junit.Test
  * 判据面：
  * 1. 采集侧照 `GameHost` 的真实三形态（mapped-color / cbg-button / 命令行）喂 `notePlayerInput`；
  * 2. 派发后五相位顺序 = `InteractionPipeline.BEFORE_MAIN` + MAIN + `AFTER_MAIN`，metadata
- *    透传 `source` / `text` / `count`（输入）与 witness 五键（回合级）；
+ *    透传 `source` / `text` / `count`（输入）与 witness 帧（回合级；有帧 = core `metadata()` 原样透传，
+ *    无帧 = 空 metadata，不发明 -1 哨兵）。
  * 3. 两触发在同一页边界可并存且以 interactionId 可分；输入证据只消费一次、不跨拍重放；
  * 4. INTERRUPT / REPLACE / 深度 32 / handler 抛异常四条分支的结果回写（日志行原样断言）；
  * 5. VM 线程闸与 shutdown 收口：旁路成日志、输入不被吞、边界不再派发。
@@ -177,31 +178,54 @@ class ModInteractionWireEndToEndTest {
     }
 
     @Test
-    fun `回合级触发透传 witness frame metadata`() {
+    fun `回合级触发无帧时不塞 witness metadata`() {
         val mod = RecorderMod()
         val session = attach(mod = mod)!!
         try {
             session.onTurnBoundary()
             val turn = mod.eventsOf(ModInteractionWire.TURN_INTERACTION_ID).first()
             assertEquals(ModInteractionWire.TURN_INTERACTION_ID, turn.interaction.interactionId)
-            assertEquals(
-                "无角色表时 witness 空清单（数字形状如实，不发明在场者）",
-                "0",
-                turn.interaction.metadata[ModInteractionWire.WITNESS_COUNT_KEY],
-            )
             assertTrue(
-                "witness 清单键必须存在（逗号分隔角色号，空 = 空串）",
-                turn.interaction.metadata.containsKey(ModInteractionWire.WITNESS_KEY),
-            )
-            assertTrue(
-                "TARGET 键必须存在（无效锚如实透传）",
-                turn.interaction.metadata.containsKey(ModInteractionWire.TARGET_KEY),
+                "无角色表 = core 无锚点 ⇒ 无帧 ⇒ metadata 空（不发明 witnessCount=0 / target=-1）",
+                turn.interaction.metadata.isEmpty(),
             )
             assertEquals(EntityId.NULL, turn.interaction.actor)
         } finally {
             session.shutdown()
         }
     }
+
+    @Test
+    fun `回合级触发有帧时原样透传 core witness metadata`() {
+        val store = VariableStore()
+        repeat(2) { store.characters.addBare() }
+        store.writeInt("CFLAG", longArrayOf(0, WITNESS_POSITION), 1L)
+        store.writeInt("CFLAG", longArrayOf(1, WITNESS_POSITION), 1L)
+        store.writeInt("TARGET", longArrayOf(0), 0L)
+        store.writeInt("DAY", longArrayOf(0), 5L)
+        store.writeInt("TIME", longArrayOf(0), 12L)
+        val mod = RecorderMod()
+        val session = attach(mod = mod, store = store)!!
+        try {
+            session.onTurnBoundary()
+            val turn = mod.eventsOf(ModInteractionWire.TURN_INTERACTION_ID).first()
+            assertEquals(
+                "回合级帧 metadata = core WitnessFrame.metadata() 逐键（六键，关系槽缺省空）",
+                mapOf(
+                    ModInteractionWire.WITNESS_KEY to "1",
+                    ModInteractionWire.WITNESS_COUNT_KEY to "1",
+                    ModInteractionWire.TARGET_KEY to "0",
+                    ModInteractionWire.TARGET_POS_KEY to "1",
+                    ModInteractionWire.DAY_KEY to "5",
+                    ModInteractionWire.TIME_KEY to "12",
+                ),
+                turn.interaction.metadata,
+            )
+        } finally {
+            session.shutdown()
+        }
+    }
+
 
     @Test
     fun `前置相位 INTERRUPT 立即截断后续相位并回写结果`() {
@@ -512,6 +536,9 @@ class ModInteractionWireEndToEndTest {
 
     private companion object {
         const val PKG: String = "mod.interwire"
+
+        /** eraTW `CFLAG` 的 `現在位置`（语料锚 `Headers/AutoConst_CFLAG.ERH:83`）。 */
+        const val WITNESS_POSITION = 300L
         val ALL_PHASES: List<InteractionPhase> = InteractionPhase.entries.toList()
 
         val BASE_METAS: List<FuncMeta> = listOf(

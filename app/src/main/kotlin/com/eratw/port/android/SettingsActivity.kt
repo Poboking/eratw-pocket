@@ -36,6 +36,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -103,6 +105,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -126,6 +129,7 @@ import com.eratw.port.android.ui.design.glassRule
 import com.eratw.port.android.ui.design.shellHalo
 import com.eratw.port.android.ui.design.ShellGlassCard
 import com.eratw.port.android.ui.design.ShellField
+import com.eratw.port.android.ui.design.ShellFilterChip
 import com.eratw.port.android.ui.design.ShellMotion
 import com.eratw.port.android.ui.design.ShellPress
 import com.eratw.port.android.ui.design.ShellProgress
@@ -148,6 +152,7 @@ import com.eratw.port.core.config.SettingsConstraint
 import com.eratw.port.core.config.SettingsEntry
 import com.eratw.port.core.config.SettingsGroupView
 import com.eratw.port.core.config.SettingsKind
+import com.eratw.port.core.policy.NativePluginAssembly
 import com.eratw.port.core.config.SettingsModel
 import com.eratw.port.core.config.SettingsSaveImpact
 import com.eratw.port.core.config.SettingsSetResult
@@ -196,7 +201,19 @@ import com.eratw.port.android.market.MarketImportsLedger
 import com.eratw.port.android.market.MarketIndexState
 import com.eratw.port.android.market.MarketOptimistic
 import com.eratw.port.android.market.MarketPackageUninstall
+import com.eratw.port.android.market.MarketJson
+import com.eratw.port.android.market.MarketPackBuilder
+import com.eratw.port.android.market.MarketZip
+import com.eratw.port.android.market.JsonObject
+import com.eratw.port.android.market.JsonString
 import com.eratw.port.android.market.MarketPhrases
+import com.eratw.port.android.market.MarketPublishActions
+import com.eratw.port.android.market.MarketPublishCopy
+import com.eratw.port.android.market.MarketPublishSheet
+import com.eratw.port.android.market.MarketPublishState
+import com.eratw.port.android.market.MarketPublisher
+import com.eratw.port.android.market.MarketPublishSession
+import com.eratw.port.android.market.PublishCodes
 import com.eratw.port.android.market.MarketRefreshOutcome
 import com.eratw.port.android.market.MarketService
 import com.eratw.port.android.market.MarketServiceImpl
@@ -215,8 +232,11 @@ import com.eratw.port.android.ui.EratwFilledButton
 import com.eratw.port.android.ui.EratwGhostButton
 import com.eratw.port.android.ui.EratwGhostTone
 import com.eratw.port.android.ui.EratwInk
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -436,6 +456,12 @@ class SettingsActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 发布面板跨重建恢复（MarketPublishSession KDoc）：上传线程还挂着时把面板弹回，
+        // 别让作者看着 Idle 空表单以为「什么都没发生」再点一次上传 = 重复开 PR。
+        // 只认 busy：Done/Failed 且面板已关的旧回执不该在下次进设置页时强行弹出。
+        if (MarketPublishSession.busy.get()) {
+            MarketPublishSession.visible = true
+        }
         // 这一页打开时要读盘：`GameStorage.gameRoot()` 会建目录、`SettingsStore.load()`
         // 会解析 emuera.config。配置文件被改坏、存储只读、目录被外部删掉都会在这两步抛 ——
         // 而它和游戏是**同一个进程**，这一页崩一次就是整局跟着死。
@@ -757,7 +783,13 @@ class SettingsActivity : ComponentActivity() {
                         copy = marketCopy,
                         serviceReady = marketService != null,
                         actions = MarketChromeActions(
-                            onDismiss = { marketVisible = false },
+                            onDismiss = {
+                                // 关市场就把发布面板一起收掉：发布是市场的子面，留着它下次开市场
+                                // 会带着上一轮的文件与状态冒出来（作者以为「已经选好文件了」）。
+                                // 上传中例外——那条线程还在跑，把面板摘掉等于让作者永远看不到 PR 链接。
+                                marketVisible = false
+                                if (publishState !is MarketPublishState.Uploading) publishVisible = false
+                            },
                             onPull = { marketReload(force = true) },
                             onFilterKind = { kind -> marketPost(MarketUiEvent.FilterChanged(kind), marketCopy) },
                             onInstall = { row -> marketInstall(row, marketCopy) },
@@ -776,8 +808,37 @@ class SettingsActivity : ComponentActivity() {
                             },
                             // C3「全部更新」：顺序逐项装，单项失败不中断（回执 = UpdateBatchFinished）。
                             onUpdateAll = ::marketUpdateAll,
+                            onPublish = {
+                                // 每次打开都从空表单起：残留上一次的 zip 预填会让人以为「已经选好文件了」
+                                MarketPublishSession.resetForNewSheet()
+                                publishVisible = true
+                            },
                         ),
                     )
+                    // 发布面板叠在市场覆盖层之上（作者面）。不占安装互斥：上传中也能照常装卸包。
+                    if (publishVisible) {
+                        MarketPublishSheet(
+                            copy = MarketPublishCopy.of(lang),
+                            files = publishFiles,
+                            state = publishState,
+                            channelReady = publishChannelReady,
+                            prefill = publishPrefill,
+                            actions = MarketPublishActions(
+                                onPickFiles = { pickPublishFiles.launch(Unit) },
+                                onSubmit = ::marketPublish,
+                                onCancelUpload = ::cancelPublish,
+                                onDismiss = {
+                                    if (publishState !is MarketPublishState.Uploading) publishVisible = false
+                                },
+                                onOpenPr = { url ->
+                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                    if (runCatching { startActivity(intent) }.isFailure) {
+                                        toast(url)
+                                    }
+                                },
+                            ),
+                        )
+                    }
                 }
                 // 「清除已导入素材」的二次确认：卡片上的按钮只置 clearTarget，这里才真正动手。
                 // 形态与「恢复默认设置」那张确认框一致（共享 [ShellAlertDialog] + 警示色确认键），句子
@@ -1325,6 +1386,69 @@ class SettingsActivity : ComponentActivity() {
     /** 市场覆盖层是否打开（[MarketChrome] 的组合时机）。 */
     private var marketVisible by mutableStateOf(false)
 
+    /* ---- 发布面（作者一键上传）：状态长在 [MarketPublishSession]（进程级），
+         本类只做装配转发——旋转 / 重建换实例，上传线程的落屏与面板恢复不丢。 ---- */
+
+    /** 发布面板是否打开（叠在市场覆盖层之上，关掉即弃）。 */
+    private var publishVisible: Boolean
+        get() = MarketPublishSession.visible
+        set(value) {
+            MarketPublishSession.visible = value
+        }
+
+    /** 已选好的待发布文件（SAF 读成字节；路径相对包根，`files/` 前缀由打包器统一加）。 */
+    private var publishFiles: List<MarketPackBuilder.SourceFile>
+        get() = MarketPublishSession.files
+        set(value) {
+            MarketPublishSession.files = value
+        }
+
+    /** 发布流程状态（空闲 / 上传中 / 成功带 PR 链接 / 失败带人话）。 */
+    private var publishState: MarketPublishState
+        get() = MarketPublishSession.state
+        set(value) {
+            MarketPublishSession.state = value
+        }
+
+    /** 单飞闸：打包与上传都在后台线程，重复点按钮不该开第二条 PR。 */
+    private val publishBusy: AtomicBoolean get() = MarketPublishSession.busy
+
+    /**
+     * 「这一轮发布已经有人喊停了」：横跨「打包 → 上传」两段（取消可能落在打包期，
+     * 那时上传器还没被调用），让作者在打包中途点取消也能真的停下来。
+     */
+    private val publishCancelRequested: AtomicBoolean get() = MarketPublishSession.cancelRequested
+
+    /**
+     * 上传器实例复用（进程级单例）：[MarketPublisher] 的单飞闸是实例内的 AtomicBoolean，
+     * 每次 new 等于那道闸恒开；取消上传也只认这一个实例上那条连接。
+     */
+    private val marketPublisher: MarketPublisher get() = MarketPublishSession.publisher
+
+    /**
+     * 发布通道的构建期配置（一个安装包终身不变，读一次就够）。
+     *
+     * 出包时 `pack_release.py` 注入同一对 `eratw_report_endpoint` / `eratw_report_token`
+     * （上报面与发布面共用一台 Worker）。空 = 一键上传用不了，面板要先把这件事说出来，
+     * 而不是让作者填完表点上传才吃一句「未启用」。
+     */
+    private val publishEndpoint: String by lazy {
+        runCatching { getString(R.string.eratw_report_endpoint) }.getOrDefault("")
+    }
+    private val publishToken: String by lazy {
+        runCatching { getString(R.string.eratw_report_token) }.getOrDefault("")
+    }
+    private val publishChannelReady: Boolean by lazy {
+        publishEndpoint.isNotBlank() && publishToken.isNotBlank()
+    }
+
+    /** 从已有 zip 解包时带出来的元数据（表单初值）；散文件发布时为 null。 */
+    private var publishPrefill: MarketPackBuilder.Draft?
+        get() = MarketPublishSession.prefill
+        set(value) {
+            MarketPublishSession.prefill = value
+        }
+
     /**
      * 市场界面状态（快照 / 分组 / 互斥闸 / 进度 / 卸载确认框 / 端点草稿）。
      * 应用版本在构造期从 [BuildConfig.VERSION_NAME] 注入（契约裁定 8：minAppVersion 闸的
@@ -1385,6 +1509,15 @@ class SettingsActivity : ComponentActivity() {
     ) { uris ->
         // 选完先进「只读预览」：确认后才调 [runModImport]（预览先于导入；取消不留盘面）。
         if (!uris.isNullOrEmpty()) startModImportPreview(uris)
+    }
+
+    /**
+     * SAF 多选「要发布的文件」：与 [pickModFiles] 同一份契约（同样要点名 zip 的 mime 才不被
+     * 部分 OEM 选择器藏起来），但去向完全不同——这里只读字节进发布面板，不进导入链，
+     * 一个字节都不落盘。
+     */
+    private val pickPublishFiles = registerForActivityResult(OpenModDocuments()) { uris ->
+        if (!uris.isNullOrEmpty()) loadPublishFiles(uris)
     }
 
     // -----------------------------------------------------------------
@@ -1684,6 +1817,272 @@ class SettingsActivity : ComponentActivity() {
     // 纯函数里**，本段只做线程编排与事件投递。
     // -----------------------------------------------------------------
 
+    /**
+     * 读选中的待发布文件（后台线程，SAF 流读）。
+     *
+     * 两种输入走两条路：
+     * - **单个 zip** = 「已经有包、改一版重发」。按市场容器解开，取 content 目录下全部文件，
+     *   并把 zip 里的清单预填回表单——这是作者最常走的路，不该逼人把内容再摊一遍。
+     * - **多份散文件** = 「一堆 ERB 直接打成包」。文件名即包内路径（SAF 不给目录树，一律平铺）。
+     *
+     * 混选（zip + 散文件）直接拒：两种意图同时出现时，猜错一次就是发出去一个结构不对的包。
+     * 读侧失败带封闭码落 [MarketPublishState.Failed]（UI 按 code 出三语，码面见 [failedText]）。
+     */
+    private fun loadPublishFiles(uris: List<Uri>) {
+        publishState = MarketPublishState.Idle
+        Thread {
+            var problem: MarketPublishState.Failed? = null
+            var files: List<MarketPackBuilder.SourceFile> = emptyList()
+            var prefill: MarketPackBuilder.Draft? = null
+            runCatching {
+                val single = uris.singleOrNull()
+                val singleName = single?.let { displayNameOf(it, "") }.orEmpty()
+                if (single != null && singleName.endsWith(MarketContract.ZIP_SUFFIX, ignoreCase = true)) {
+                    val unpacked = readZipPackage(single, singleName)
+                    files = unpacked.first
+                    prefill = unpacked.second
+                } else {
+                    files = readLooseFiles(uris)
+                }
+            }.onFailure {
+                problem = when (it) {
+                    // 读侧自产错误：码与槽位随行，UI 按码出三语。
+                    is PublishReadError -> MarketPublishState.Failed(it.message ?: it.code, it.code, it.args)
+                    // 容器闸拒绝（MarketZip.Reject）：码面与端点同封闭集，原样透传。
+                    is MarketZip.Reject -> MarketPublishState.Failed(it.message ?: it.code, it.code)
+                    else -> MarketPublishState.Failed(it.message ?: "读取失败")
+                }
+            }
+            runOnUiThread {
+                if (problem != null) {
+                    publishState = problem!!
+                } else {
+                    publishFiles = files
+                    publishPrefill = prefill
+                }
+            }
+        }.start()
+    }
+
+    /** 解一个已有市场包：返回（content 目录下全部文件，可选的清单预填）。 */
+    private fun readZipPackage(
+        uri: Uri,
+        name: String,
+    ): Pair<List<MarketPackBuilder.SourceFile>, MarketPackBuilder.Draft?> {
+        val work = java.io.File(cacheDir, "market-publish")
+        work.deleteRecursively()
+        work.mkdirs()
+        // 半截清理挂 finally：解包被闸拒（容器撒谎 / 路径穿越）时 unpack 目录不该留在 cacheDir。
+        try {
+            val zip = java.io.File(work, "in.zip")
+            contentResolver.openInputStream(uri)?.use { input ->
+                zip.outputStream().use { output -> input.copyTo(output) }
+            } ?: throw PublishReadError("read-failed", listOf(name), "读不到 $name（可能已被移动或没有读权限）")
+            if (zip.length() > MarketContract.MAX_UPLOAD_BYTES) {
+                throw PublishReadError(
+                    PublishCodes.ZIP_TOO_BIG,
+                    emptyList(),
+                    "$name 有 ${MarketContract.humanBytes(zip.length())}，超过单次上传上限 " +
+                        MarketContract.humanBytes(MarketContract.MAX_UPLOAD_BYTES),
+                )
+            }
+            val outDir = java.io.File(work, "unpack")
+            // 不包 try/catch：MarketZip 拒的时候已经带着人话（Reject 的 message），
+            // 再包一层只会把原因重复一遍。
+            MarketZip.extract(zip, outDir)
+            val contentRoot = java.io.File(outDir, MarketContract.CONTENT_DIR)
+            if (!contentRoot.isDirectory) {
+                throw PublishReadError(
+                    "zip-no-content",
+                    emptyList(),
+                    "这个 zip 里没有 ${MarketContract.CONTENT_DIR} 目录，不像市场包",
+                )
+            }
+            val files = contentRoot.walkTopDown()
+                .filter { it.isFile }
+                .map {
+                    MarketPackBuilder.SourceFile(
+                        it.relativeTo(contentRoot).invariantSeparatorsPath,
+                        it.readBytes(),
+                    )
+                }
+                .toList()
+            val prefill = java.io.File(outDir, MarketContract.MANIFEST_FILE)
+                .takeIf { it.isFile }
+                ?.let { parseDraft(it.readText(Charsets.UTF_8)) }
+            return files to prefill
+        } finally {
+            work.deleteRecursively()
+        }
+    }
+
+    /** 从清单读回表单初值（只是便利：读不懂就当没有，不拦发布）。 */
+    private fun parseDraft(text: String): MarketPackBuilder.Draft? {
+        val obj = MarketJson.parseOrNull(text) as? JsonObject ?: return null
+        fun str(key: String): String = (obj.opt(key) as? JsonString)?.value.orEmpty()
+        return MarketPackBuilder.Draft(
+            id = str("id"),
+            version = str("version"),
+            name = str("name"),
+            author = str("author"),
+            license = str("license"),
+            minAppVersion = str("minAppVersion").ifBlank { "0.0.0" },
+            kind = str("kind").ifBlank { MarketContract.KIND_KOJO },
+            summary = str("summary").ifBlank { null },
+            // sourceUrl 过去漏读：改版重发时清单里声明的来源链接静默丢失（PR 里凭空少一行）。
+            sourceUrl = str("sourceUrl").ifBlank { null },
+        )
+    }
+
+    /**
+     * 散文件：一份一个条目，文件名即包内路径（SAF 不给目录树，一律平铺）。
+     *
+     * 混选一律拒，两种话术分开说：全选了 zip（一次只能发一个）、zip 混在散文件里（两种意图
+     * 同时出现，猜错一次就是发出去一个结构不对的包）。
+     *
+     * 逐份累计解压后总量：散文件这条路上没有容器可核，全靠这里挡 —— 契约上限 128 MB 是端点
+     * 也认的数，超过它一定传不上去，先在这里停手，别把手机内存吃穿。
+     */
+    private fun readLooseFiles(uris: List<Uri>): List<MarketPackBuilder.SourceFile> {
+        val named = uris.map { uri -> uri to displayNameOf(uri, LOOSE_FILE_FALLBACK_NAME) }
+        val zips = named.filter { (_, name) -> name.endsWith(MarketContract.ZIP_SUFFIX, ignoreCase = true) }
+        if (zips.isNotEmpty()) {
+            throw if (zips.size == named.size) {
+                PublishReadError(
+                    "multi-zip",
+                    listOf(zips.size.toString()),
+                    "一次只能发布一个 zip：现在选了 ${zips.size} 个",
+                )
+            } else {
+                PublishReadError("mixed-zip", emptyList(), "不要同时选 zip 和其它文件：要么只选一个 zip，要么只选散文件")
+            }
+        }
+        var total = 0L
+        return named.map { (uri, name) ->
+            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: throw PublishReadError("read-failed", listOf(name), "读不到 $name（可能已被移动或没有读权限）")
+            if (bytes.size > PUBLISH_FILE_MAX_BYTES) {
+                throw PublishReadError(
+                    "file-too-big",
+                    listOf(name, MarketContract.humanBytes(PUBLISH_FILE_MAX_BYTES)),
+                    "$name 超过单文件上限 ${MarketContract.humanBytes(PUBLISH_FILE_MAX_BYTES)}",
+                )
+            }
+            total += bytes.size
+            if (total > MarketContract.MAX_UNPACKED_BYTES) {
+                throw PublishReadError(
+                    "total-too-big",
+                    listOf(
+                        MarketContract.humanBytes(total),
+                        MarketContract.humanBytes(MarketContract.MAX_UNPACKED_BYTES),
+                    ),
+                    "已选内容超过 ${MarketContract.humanBytes(MarketContract.MAX_UNPACKED_BYTES)}，" +
+                        "请拆成几个包分别发布",
+                )
+            }
+            MarketPackBuilder.SourceFile(name, bytes)
+        }
+    }
+
+    /**
+     * 读侧失败（带封闭码 + 模板槽位）：以异常形态穿越读链，在 [loadPublishFiles] 收口成
+     * [MarketPublishState.Failed]——UI 按 [code] 出三语，[message]（中文）是未知码的兜底。
+     */
+    private class PublishReadError(
+        val code: String,
+        val args: List<String>,
+        message: String,
+    ) : RuntimeException(message)
+
+    /**
+     * 一键发布：打包在后台线程、上传在同一条线程接着做，结果只经 [publishState] 落屏。
+     *
+     * 不自动重试：失败信息原样给作者看，由人决定改包还是重发——静默重试只会在 GitHub 侧
+     * 刷出重复 PR。上传期间 [publishBusy] 挡住重复点击，[cancelPublish] 是唯一的出口。
+     *
+     * 话术走三语表（[MarketPublishCopy]）：打包 / 上传 / 取消三句过去硬编码中文，
+     * EN/JA 作者一直看着中文进度句；进度回调按已写字节更新同一格 note。
+     */
+    private fun marketPublish(draft: MarketPackBuilder.Draft) {
+        if (!publishBusy.compareAndSet(false, true)) return
+        val files = publishFiles
+        val copy = MarketPublishCopy.of(language)
+        publishCancelRequested.set(false)
+        publishState = MarketPublishState.Uploading(copy.packing)
+        Thread {
+            val outcome = runCatching {
+                val built = MarketPackBuilder.build(draft, files)
+                // 打包这几秒里作者可能已经点了取消：这时连请求都不该发。
+                if (publishCancelRequested.get()) {
+                    MarketPublisher.Outcome.Cancelled
+                } else {
+                    val total = built.zipBytes.size.toLong()
+                    val totalText = MarketContract.humanBytes(total)
+                    runOnUiThread {
+                        publishState = MarketPublishState.Uploading(
+                            copy.fill(copy.uploadingFormat, totalText),
+                            sentBytes = 0,
+                            totalBytes = total,
+                        )
+                    }
+                    marketPublisher.publish(publishEndpoint, publishToken, null, built) { sent ->
+                        // 进度在上传线程回调；落屏前查一遍现行状态，取消后的迟到回调不覆盖终态。
+                        runOnUiThread {
+                            if (MarketPublishSession.state is MarketPublishState.Uploading) {
+                                publishState = MarketPublishState.Uploading(
+                                    copy.fill(
+                                        copy.uploadingProgressFormat,
+                                        MarketContract.humanBytes(sent),
+                                        totalText,
+                                    ),
+                                    sentBytes = sent,
+                                    totalBytes = total,
+                                )
+                            }
+                        }
+                    }
+                }
+            }.getOrElse { throwable ->
+                // 打包被判定层拒：code 随行（UI 按码出三语）；其它异常（含 OOM 兜底）无码回退原话。
+                val code = (throwable as? MarketPackBuilder.Invalid)?.code
+                MarketPublisher.Outcome.Unreachable(throwable.message ?: "打包失败", code)
+            }
+            runOnUiThread {
+                publishBusy.set(false)
+                publishState = when (outcome) {
+                    is MarketPublisher.Outcome.Accepted -> MarketPublishState.Done(outcome.prUrl, outcome.reused)
+                    is MarketPublisher.Outcome.Rejected -> MarketPublishState.Failed(
+                        outcome.message,
+                        outcome.code,
+                        pendingKey = outcome.pendingKey,
+                    )
+                    is MarketPublisher.Outcome.Unreachable -> MarketPublishState.Failed(outcome.message, outcome.code)
+                    MarketPublisher.Outcome.Cancelled -> MarketPublishState.Cancelled
+                }
+            }
+        }.start()
+    }
+
+    /**
+     * 取消正在进行的上传：先给一句「正在取消」，再断连接。
+     *
+     * 收尾仍走 [marketPublish] 那条线程的 `runOnUiThread`（它回来时落成
+     * [MarketPublishState.Cancelled]）——这里不抢先写终态，否则线程回来会覆盖。
+     * 两个标志都置上：一个横跨「打包 → 上传」由 [MarketPublishSession] 持有，一个只认正在跑的那条连接。
+     */
+    private fun cancelPublish() {
+        if (publishState !is MarketPublishState.Uploading) return
+        // 取消中保留现行字节读数：进度带从「传到这里」平滑停住，不是跳回扫描带再重新解释一遍。
+        val current = publishState as? MarketPublishState.Uploading
+        publishState = MarketPublishState.Uploading(
+            MarketPublishCopy.of(language).cancelling,
+            sentBytes = current?.sentBytes ?: MarketPublishState.PROGRESS_UNKNOWN,
+            totalBytes = current?.totalBytes ?: MarketPublishState.PROGRESS_UNKNOWN,
+        )
+        publishCancelRequested.set(true)
+        marketPublisher.cancel()
+    }
+
     /** 打开市场覆盖层并按 TTL 两段式刷新（stale 段先秒上屏，revalidate 段后台回源）。 */
     private fun openMarket() {
         marketVisible = true
@@ -1965,22 +2364,39 @@ class SettingsActivity : ComponentActivity() {
         }
     }
 
+    /** 更新链的折叠结果：桥段五态 + 口上包是否已自动排热启用。 */
+    private data class MarketUpdateChainResult(
+        val outcome: MarketBridgeOutcome?,
+        val hotQueued: Boolean = false,
+    )
+
     /**
-     * 装库成功的落屏（CONTRACT-MKM-W4-UI3 裁定 1）：装库成功后条件链调桥——台账里有该
-     * `(kind,id)` 记录（玩家此前装过游戏）才把新版自动装进游戏；台账无记录只装库，不擅自改
-     * 游戏状态。完成句两形态折算在 [MarketUpdateChain.doneNote]；乐观落账随 InstallFinished
-     * 的记账条走（kind/id 与索引条目同源，manifest-mismatch 闸保证装回来的就是这一条）。
+     * 装库成功的落屏。
+     *
+     * **首次安装 = 下载 / 启用两段**：台账无记录时只落市场库，启用是玩家在已装行上的
+     * 独立动作。**已启用包的更新自动生效**：台账有记录且未被 `.off` 停用时自动调桥；
+     * 口上包再排热启用（下一回合生效、不重启），Mod 包照旧置重开标记。
+     *
+     * 乐观落账随 InstallFinished 的记账条走（kind/id 与索引条目同源，manifest-mismatch
+     * 闸保证装回来的就是这一条）。
      */
-    private fun marketInstallOkFinished(key: String, copy: MarketCopy, pack: InstalledPack, modRuntimeOn: Boolean) {
-        val chain = marketUpdateChainOutcome(pack.kind, pack.id, pack, modRuntimeOn)
-        // A-3：一键更新链真的把新版装进游戏了（桥 Ok）⇒ 与「装进游戏」同一个侧面出口置重开标记。
-        if (chain is MarketBridgeOutcome.Ok) {
-            runOnUiThread { UiPrefs.setModRestartPending(this) }
-        }
+    private fun marketInstallOkFinished(
+        key: String,
+        copy: MarketCopy,
+        pack: InstalledPack,
+        modRuntimeOn: Boolean,
+    ) {
+        val chain = marketUpdateChainOutcome(pack, modRuntimeOn)
         marketPost(
             MarketUiEvent.InstallFinished(
                 key,
-                MarketUpdateChain.doneNote(copy, pack.name, pack.version, chain),
+                MarketUpdateChain.doneNote(
+                    copy,
+                    pack.name,
+                    pack.version,
+                    chain.outcome,
+                    hotQueued = chain.hotQueued,
+                ),
                 pack,
             ),
             copy,
@@ -1996,29 +2412,60 @@ class SettingsActivity : ComponentActivity() {
     }
 
     /**
-     * 一键更新链的桥段（CONTRACT-MKM-W4-UI3 裁定 1）：判定真源 = [MarketUpdateChain.run]
-     * （JVM 级假桥单测钉调用次数的那条缝）。台账查询缝 = [MarketImportsLedger.lookup]
-     * （只读，null = 无记录）；台账读不出（IOException）按「无记录」处理——不知道玩家装没
-     * 装过游戏时，宁可只装库也不擅动游戏状态。桥或台账缝缺位（诚实态分支）= 链不跑。
+     * 更新链（自动生效半边）：仅当台账里已有该 `(kind,id)` 记录、且旧产物未被 `.off`
+     * 停用时才自动调桥；口上包桥 Ok 后再排热启用，队列失败回退重开标记。
+     * 台账读不出按「从未装进游戏」处理（只装库，不擅动游戏状态）；首次安装不自动桥。
      */
     private fun marketUpdateChainOutcome(
-        kind: String,
-        id: String,
         pack: InstalledPack,
         modRuntimeEnabled: Boolean,
-    ): MarketBridgeOutcome? {
-        val seams = marketGameBridge?.let { bridge -> marketImportsLedger?.let { ledger -> bridge to ledger } }
-            ?: return null
-        val (bridge, ledger) = seams
-        val hasRecord = runCatching { ledger.lookup(kind, id) }
-            .onFailure { e -> Log.w(TAG, "市场：更新链的导入台账读不出（按从未装进游戏处理）", e) }
-            .getOrNull() != null
-        return MarketUpdateChain.run(
-            installOk = true,
-            ledgerHasRecord = hasRecord,
-            pack = pack,
-            modRuntimeEnabled = modRuntimeEnabled,
-        ) { p, on -> bridge.importInstalled(p, modRuntimeEnabled = on) }
+    ): MarketUpdateChainResult {
+        val bridge = marketGameBridge
+        val ledger = marketImportsLedger
+        val record = if (bridge != null && ledger != null) {
+            runCatching { ledger.lookup(pack.kind, pack.id) }
+                .onFailure { e -> Log.w(TAG, "市场：更新链的导入台账读不出（按从未装进游戏处理）", e) }
+                .getOrNull()
+        } else {
+            null
+        }
+        val rt2Dir = ModRuntimeAssembly.manifestDirFor(gameRootFile)
+        // 首次安装（台账无记录）与玩家主动停用（`.off`）都不自动桥：新版本只落库，等玩家自己启用。
+        val outcome = if (bridge != null && record != null &&
+            !ModEnablement.isDisabled(rt2Dir, record.packageId)
+        ) {
+            MarketUpdateChain.run(
+                installOk = true,
+                ledgerHasRecord = true,
+                pack = pack,
+                modRuntimeEnabled = modRuntimeEnabled,
+            ) { p, on -> bridge.importInstalled(p, modRuntimeEnabled = on) }
+        } else {
+            null
+        }
+        return when (outcome) {
+            null -> MarketUpdateChainResult(null)
+            is MarketBridgeOutcome.Ok -> if (modRuntimeEnabled && pack.kind == MarketContract.KIND_KOJO) {
+                marketUpdateHotRebuild(outcome)
+            } else {
+                runOnUiThread { UiPrefs.setModRestartPending(this) }
+                MarketUpdateChainResult(outcome)
+            }
+            else -> MarketUpdateChainResult(outcome)
+        }
+    }
+
+    /**
+     * 口上包更新桥 Ok 后请运行中会话**重建链换版本**。
+     *
+     * 产物已由市场更新链写好，此处只提交「按盘面重建」的意图（恒接收，不再逐文件校验）；
+     * 页边界若因声明面或活跃尾段帧不能重建，会自行回退「下次启动生效」并回写结果。
+     */
+    private fun marketUpdateHotRebuild(
+        outcome: MarketBridgeOutcome.Ok,
+    ): MarketUpdateChainResult {
+        ModHotChangeRequests.submit(ModHotChangeRequests.Request.Update(outcome.packageId))
+        return MarketUpdateChainResult(outcome, hotQueued = true)
     }
 
     /**
@@ -2040,7 +2487,27 @@ class SettingsActivity : ComponentActivity() {
             val removed = if (outcome is UninstallOutcome.Ok) rec else null
             // 卸载联动（CONTRACT-MKM-W4-UNLINK 组长接线）：库全清后顺路清游戏产物与台账
             // （fail-soft；Cleaned/Kept 静默，失败缀一句人话在卸载成功句后，detail 不上屏）。
-            val syncNote = if (removed != null) marketUninstallSyncNote(service, rec, copy) else null
+            val bridge = marketGameBridge
+            // 热摘除要在联动台账被清之前取 packageId（Cleaned 之后 record 就没了）。
+            val hotPackageId = if (
+                removed != null && rec.kind == MarketContract.KIND_KOJO && bridge != null
+            ) {
+                marketImportsLedger?.let { ledger ->
+                    runCatching { ledger.lookup(rec.kind, rec.id)?.packageId }.getOrNull()
+                }
+            } else {
+                null
+            }
+            val syncOutcome = if (removed != null && bridge != null) {
+                marketUninstallSyncOutcome(bridge, service, rec)
+            } else {
+                null
+            }
+            // 口上包产物真被删掉（Cleaned）⇒ 请运行中的会话在下一个页边界按剩余盘面热摘除。
+            if (syncOutcome is BridgeSyncOutcome.Cleaned && hotPackageId != null) {
+                ModHotChangeRequests.submit(ModHotChangeRequests.Request.Remove(hotPackageId))
+            }
+            val syncNote = syncOutcome?.let { uninstallSyncNoteOf(it, copy) }
             val note = buildString {
                 append(MarketPhrases.uninstallPhrase(copy, rec.name, outcome))
                 if (syncNote != null) {
@@ -2062,16 +2529,6 @@ class SettingsActivity : ComponentActivity() {
             }
         }
     }
-
-    /**
-     * 卸载联动一步（组长接线①，CONTRACT-MKM-W4-UNLINK）：剩余版本以服务权威在位表现算，
-     * 交桥 [MarketGameBridge.syncUninstalled] 三相位清产物与台账。Kept/Cleaned 静默返回 null；
-     * Failed 或未预期异常返回 [MarketCopy.uninstallSyncFailedFormat] 人话（problem 原话只进日志）。
-     */
-    private fun marketUninstallSyncNote(service: MarketService, rec: InstalledPack, copy: MarketCopy): String? =
-        marketGameBridge?.let { bridge ->
-            uninstallSyncNoteOf(marketUninstallSyncOutcome(bridge, service, rec), copy)
-        }
 
     /** 联动结果折算：仅 Failed 出一句人话（problem 原话已在 [marketUninstallSyncOutcome] 进日志）；Cleaned/Kept 静默。 */
     private fun uninstallSyncNoteOf(outcome: BridgeSyncOutcome, copy: MarketCopy): String? =
@@ -2205,14 +2662,35 @@ class SettingsActivity : ComponentActivity() {
             )
             refreshFailureHistory(recorder)
         }
-        // 盘面已变 ⇒ 先置标记，再落屏（顺序上不依赖 UI 是否还在）。
+        // 口上包走**热启用**：产物已落 mods/rt2，直接把单模块请求排进运行中会话的
+        // 页边界队列（[ModHotChangeRequests]）——成功即下一回合生效、不重开；入队
+        // 失败才回退「下次启动生效」标记。Mod/字典/模板仍走重开口径（热换代码面不安全）。
+        var hotQueued = false
         if (outcome is MarketBridgeOutcome.Ok) {
-            runOnUiThread { UiPrefs.setModRestartPending(this) }
+            if (modRuntimeOn && rec.kind == MarketContract.KIND_KOJO) {
+                val rt2Dir = ModRuntimeAssembly.manifestDirFor(gameRootFile)
+                hotQueued = ModHotChangeRequests.submit(
+                    ModHotChangeRequests.Request.Add(
+                        packageId = outcome.packageId,
+                        manifestFile = File(
+                            rt2Dir,
+                            outcome.packageId + ModPackageInventory.MANIFEST_EXTENSION,
+                        ),
+                        moduleFile = File(
+                            rt2Dir,
+                            outcome.packageId + ModPackageInventory.MODULE_EXTENSION,
+                        ),
+                    ),
+                )
+            }
+            if (!hotQueued) {
+                runOnUiThread { UiPrefs.setModRestartPending(this) }
+            }
         }
         marketPost(
             MarketUiEvent.InstallFinished(
                 row.key,
-                MarketBridgeUi.bridgeNote(copy, rec.name, outcome),
+                MarketBridgeUi.bridgeNote(copy, rec.name, outcome, hotQueued),
                 if (outcome is MarketBridgeOutcome.Ok) rec else null,
             ),
             copy,
@@ -3366,6 +3844,13 @@ private fun SettingsScreen(
     var modSortDescending by remember { mutableStateOf(true) }
     var modBatchSelection by remember { mutableStateOf(ModBatchSelection.Empty) }
     val modScanScope = rememberCoroutineScope()
+    // 插件配置卡的状态与作用域外提（2026-12-03 复查）：本屏是懒加载网格，卡滚出视口会被回收。
+    // 卡内 `remember` 一丢，密钥草稿要重敲；卡内 scope 更狠 —— 玩家一点「测试连接」再滚一下，
+    // 协程被连人带请求取消，回来只剩一个复原的按钮、没有任何结果，正是主人实测的「点了没反应」。
+    // 与上面 modQuery / modBatchSelection 外提同一条纪律：要活过回收的 state 不许放卡里。
+    // 容器是**通用**的（Map<pluginId, Any>）：骨架不认识任何具体插件的状态类型，加插件不改这里。
+    val pluginPanelHost = remember { PluginPanelHost() }
+    val pluginPanelScope = rememberCoroutineScope()
     LaunchedEffect(modManageRoot, modScanRequest) {
         modScanBusy = true
         modManageScan = withContext(Dispatchers.IO) { ModManageScanner.scan(modManageRoot) }
@@ -4242,7 +4727,7 @@ private fun SettingsScreen(
                                     )
                                 }
                                 item(key = "plugin-policy", span = StaggeredGridItemSpan.FullLine) {
-                                    PluginPolicyCard(text = text)
+                                    PluginPolicyCard(text = text, host = pluginPanelHost, scope = pluginPanelScope)
                                 }
                             }
 
@@ -5409,29 +5894,56 @@ private fun SaveImportCard(
 }
 
 /**
- * 补丁兼容性卡（PLUGIN-POLICY，2026-11-07；第二轮改为整体禁载）：目录内被禁补丁的只读列出。
+ * 插件策略卡（PLUGIN-POLICY → PLUGIN-ASSEMBLY）：**通用骨架，不含任何插件名**。
  *
- * 无开关——「启用」只会把官方缺插件报错请回来（装载期英文警告 + 执行期 CodeEE），对玩家
- * 没有价值；权威面是引擎侧 `com.eratw.port.core.policy.DisabledErbPatchCatalog`，
- * [PluginPolicyCatalog] 只是 app 的只读视图，erbcc 编译期按同一张表把这些 `.ERB` 脚本
- * 整体排除（不是只停用某条 CALLSHARP）。要支持某补丁的正确路径是实现本机方法并重新出包，
- * 而不是放出开关。文案走域表 [PluginPolicyCopy]（[SettingsStrings] 构造器已顶到 JVM 参数
- * 上限，本卡不往大表加键），补丁名按 id 映射，漏档 [PluginPolicyCatalog.displayName] 直接炸。
+ * - **缺省档**（编译期启用集合为空）：保持原只读禁载说明逐字不变 —— 权威面是清单
+ *   [NativePluginData] → [NativePluginAssembly]，[PluginPolicyCatalog] 是 app 只读视图，
+ *   erbcc 编译期按同一装配结果排除脚本、运行期打缺席位静默空转；没有开关可放。
+ * - **启用档**：禁载表为空，卡片改用 [PluginPolicyCopy.introActive] 说明「本版启用了
+ *   哪些插件」，再按插件逐条渲染配置面（[PluginConfigPanels.Panel]）。
+ *
+ * 分档判据是禁载表是否为空（不是「有没有启用插件」）：部分启用时 [PluginPolicyCopy.intro]
+ * 仍然准确（它说的是列出来的那些条目），只有一条禁载都没有时才必须换文案，否则会出现
+ * 「以下补丁已整体禁载」下面却空无一物、再接一张配置卡的矛盾版面。
+ *
+ * ## 为什么本函数不认识 ai-chat
+ *
+ * 旧版签名是 `PluginPolicyCard(text, aiChat: AiChatCardState, scope)`，函数体里还有
+ * `if (plugin.id == AI_CHAT.id)` —— 加第二个插件就得改骨架，清单头部「不改设置页骨架」的
+ * 承诺不成立（AGENTS §2 铁律 11：壳层只做装配转发，领域语义收敛在拥有它的类）。
+ * 现在状态容器是通用 [PluginPanelHost]，配置面由 [PluginConfigPanels] 按 id 分派。
+ *
+ * 文案：通用部分走 [PluginPolicyCopy]，插件专属部分走各自的表（如 [AiChatCopy]）；
+ * 都不进 [SettingsStrings]（它的私有构造器顶到 JVMS 255 参数上限）。
  */
 @Composable
-private fun PluginPolicyCard(text: SettingsStrings) {
+private fun PluginPolicyCard(text: SettingsStrings, host: PluginPanelHost, scope: CoroutineScope) {
     val copy = PluginPolicyCopy.of(text.lang)
     SettingsCard {
         SectionTitle(copy.title)
-        Text(text = copy.intro, color = UiColors.TextMuted, style = ShellType.Label)
-        Spacer(Modifier.height(6.dp))
-        PluginPolicyCatalog.all.forEach { plugin ->
-            Text(
-                text = "${PluginPolicyCatalog.displayName(plugin.id, copy)} —— ${copy.disabled}",
-                color = UiColors.TextDim,
-                style = ShellType.Caption,
-                modifier = Modifier.padding(top = 2.dp),
-            )
+        // 装配结果只算一次：resolve 每次调用都会新建 6 个集合，放在 composable 里直调会跟着
+        // 本卡每一次重组重算（同屏其他开关一变，这张卡也会重组）。BuildConfig 是常量，
+        // 结果在进程内恒定，remember 无失效风险。
+        val assembly = remember { PluginPolicyCatalog.assembly }
+        if (assembly.disabledEntries.isEmpty()) {
+            Text(text = copy.introActive, color = UiColors.TextMuted, style = ShellType.Label)
+        } else {
+            Text(text = copy.intro, color = UiColors.TextMuted, style = ShellType.Label)
+            Spacer(Modifier.height(6.dp))
+            assembly.disabledEntries.forEach { plugin ->
+                Text(
+                    text = "${PluginConfigPanels.displayName(plugin.id, text.lang)} —— ${copy.disabled}",
+                    color = UiColors.TextDim,
+                    style = ShellType.Caption,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+        }
+        // 仅编译期启用的插件才有配置面；缺省档整段不渲染，出厂零可见变化。
+        // 分派在注册表里，骨架这一行对「有几个插件、分别是谁」完全无知。
+        assembly.activePlugins.forEach { plugin ->
+            Spacer(Modifier.height(10.dp))
+            PluginConfigPanels.Panel(plugin, text.lang, host, scope)
         }
     }
 }
@@ -7622,3 +8134,14 @@ private fun parseOpenDocumentUris(resultCode: Int, intent: Intent?): List<Uri> {
     }
     return intent?.data?.let { listOf(it) } ?: emptyList()
 }
+
+/**
+ * 发布面的单文件体积上限：16 MB。
+ *
+ * 容器总量那一档不在这里 —— 它归市场契约（[MarketContract.MAX_UPLOAD_BYTES]），选包、打包、
+ * 发送三处都得读同一个数，散一个本地副本出去就会出现「这里放过、那里拒收」。
+ */
+private const val PUBLISH_FILE_MAX_BYTES = 16L * 1024 * 1024
+
+/** 文件提供方不给 display name 时的兜底文件名（扩展名要保住，路径闸才认得出它是什么）。 */
+private const val LOOSE_FILE_FALLBACK_NAME = "file.ERB"

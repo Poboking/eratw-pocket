@@ -12,6 +12,7 @@ import com.eratw.port.core.mod.PatchImportTranscoder
 import com.eratw.port.core.patch.ManifestCodec
 import com.eratw.port.core.patch.WriteGrantDeclaration
 import com.eratw.port.core.stmt.SymbolTable
+import com.eratw.port.modhost.ModHostLog
 import com.eratw.port.platform.storage.ModStore
 import java.io.File
 import java.io.FileOutputStream
@@ -42,6 +43,18 @@ internal fun Throwable.rethrowCompileFailureOr(copy: ModImportCopy): Nothing {
         this,
     )
 }
+
+/**
+ * 编译期的**诊断用**相对路径：落盘主名（[PickedModFile.diskName]）再剔掉控制字符。
+ *
+ * 只给报错定位与 `position` 字段用，**不得参与任何路径构造**（落盘侧统一用 `diskName`
+ * + [ModStore.validateName]）。三条约束的理由：
+ * 1. 不传 zip 条目完整路径 ⇒ `../`、反斜杠、盘符都进不来；
+ * 2. 剔控制字符 ⇒ 该串会被拼进玩家可见的失败文案，不能成为注入面；
+ * 3. 主名在 ⓪′ 已按落盘口径去重 ⇒ 同一批导入内唯一，`indexOf` 归因不会撞名。
+ */
+private fun PickedModFile.compileRelPath(): String =
+    diskName.filter { it >= ' ' && it != '\u007f' }.ifEmpty { "?" }
 
 // ---- ③ 编译（M2-4 裁定 2：只编本次导入的源，留档源不再拉进并集）----
 // 每次导入独立成包；同一源集合重导 = 同 packageId = 原地替换。多口上包组合
@@ -75,7 +88,12 @@ internal fun ModImportController.compilePatch(
         val effective = inputs.effective
         val symbolBuild = inputs.symbol
         symbolWarnings = symbolBuild.warnings
-        val sources = importSources.map { PatchCompiler.SourceFile(relPath = it.displayName, text = it.text) }
+        // relPath 只作**诊断用**：一律传落盘主名（`diskName`，已切目录、已按落盘去重），
+        // 绝不传 zip 条目的完整相对路径。理由：`PatchCompiler` 拿 relPath 做
+        // `message.indexOf(relPath)` 归因与玩家可见文案拼接，条目名里的 `../`、反斜杠、
+        // 控制字符会（a）在 relPath 互为包含关系时归错源、（b）把任意字符注入失败文案。
+        // 落盘侧本来也只认主名，这里让编译侧与落盘侧同口径。
+        val sources = importSources.map { PatchCompiler.SourceFile(relPath = it.compileRelPath(), text = it.text) }
         val useRename = effective.useRenameFile
         // 同名非事件函数重复定义的装载期告警门（U8-② / L26）：原版门 =
         // `!label.IsEvent && Config.WarnNormalFunctionOverloading`（spec: ErbLoader.cs:466；
@@ -517,7 +535,8 @@ internal fun ModImportCodeArtifacts.Staged?.finalizeCodeArtifact(
     val (kind, cause) = failure ?: return null
     assetPlan.staged?.discard()
     mediaPlan.staged?.discard()
-    cause.printStackTrace()
+    // 统一日志门面（壳层 = logcat 适配器）；裸 printStackTrace 会绕过领域日志策略。
+    ModHostLog.w(MOD_IMPORT_LOG_TAG, "代码产物提交失败 kind=$kind", cause)
     return ModImportOutcome.Failed(kind, copy.fill(copy.codeArtifactCommitFailedFormat, failureDetailText(cause)))
 }
 

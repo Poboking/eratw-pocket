@@ -52,8 +52,17 @@ object ModPackageIds {
      * 同集合重导 = 同 packageId = 原地替换；跨包身份语义归 M1-4，本函数不承担。
      */
     fun forSourceNames(diskNames: List<String>): String {
-        val joined = diskNames.distinct()
-            .sortedWith { first, second -> ModStore.compareNames(first, second) }
+        val joined = diskNames
+            .sortedWith { first, second ->
+                // 主序按折叠比较；折叠相等（只差大小写）时用原文定序，保证「同一集合 →
+                // 同一串」与输入顺序无关。这个次序与旧实现（末尾 a.compareTo(b)）逐位相同，
+                // 因此既有包身份不变。
+                val folded = ModStore.compareNames(first, second)
+                if (folded != 0) folded else first.compareTo(second)
+            }
+            // 去重也必须按折叠口径：`distinct()` 用 equals，`a.ERB` 与 `A.ERB` 会被当成
+            // 两个源名 ⇒ 同一批留档换个大小写就派生出第二个身份（多出一个包）。
+            .distinctByAdjacentFolded()
             .joinToString("\n")
         return ModRt2Paths.PACKAGE_ID_PREFIX + digestPrefixHex(sha256(joined))
     }
@@ -74,4 +83,16 @@ object ModPackageIds {
         }
         return hex.toString()
     }
+}
+
+/**
+ * 去掉「只差大小写」的相邻重复项（入参必须已按 [ModStore.compareNames] 排过序，
+ * 折叠相等的项因此必然相邻）。保留首个，与「同名取先」的落盘去重口径一致。
+ */
+private fun List<String>.distinctByAdjacentFolded(): List<String> {
+    val out = ArrayList<String>(size)
+    for (name in this) {
+        if (out.isEmpty() || ModStore.compareNames(out.last(), name) != 0) out += name
+    }
+    return out
 }

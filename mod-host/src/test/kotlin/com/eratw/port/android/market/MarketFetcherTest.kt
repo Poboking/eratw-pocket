@@ -102,10 +102,13 @@ class MarketFetcherTest {
         assertTrue(f.hostInAllowlist("raw.githubusercontent.com"))
         assertTrue(f.hostInAllowlist("objects.githubusercontent.com"))
         assertTrue(f.hostInAllowlist("release-assets.githubusercontent.com"))
+        assertTrue(f.hostInAllowlist("eratw-android.asia"))
+        // kojo 旧镜像保留：手动覆盖过那个地址的用户不该突然报错
         assertTrue(f.hostInAllowlist("market.362573581.xyz"))
         assertTrue(f.hostInAllowlist("poboking.github.io"))
         assertTrue(f.hostInAllowlist("POBOKING.github.io."))
-        assertTrue(f.urlProblem("https://poboking.github.io/kojo-market/index.json") == null)
+        assertTrue(f.urlProblem("https://poboking.github.io/eratw-market/index.json") == null)
+        assertTrue(f.urlProblem("https://eratw-android.asia/market/index.json") == null)
         // 一级子域闸：a.b.github.io 与裸 github.io 都不放行
         assertFalse(f.hostInAllowlist("a.b.github.io"))
         assertFalse(f.hostInAllowlist(".github.io"))

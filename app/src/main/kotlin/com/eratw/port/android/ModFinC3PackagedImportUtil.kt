@@ -1,6 +1,7 @@
 package com.eratw.port.android
 
 import com.eratw.port.core.patch.ModuleDescriptor
+import com.eratw.port.modhost.ModHostLog
 import java.io.IOException
 import java.security.MessageDigest
 
@@ -27,7 +28,8 @@ internal class PackagedImportException(
 
 /** 失败统一出口（与 ModImportController.failed 同口径：异常只进日志面，失败不向上抛）。 */
 internal fun failedPackaged(kind: ModImportFailureKind, message: String, cause: Throwable): ModImportOutcome.Failed {
-    cause.printStackTrace()
+    // 走统一日志门面而不是裸 printStackTrace（理由见 ModImportOutcomes.failed 的 KDoc）。
+    ModHostLog.w(MOD_IMPORT_LOG_TAG, "打包导入失败 kind=$kind", cause)
     return ModImportOutcome.Failed(kind, message)
 }
 

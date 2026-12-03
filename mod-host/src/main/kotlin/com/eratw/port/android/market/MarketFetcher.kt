@@ -60,6 +60,7 @@ open class MarketFetcher(
         HOST_OBJECTS_GITHUB_USER_CONTENT,
         HOST_RELEASE_ASSETS_GITHUB_USER_CONTENT,
         HOST_MARKET_MIRROR,
+        HOST_KOJO_MIRROR,
     )
 
     /** 白名单里唯一的后缀通配：GitHub Pages 的 `*.github.io`（只准一级子域，market.rs:57-58）。 */
@@ -317,7 +318,22 @@ open class MarketFetcher(
         private const val HOST_RAW_GITHUB_USER_CONTENT = "raw.githubusercontent.com"
         private const val HOST_OBJECTS_GITHUB_USER_CONTENT = "objects.githubusercontent.com"
         private const val HOST_RELEASE_ASSETS_GITHUB_USER_CONTENT = "release-assets.githubusercontent.com"
-        private const val HOST_MARKET_MIRROR = "market.362573581.xyz"
+        /**
+         * 市场镜像主机：eratw 自己的 Worker（与报错上报、更新分发同一台）。
+         *
+         * 不用 kojo 的 `market.362573581.xyz`：那台镜像的是 kojo 注册表，与本应用的
+         * 索引不同源。自己的 Worker 代理 gh-pages，顺带解决 `github.io` 在大陆的可达性问题。
+         */
+        private const val HOST_MARKET_MIRROR = "eratw-android.asia"
+
+        /**
+         * 同一台 Worker 的别名条目（保留 kojo 镜像为人工覆盖兼容）。
+         *
+         * 2026-12 起默认镜像已换成自己的 Worker，但老版本客户端 / 手动填过 kojo 镜像的
+         * 用户还可能带着那个地址；从白名单里删掉只会让他们的停留配置突然报
+         * 「主机不在放行列表」。
+         */
+        private const val HOST_KOJO_MIRROR = "market.362573581.xyz"
 
         /** 后缀通配（market.rs:58）。 */
         private const val SUFFIX_GITHUB_PAGES = ".github.io"

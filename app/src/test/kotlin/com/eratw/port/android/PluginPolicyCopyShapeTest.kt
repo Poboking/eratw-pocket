@@ -5,17 +5,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * [PluginPolicyCopy]（补丁策略域三语表）的形状闸——判据复用 [CopyShapeGate]，
- * 模式照 `ResourcePackCopyShapeTest`：
+ * [PluginPolicyCopy]（插件策略域**通用**三语表）的形状闸——判据复用 [CopyShapeGate]。
  *
- * 1. 三档同一张键表 + 构造属性计数（[assertKeyCount] 在 [CopyShapeGate] 内）；
- * 2. 每条非空、三档两两不同（防空串与直接复述中文的假翻译）；
- * 3. 槽位序列与换行数三档对齐（本表零槽位，闸按零槽位判）；
- * 4. 灌满读数后不留槽位（无模板，直接回原文）；
- * 5. 语言自证：EN 无汉字、ZH 每条有汉字、JA 含假名或汉字。
- *
- * 另钉 [PluginPolicyCopy.of] 只按设置语言取单例、三档 lang 自证——防止复制粘贴三份时
- * 漏改语言标记（这条与文案无关，但会把设置页整卡串成别档）。
+ * 本表现在只放「通用」文案（卡标题 / 缺省档说明 / 启用档说明 / 禁载状态词）；
+ * 插件专属文案按插件分段（[AiChatCopy]），各自的形状闸是 `AiChatCopyShapeTest`。
+ * 这条分界就是本测试存在的意义：谁往通用表里塞插件专属键，这里的计数立刻红。
  */
 class PluginPolicyCopyShapeTest {
 
@@ -25,14 +19,14 @@ class PluginPolicyCopyShapeTest {
     private val keys: Map<String, KProperty1<PluginPolicyCopy, String>> = mapOf(
         "title" to PluginPolicyCopy::title,
         "intro" to PluginPolicyCopy::intro,
+        // 启用档（禁载表为空）替换 intro 的说明，防「已整体禁载」下面空无一物再接配置卡。
+        "introActive" to PluginPolicyCopy::introActive,
         "disabled" to PluginPolicyCopy::disabled,
-        "aiChatName" to PluginPolicyCopy::aiChatName,
     )
 
     @Test
     fun `三档条目数相等且与显式键清单对账`() {
         // data class 的 toString 逐个列构造属性：1 个 lang + 4 条键 = 5 个 '='。
-        // 表里的值不许带 '=' 字符（有就换一种计数法，别硬绕）。
         assertEquals(4, keys.size)
         CopyShapeGate.assertKeyCount("PluginPolicyCopy", copies, keys, expectedPerCopy = 5)
     }

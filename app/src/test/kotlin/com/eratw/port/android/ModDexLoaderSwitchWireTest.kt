@@ -37,8 +37,8 @@ class ModDexLoaderSwitchWireTest {
             .substringBefore("/** 单个代码包读数")
 
     @Test
-    fun `缺省仍是关且卡内读的是总闸`() {
-        assertFalse("总闸缺省必须仍是关", UiPrefs.DEFAULT_MOD_DEX_LOADER)
+    fun `缺省是开且卡内读的是总闸`() {
+        assertTrue("总闸缺省必须开（2026-12-01 翻闸）", UiPrefs.DEFAULT_MOD_DEX_LOADER)
         val card = cardSource()
         assertTrue(
             "卡内必须经 UiPrefs 读总闸（不许另起键）",
@@ -102,12 +102,14 @@ class ModDexLoaderSwitchWireTest {
 
     @Test
     fun `写盘没生效时读回校验给假`() {
+        // 翻闸（缺省开）后，「丢写 + 写 true」的读回是 true，与「写成功」不可区分 —— 这是读回校验
+        // 的固有盲区，不是回归。所以用**关方向**验校验有效：丢写后盘上仍是缺省开，读回 false 即判失败。
         val sp = FakeSharedPreferences(dropWrites = true)
         assertFalse(
             "写入被丢弃时读回校验必须为 false（UI 据此给红字）",
-            UiPrefs.persistModDexLoader(sp, true),
+            UiPrefs.persistModDexLoader(sp, false),
         )
-        assertFalse("坏桩里盘上始终是缺省关", UiPrefs.readModDexLoader(sp))
+        assertTrue("坏桩里盘上始终是缺省开", UiPrefs.readModDexLoader(sp))
     }
 
     @Test

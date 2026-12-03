@@ -791,6 +791,28 @@ class MarketViewModelTest {
         assertTrue(notes[0].contains("kojo-deadbeef"))
         assertTrue(notes[0].contains("mods/rt2"))
         assertFalse("总闸提示不进成功句（设置页开关已有说明）", notes[0].contains("总闸"))
+        // HOTKOJO：口上包热启用成功句 = 下一回合生效、不重启；与普通 Ok 句互异。
+        val hotNote = MarketBridgeUi.bridgeNote(
+            copy,
+            "demo",
+            MarketBridgeOutcome.Ok("kojo-deadbeef", bridgeDetail()),
+            hotQueued = true,
+        )
+        assertEquals(copy.fill(copy.bridgeHotOkFormat, "kojo-deadbeef"), hotNote)
+        assertTrue("热启用句要说下一回合生效", hotNote.contains("下一回合"))
+        assertFalse("热启用句不许再说重启游戏生效", hotNote.contains("重启游戏生效"))
+        // HOTKOJO：已启用包的更新自动热启用是内部细节，完成句只说「已更新」，
+        // 不播报热启用/重启时机（多此一举的口播不进文案）。
+        val updateHot = MarketUpdateChain.doneNote(
+            copy,
+            "demo",
+            "1.2.3",
+            MarketBridgeOutcome.Ok("kojo-deadbeef", bridgeDetail()),
+            hotQueued = true,
+        )
+        assertEquals(copy.fill(copy.updateDoneFormat, "demo", "1.2.3"), updateHot)
+        assertFalse("更新完成句不播报热启用细节", updateHot.contains("热启用"))
+        assertFalse("更新完成句不播报重启时机", updateHot.contains("重启"))
         // ImportFailed：包名与失败类别人话上屏，failure 原文不上屏（契约 §2.4 detail 不上屏纪律）
         assertTrue(notes[3].contains("demo"))
         assertEquals(

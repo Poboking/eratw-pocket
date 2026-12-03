@@ -86,6 +86,7 @@ import re
 import shlex
 import struct
 import subprocess
+import shutil
 import sys
 import threading
 import time
@@ -966,7 +967,7 @@ def run_build_streaming(cmd: list[str], env: dict) -> tuple[int, str]:
 def run_build(endpoint: str, token: str, skip_assets: bool, dry_run: bool = False,
               game_root: str = "", mirrors: str = "", erbc_stored: bool = False,
               engine_config=None, foreign_corpus: bool = False,
-              seed_qol_db: str = "", shell_config=None) -> int:
+              seed_qol_db: str = "", shell_config=None, native_plugins: str = "") -> int:
     tasks = ["--configure-on-demand", ":app:assembleRelease"]
     # 优化开关再给一次命令行写法：GRADLE_OPTS 里的 -Dorg.gradle.parallel/caching 取决于
     # 调用方是否 source 过优化环境，出包入口自带这两个开关谁调都一样；8.10.2 下实测与
@@ -1017,6 +1018,11 @@ def run_build(endpoint: str, token: str, skip_assets: bool, dry_run: bool = Fals
     # 壳层品牌配置（SHELL-PROFILE）：无 --shell-profile 时 shell_config=None ⇒ 投影空表，
     # gradle 参数序列与改动前逐字相同；有配置时把 app label / 加载页 / 教程模式烙进资源。
     tasks += shell_profile.gradle_args(shell_config)
+    # NativePlugin 启用集合（PLUGIN-ASSEMBLY）：必须与 erbcc 编译期同值 —— app 侧据此注册
+    # 适配器并渲染配置卡，erbcc 侧据此决定禁载哪些脚本、覆盖哪些常量。两侧不一致时
+    # `preflight_native_plugins` 在启动 Gradle 前就挡下来（空串 = 不追加，老流程逐字不变）。
+    if native_plugins:
+        tasks.append(f"-PeratwNativePlugins={native_plugins}")
     # 透传 ERATW_GRADLE_EXTRA_ARGS：放在任务名之后（Gradle 允许全局选项在任务名后），
     # 让主人能追加 --profile 生成 task 级耗时报告；空值/未设置完全不追加。
     tasks += extra_args
@@ -1097,6 +1103,89 @@ def preflight_erbc_digest() -> list[str]:
     print(f"[pack] 构建前 erbc 新鲜度预检通过：compiler-digest {r['current'][:16]}… / "
           f"corpus-patches {r['patches_current'][:16]}…（{r['sources']} 个 .kt / "
           f"{r['patches_files']} 个补丁资产 / {r['elapsed_ms']} ms；{src}）")
+    return []
+
+
+# ---------------------------------------------------------------- NativePlugin 一致性闸
+
+# 与 core 的 `NativePluginAssembly.parseEnabledIds` 同口径：这些词（或空白）= 空集。
+_NATIVE_PLUGINS_OFF = {"", "none", "off", "0", "false"}
+
+
+def parse_native_plugins(raw: str) -> list:
+    """启用集合解析：逗号分隔、去空白、小写归一、去重保序（与 Kotlin 侧同语义）。"""
+    text = (raw or "").strip()
+    if text.lower() in _NATIVE_PLUGINS_OFF:
+        return []
+    ordered = []
+    for token in text.split(","):
+        one = token.strip().lower()
+        if one and one not in ordered:
+            ordered.append(one)
+    return ordered
+
+
+def _erbc_manifest_path() -> Path:
+    """随包 erbc 的 manifest 路径（与 [preflight_erbc_digest] 同序：ERATW_ERBC_DIR > 缺省）。"""
+    import erbc_freshness_probe
+    erbc_dir = os.environ.get("ERATW_ERBC_DIR", "").strip()
+    manifest = (Path(erbc_dir) / "manifest.txt" if erbc_dir
+                else Path(APP_ROOT) / erbc_freshness_probe.MANIFEST_REL)
+    if erbc_dir and not manifest.is_file():
+        manifest = Path(APP_ROOT) / erbc_freshness_probe.MANIFEST_REL
+    return manifest
+
+
+def preflight_native_plugins(expected_raw: str) -> list:
+    """构建前 NativePlugin 一致性闸：随包 erbc 的启用集合必须与本次 app 构建同值。
+
+    失效模式（2026-12-02 立闸）：erbcc 用缺省档编出 `.erbc`（AI 对话脚本被整体禁载、
+    编成空体），app 却用 `-PeratwNativePlugins=ai-chat` 构建（注册适配器、设置页给配置卡）
+    —— 两边都不报错，玩家进游戏却永远看不到 `[AI对话]` 按钮，且日志里没有任何线索。
+    这道闸在启动 Gradle 前 0.1 秒把两侧对齐掉，并直接给出正确的 compileCorpus 命令。
+
+    判据两条：① `native-plugin` 行集合与期望集合相等；② 期望非空时 `disabled-erb-file`
+    必须为空（有禁载 = 那批脚本在产物里只是空体，启用等于没启用）。
+    """
+    expected = parse_native_plugins(expected_raw)
+    try:
+        manifest = _erbc_manifest_path()
+    except Exception as exc:  # 探针缺失：宁可挡下来，也不出一个可能静默失效的包
+        return [f"erbc manifest 路径探针不可用：{exc}"]
+    if not manifest.is_file():
+        return [f"找不到随包 erbc 清单：{manifest}（先跑 :tools:erbcc:compileCorpus 再出包）"]
+
+    actual = []
+    disabled_files = []
+    for line in manifest.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.startswith("native-plugin "):
+            actual.append(line[len("native-plugin "):].strip().lower())
+        elif line.startswith("disabled-erb-file "):
+            disabled_files.append(line[len("disabled-erb-file "):].strip())
+
+    if sorted(actual) != sorted(expected):
+        expect_disp = "、".join(expected) if expected else "(未启用)"
+        actual_disp = "、".join(actual) if actual else "(未启用)"
+        hint = ("./gradlew --configure-on-demand :tools:erbcc:compileCorpus "
+                "-PcompileMode=compat -PallowParseFailures=devtools/erbc-degraded-allowlist.tsv")
+        if expected:
+            hint += f" -PeratwNativePlugins={','.join(expected)}"
+        return [
+            "随包 erbc 的 NativePlugin 启用集合与本次 app 构建不一致："
+            f"erbc = {actual_disp} / app = {expect_disp}（{manifest}）",
+            f"用同一集合重编语料再出包：{hint}",
+        ]
+
+    if expected and disabled_files:
+        sample = disabled_files[0]
+        return [
+            f"erbc 声明启用 {', '.join(expected)} 但仍有 {len(disabled_files)} 个脚本被整体禁载"
+            f"（例：{sample}）—— 产物里它们只是空体，插件等于没启用：{manifest}",
+            "同上：用带 -PeratwNativePlugins 的参数重编 :tools:erbcc:compileCorpus。",
+        ]
+
+    print(f"[pack] NativePlugin 一致性预检通过：erbc 与 app 同为 "
+          f"{('、'.join(expected) if expected else '(未启用)')}（{manifest}）")
     return []
 
 
@@ -1654,12 +1743,18 @@ RT2_BUILTIN_ASSET_PREFIX = "assets/mods/rt2/"
 # 运行期解码器接受同一个集合，不单独钉死某一个版本。
 RT2_MANIFEST_MAGICS = tuple(f"RT2MANIFEST/{n}" for n in range(3, 9))
 RT2_MANIFEST_SUFFIX = ".manifest"
+# NativePlugin 随包启用集合（PLUGIN-ASSEMBLY，2026-12-02）：AI 对话补丁从「整体禁载」
+# 转为「开箱可用」，所以出包缺省启用 ai-chat。必须与 erbcc 编译期同值 ——
+# `preflight_native_plugins` 在启动 Gradle 前对两侧集合判红。`none` 可回到旧的禁用档。
+DEFAULT_NATIVE_PLUGINS = "ai-chat"
 # RT2-ERBM：ERB 模块容器（.erbm）体检面。头部布局 = ErbModuleContainer.encode：
 # magic 5B `ERTM1` + version u16 + flags u16（DataOutputStream 口径，全部 big-endian）
 # + 记录区；尾 32B = SHA-256(body)。档位位 0x1 = allowSuperCalls（Mod 包编译档）。
+# 写侧已产 v2（EMBED 资源段），读侧同时收 v1 旧包；体检必须与运行期读侧同集，
+# 否则会把合法的 v2 随包资产判成坏档，出包在最后一步白白失败。
 RT2_ERBM_SUFFIX = ".erbm"
 RT2_ERBM_MAGIC = b"ERTM1"
-RT2_ERBM_VERSION = 1
+RT2_ERBM_VERSIONS = (1, 2)
 RT2_ERBM_HEADER_FIXED_BYTES = 9
 RT2_ERBM_DIGEST_BYTES = 32
 RT2_ERBM_KNOWN_FLAGS = (0, 1)
@@ -1926,8 +2021,9 @@ def parse_rt2_erbm(data: bytes) -> tuple:
     if hashlib.sha256(body).digest() != digest:
         return None, ".erbm 尾部 SHA-256 摘要与正文复算不符（传输损坏 / 被单独替换过）"
     version = struct.unpack(">H", data[5:7])[0]
-    if version != RT2_ERBM_VERSION:
-        return None, f".erbm 版本不符（期望 {RT2_ERBM_VERSION}，实为 {version}）"
+    if version not in RT2_ERBM_VERSIONS:
+        expected = "/".join(str(v) for v in RT2_ERBM_VERSIONS)
+        return None, f".erbm 版本不符（期望 {expected}，实为 {version}）"
     flags = struct.unpack(">H", data[7:9])[0]
     if flags not in RT2_ERBM_KNOWN_FLAGS:
         return None, f".erbm 含未知档位位 0x{flags:x}（合法集 {RT2_ERBM_KNOWN_FLAGS}）"
@@ -1945,7 +2041,8 @@ def rt2_erbm_problems() -> list:
     """APK 内 assets/mods/rt2 的 .erbm 容器与仓库静态资产、点 manifest 逐项对账。
 
     判据（CONTRACT-RT2-ERBM §1 第 7 条）：ERTM1 前缀 / 尾 32B=SHA-256(body) 复算 /
-    version u16=1 / 档位位属于 {0,1} / packageId 与文件名及 manifest 包名集互洽
+    version u16 ∈ {1,2}（v1 旧包兼容 / v2 EMBED）/ 档位位属于 {0,1} /
+    packageId 与文件名及 manifest 包名集互洽
     （每容器恰配一 manifest，孤儿容器判红——装配侧「每容器必有同包名 manifest」
     的 fail-closed 会在真机整包拒，出包期先挡）/ manifest 钉了 artifact-sha256
     则必须与 APK 内 .erbm 实际摘要相等。
@@ -2322,13 +2419,18 @@ def digest_and_copy(src: str, tmp_path: str) -> str:
 
 
 def version_from_gradle() -> tuple:
-    """从 app/build.gradle.kts 读 versionName / versionCode（归档名要用，别手抄）。"""
+    """从 app/build.gradle.kts 读 versionName / versionCode（归档名要用，别手抄）。
+
+    只认行首赋值，不认注释/KDoc 里的示例字面量：本文件上方的 `versionCode = 23`
+    是第三方包缺省线说明，裸 search 会把它当首个 versionCode，归档名于是写成
+    `0.2.487+23` 而 APK 内实际是 31。
+    """
     if not os.path.isfile(BUILD_GRADLE):
         return "unknown", "0"
     with open(BUILD_GRADLE, "r", encoding="utf-8") as fh:
         text = fh.read()
-    name = re.search(r'versionName\s*=\s*"([^"]+)"', text)
-    code = re.search(r"versionCode\s*=\s*(\d+)", text)
+    name = re.search(r'^\s*versionName\s*=\s*"([^"]+)"', text, re.MULTILINE)
+    code = re.search(r"^\s*versionCode\s*=\s*(\d+)", text, re.MULTILINE)
     return (name.group(1) if name else "unknown", code.group(1) if code else "0")
 
 
@@ -2373,6 +2475,27 @@ def archive_apk(kind: str, out_dir: str = "",
             os.remove(tmp)
     with open(os.path.join(dst_dir, base + ".apk.sha256.txt"), "w", encoding="utf-8") as fh:
         fh.write(f"{sha}  {base}.apk\n")
+    # 玩家面别名（2026-12-03 主人立规）：内部归档名带版本/code/git7/包型/sha8 便于对账，
+    # 但发给玩家的文件名要「明了」——落一份友好名硬链接进 build/player-release/（独立于
+    # release-artifacts：emit_update.newest_artifact_apk() 按 mtime 取该目录最新 .apk 填
+    # manifest，而设备侧 UpdatePolicy 对 apk-file 有 A-Za-z0-9._+- 白名单，中文/全角名
+    # 绝不能进 manifest，所以两个目录互不侵扰）。同名重出直接顶替，玩家面只认最新。
+    # 硬链接零拷贝、与归档同一份字节；os.link 失败（跨卷/权限）回落整份拷贝，
+    # 宁可多占磁盘也不空缺玩家面交付。
+    player_dir = os.path.join(APP_ROOT, "build", "player-release")
+    os.makedirs(player_dir, exist_ok=True)
+    display = "EraTW" if stem.lower().startswith("eratw") else stem
+    friendly = f"【安卓移植】{display} v{name_v}.apk"
+    player_dst = os.path.join(player_dir, friendly)
+    if os.path.lexists(player_dst):
+        os.remove(player_dst)
+    try:
+        os.link(dst, player_dst)
+    except OSError:
+        shutil.copy2(dst, player_dst)
+    with open(os.path.join(player_dir, friendly + ".sha256.txt"), "w", encoding="utf-8") as fh:
+        fh.write(f"{sha}  {friendly}\n")
+    print(f"[pack] 玩家面别名 {player_dst}")
     print(f"[pack] sha256 {sha}")
     print(f"[pack] 归档 {dst}")
     return dst
@@ -2531,6 +2654,12 @@ def main(argv=None) -> int:
     parser.add_argument("--shell-profile", dest="shell_profile", default="", metavar="PATH",
                         help="壳层品牌配置（SHELL-PROFILE schema v1）：指定游戏名 / app 名称 / "
                              "加载页文案 / 教程模式 / applicationId / 版本号；不带此参数 = eraTW 壳逐字不变")
+    parser.add_argument("--native-plugins", dest="native_plugins",
+                        default=os.environ.get("ERATW_NATIVE_PLUGINS", DEFAULT_NATIVE_PLUGINS).strip(),
+                        metavar="ID[,ID...]",
+                        help=f"随包启用的 NativePlugin（缺省 {DEFAULT_NATIVE_PLUGINS}；none 关闭）。"
+                             "必须与 :tools:erbcc:compileCorpus 的 -PeratwNativePlugins 同值，"
+                             "否则构建前一致性闸直接拒包")
     parser.add_argument("--no-bump-version", dest="no_bump_version", action="store_true",
                         help="第三方包出包成功后不抬版本账本（连续试包时用；正式发版别带）")
     parser.add_argument("--foreign-corpus", dest="foreign_corpus", action="store_true",
@@ -2562,12 +2691,22 @@ def main(argv=None) -> int:
                         action="store_true",
                         help=f"只打印现行语料的 root_dir（{CURRENT_CORPUS_DIR}）后退出 0："
                              "devtools/pack_one 取语料根名的单源通道（不构建、不写盘）")
+    parser.add_argument("--print-native-plugins", dest="print_native_plugins",
+                        action="store_true",
+                        help=f"只打印随包 NativePlugin 启用集合（缺省 {DEFAULT_NATIVE_PLUGINS}）后退出 0："
+                             "devtools/pack_one 编 erbc 时取同一集合的单源通道（不构建、不写盘）")
     args = parser.parse_args(argv)
 
     # 语料根名单源读口（devtools/pack_one 的唯一用例）：**在任何构建/写盘之前**早退，
     # 只吐一行 root_dir，使「工具与出包脚本各记一份 4.981 目录名」这条暗通道没有存在余地。
     if args.print_corpus_root_name:
         print(CURRENT_CORPUS_DIR)
+        return 0
+
+    # NativePlugin 启用集合的单源读口（devtools/pack_one 编 erbc 时用）：早退、只吐一行。
+    # 同一条纪律 —— 工具与出包脚本各记一份启用集合，迟早会漂成「erbc 缺省档 / app 启用档」。
+    if args.print_native_plugins:
+        print(DEFAULT_NATIVE_PLUGINS)
         return 0
 
     # 引擎配置模式（ENGC-6 / B6-PACK）：无 --engine-config 时 engine_cfg 恒 None，
@@ -2739,7 +2878,7 @@ def main(argv=None) -> int:
         run_build(endpoint, token, args.skip_assets, True, args.game_root, mirrors,
                   erbc_stored=args.erbc_stored, engine_config=engine_cfg,
                   foreign_corpus=args.foreign_corpus, seed_qol_db=seed_qol_db_arg,
-                  shell_config=shell_cfg)
+                  shell_config=shell_cfg, native_plugins=args.native_plugins)
         if not token and not args.offline:
             print(f"[pack] 注：令牌来源={origin.split(' / ')[-1]}，真出包会在这一步 exit 2（dry-run 放行）")
         return 0
@@ -2795,11 +2934,23 @@ def main(argv=None) -> int:
                 print(f"  - {item}", file=sys.stderr)
             return 2
 
+    # NativePlugin 一致性闸（2026-12-02）：erbcc 与 app 必须用同一启用集合。不一致时
+    # AI 对话脚本在 .erbc 里只是空体（被整体禁载），而 app 已注册适配器、设置页也给了
+    # 配置卡 —— 两侧都不报错，玩家却永远看不到 `[AI对话]` 按钮。小包不随语料，跳过；
+    # --allow-stale-erbc 不豁免（这不是新鲜度问题，是两侧语义对不上）。
+    if not (args.dry_run or args.skip_assets or engine_cfg is not None):
+        np_problems = preflight_native_plugins(args.native_plugins)
+        if np_problems:
+            print("[pack] NativePlugin 一致性预检不通过，拒绝启动 Gradle：", file=sys.stderr)
+            for item in np_problems:
+                print(f"  - {item}", file=sys.stderr)
+            return 2
+
     if not args.verify_only:
         code = run_build(endpoint, token, args.skip_assets, False, args.game_root, mirrors,
                          erbc_stored=args.erbc_stored, engine_config=engine_cfg,
                          foreign_corpus=args.foreign_corpus, seed_qol_db=seed_qol_db_arg,
-                         shell_config=shell_cfg)
+                         shell_config=shell_cfg, native_plugins=args.native_plugins)
         if code != 0:
             print("[pack] 构建失败，没有可发的包。", file=sys.stderr)
             return 1

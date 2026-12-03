@@ -3,10 +3,13 @@ package com.eratw.port.android
 import com.eratw.port.platform.storage.ModStore
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.charset.Charset
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipInputStream
 
 /**
@@ -31,10 +34,10 @@ import java.util.zip.ZipInputStream
  * 先例逐位同源（UTF-32 LE 必须先于 UTF-16 LE 判，前缀 FF FE 与后者重叠；spec:
  * EncodingHandler.cs:20-26 头 3 字节判 UTF-8 BOM + :27-32 StreamReader 的
  * detectEncodingFromByteOrderMarks 判其余 BOM，顺序 FF FE 00 00 → FF FE →
- * FE FF → 00 00 FE FF）。UTF-8 BOM 仍**不加**分支：EF BB BF 是合法 UTF-8 前缀，
- * 严格解出的首字符 U+FEFF 由 [ModImportController.firstFunctionNameOf] 的
- * trimStart 剥掉（主装载链 readAllLines 的 UTF-8 BOM 分支同效），保持既有路径
- * 逐字节不变。
+ * FE FF → 00 00 FE FF）。UTF-8 BOM 同样**显式剥掉**（[BOM_UTF8] 分支），
+ * 与 `LogicalLineReader.kt:326-330` 同款：旧实现不加分支、靠
+ * [ModImportController.firstFunctionNameOf] 的 trimStart 兜首字符，属两仓口径漂移，
+ * 已收回主装载链同一判定序。
  */
 object ModSourceCodec {
 
@@ -42,16 +45,21 @@ object ModSourceCodec {
     val CP932: Charset =
         runCatching { Charset.forName("windows-31j") }.getOrElse { Charset.forName("Shift_JIS") }
 
-    /** BOM 字节常量（FF / FE / 00）：字面量只在这一处，[decode] 只看签名表。 */
+    /** BOM 字节常量（EF / FF / FE / 00）：字面量只在这一处，[decode] 只看签名表。 */
+    private const val BOM_BYTE_EF: Int = 0xEF
+    private const val BOM_BYTE_BB: Int = 0xBB
+    private const val BOM_BYTE_BF: Int = 0xBF
     private const val BOM_BYTE_FF: Int = 0xFF
     private const val BOM_BYTE_FE: Int = 0xFE
     private const val BOM_BYTE_00: Int = 0x00
 
-    /** BOM 剥离长度：两字节族（UTF-16 LE/BE）与四字节族（UTF-32 LE/BE）。 */
+    /** BOM 剥离长度：两字节族（UTF-16 LE/BE）、三字节族（UTF-8）与四字节族（UTF-32 LE/BE）。 */
     private const val BOM_LEN_2: Int = 2
+    private const val BOM_LEN_3: Int = 3
     private const val BOM_LEN_4: Int = 4
 
     /** 四张 BOM 签名，书写顺序即 [decode] 的判定序（UTF-32 LE 必须先于 UTF-16 LE）。 */
+    private val BOM_UTF8: IntArray = intArrayOf(BOM_BYTE_EF, BOM_BYTE_BB, BOM_BYTE_BF)
     private val BOM_UTF32_LE: IntArray = intArrayOf(BOM_BYTE_FF, BOM_BYTE_FE, BOM_BYTE_00, BOM_BYTE_00)
     private val BOM_UTF16_LE: IntArray = intArrayOf(BOM_BYTE_FF, BOM_BYTE_FE)
     private val BOM_UTF16_BE: IntArray = intArrayOf(BOM_BYTE_FE, BOM_BYTE_FF)
@@ -60,8 +68,15 @@ object ModSourceCodec {
      * BOM 判定序与 core-vm `LogicalLineReader.readAllLines` 逐位同源
      * （spec: EncodingHandler.cs:20-32；UTF-32 LE 先于 UTF-16 LE 判，前缀重叠）。
      * 无 BOM 才走严格 UTF-8 → CP932 回落（[decodeUtf8OrCp932]）。
+     *
+     * UTF-8 BOM 与 core-vm 同口径**显式剥掉**（`LogicalLineReader.kt:326-330` 有同一分支）：
+     * 不剥的话 U+FEFF 会作为正文首字符进编译链，只有恰好落在首个函数名之前才被
+     * `trimStart` 顺手带走，落在别处（BOM 出现在拼接后的行首）就会把指令头吃掉。
+     * 原实现靠「首函数名 trimStart」兜，属两仓口径漂移，本分支把它收回主装载链同款。
      */
     fun decode(bytes: ByteArray): String = when {
+        bytes.hasBom(BOM_UTF8) ->
+            String(bytes, BOM_LEN_3, bytes.size - BOM_LEN_3, Charsets.UTF_8)
         bytes.hasBom(BOM_UTF32_LE) ->
             String(bytes, BOM_LEN_4, bytes.size - BOM_LEN_4, Charsets.UTF_32LE)
         bytes.hasBom(BOM_UTF16_LE) ->
@@ -169,17 +184,26 @@ object ModZip {
         /** 非目录条目名（保持 zip 内顺序）。 */
         val names: List<String>,
     ) {
-        /** 已读字节的谓词级缓存：同一谓词第二次问不再重扫。 */
-        internal val byPredicate = LinkedHashMap<Int, List<Entry>>()
+        /**
+         * 已读字节的谓词级缓存：同一谓词第二次问不再重扫。
+         *
+         * 键是**命中条目名集合本身**（`List<String>`，相等性逐元素比较），不是哈希值：
+         * 32 位 `hashCode` 会碰撞，碰撞后会把另一批条目的字节当成本次结果返回（静默串包）。
+         * 值是 [ConcurrentHashMap]：预览（UI 线程）与导入（后台线程）可能同时触碰同一份
+         * zip 的快照，普通 `LinkedHashMap` 并发读写会抛 `ConcurrentModificationException`。
+         */
+        internal val byPredicate = ConcurrentHashMap<List<String>, List<Entry>>()
 
         /** 是否命中过内容扫描（诊断用，测试断言「同一谓词不重扫」）。 */
-        internal var contentPasses: Int = 0
-            private set
+        private val passes = AtomicInteger()
 
-        internal fun remember(predicateKey: Int, entries: List<Entry>): List<Entry> {
-            contentPasses++
-            byPredicate[predicateKey] = entries
-            return entries
+        internal val contentPasses: Int
+            get() = passes.get()
+
+        internal fun remember(predicateKey: List<String>, entries: List<Entry>): List<Entry> {
+            passes.incrementAndGet()
+            // putIfAbsent：并发下先算完的那份为准，后到的线程直接复用，不覆盖已发布的结果。
+            return byPredicate.putIfAbsent(predicateKey, entries) ?: entries
         }
     }
 
@@ -270,14 +294,17 @@ object ModZip {
 
     /**
      * 取**固定名**条目的字节；条目不在、或解压后超过 [maxBytes] ⇒ null（一律按「没有该条目」
-     * 处理）。包元数据读取专用：边读边数字节，超限立刻放弃并返回，不把整段内容读进堆
+     * 处理）。包元数据读取专用：**边读边数字节，超限立刻停写并返回**，不把整段内容读进堆
      * （坏档/恶意包不能靠一条元数据条目把导入拖成 OOM）。
      *
      * **单趟同时过 [ModZipGuard] 五道闸**（与 [entriesWhere] / [entryNames] 同款）：非目标条目
      * 显式 [ModZipGuard.readThrough] 丢弃读计数——绝不能靠 [ZipInputStream.getNextEntry] 内部的
      * closeEntry 排水，那样闸看不到目标条目之前任意条目的解压量，压缩炸弹可以藏在它们里面
-     * （M1-003 同坑；目标条目超 [maxBytes] 时改由「读尽后按尺寸弃用」处理，剩余数据同样全程
-     * 计数）。调用面两类：外层包 zip（⓪ 已整包过闸 ⇒ 五道闸是幂等复核，不误伤）与 `code.mod`
+     * （M1-003 同坑）。目标条目超 [maxBytes] 时由 [BoundedCollector] 停止写堆、剩余数据继续
+     * 计数读完，然后**立即返回 null**，不再往后扫——续扫只会把「元数据过大」拖成「同名条目
+     * 重复」（`Progress.beginEntry` 的 DUPLICATE_NAME 闸），归因反而更差。
+     *
+     * 调用面两类：外层包 zip（⓪ 已整包过闸 ⇒ 五道闸是幂等复核，不误伤）与 `code.mod`
      * 产物的**内层** zip（外层闸只管 `code.mod` 条目解压后的文件字节，内层再压缩是新的压缩域，
      * 没有 ⓪ 可借 ⇒ 这里就是内层的唯一体积闸）；越闸抛 [ModZipGuard.Rejected]，内层调用方
      * （[ModDexCarrierSource.readMeta]）必须就地折叠成单包归因行，不许把装配带崩。
@@ -285,17 +312,13 @@ object ModZip {
     fun fixedEntryBytes(zipBytes: ByteArray, entryName: String, maxBytes: Int): ByteArray? {
         val progress = ModZipGuard.Progress(zipBytes.size.toLong())
         ZipInputStream(ByteArrayInputStream(zipBytes), snapshotOf(zipBytes).charset).use { zin ->
-            var found: ByteArray? = null
-            while (found == null) {
-                val item = zin.nextEntry ?: break
+            while (true) {
+                val item = zin.nextEntry ?: return null
                 progress.beginEntry(item.name)
-                val sink = if (item.name == entryName) ByteArrayOutputStream() else null
+                val sink = if (item.name == entryName) BoundedCollector(maxBytes) else null
                 ModZipGuard.readThrough(zin, item.name, progress, sink)
-                if (sink != null && sink.size() <= maxBytes) {
-                    found = sink.toByteArray()
-                }
+                if (sink != null) return if (sink.overflowed) null else sink.toByteArray()
             }
-            return found
         }
     }
 
@@ -352,14 +375,18 @@ private fun hasFoldedExtension(name: String, extension: String): Boolean {
  * 开头（大小写不敏感，与 CharaCsvLoader 的 `CHARA*.csv` 发现口径一致）且以 `.csv`
  * 结尾（大小写不敏感、主名非空）才收；其余 CSV（`data.csv` / `BGI.csv` 等）一律不收。
  *
- * 路径穿越与绝对路径一并拒：条目名以 `/` / `\` 开头、或含 `..` 段时不算模板
- * （[ModZip.entriesWhere] 的 keep 谓词返回 false ⇒ 条目被流式读过后丢弃，绝不进堆；
- * 落盘也只取主名，不按条目名建目录）。纯字符串函数，不碰对象状态。
+ * 路径穿越与绝对路径一并拒：条目名以 `/` / `\` 开头、含盘符（`C:`）、含控制字符（含 NUL）、
+ * 或含 `..` / `.` 段时不算模板（[ModZip.entriesWhere] 的 keep 谓词返回 false ⇒ 条目被流式
+ * 读过后丢弃，绝不进堆；落盘也只取主名，不按条目名建目录）。判据与
+ * [ModImportAssets.isLegalSingleSegmentName] 同口径——闸的声明必须与实现一致，不能靠下游
+ * `validateName` 兜底而让这里看起来更宽松。纯字符串函数，不碰对象状态。
  */
 fun isCharaTemplateCsv(entryName: String): Boolean {
     val normalized = entryName.replace('\\', '/')
     val safePath = entryName.isNotEmpty() && !entryName.startsWith('/') && !entryName.startsWith('\\') &&
-        normalized.split('/').none { it == ".." }
+        entryName.none { it < ' ' || it == '\u007f' } &&
+        !(entryName.length >= 2 && entryName[1] == ':') &&
+        normalized.split('/').none { it == ".." || it == "." }
     val base = normalized.substringAfterLast('/')
     return safePath && base.length > CHARA_PREFIX.length &&
         base.regionMatches(0, CHARA_PREFIX, 0, CHARA_PREFIX.length, ignoreCase = true) &&
@@ -430,13 +457,27 @@ private const val PROBE_DISCARD_BUDGET: Long = ModZipGuard.MAX_TOTAL_BYTES
 private fun discardWithinBudget(zin: ZipInputStream, budget: Long): Long {
     val buffer = ByteArray(ModZipGuard.READ_CHUNK_BYTES)
     var total = 0L
+    var idle = 0
     while (total < budget) {
         val read = zin.read(buffer)
         if (read < 0) break
+        if (read == 0) {
+            // `read == 0` 不是 EOF：继续轮询会变成忙等（CPU 空转）。给一个连续零读上限，
+            // 越过即停探——charset 只是启发式，停探不抛（见 [mojibakeNameCount] 的抛点纪律）。
+            if (++idle > MAX_IDLE_READS) break
+            continue
+        }
+        idle = 0
         total += read
     }
     return total
 }
+
+/**
+ * 连续零字节读的上限：正常 `ZipInputStream` 在字节数组上有数据就返回 >0、没有就返回 -1，
+ * `0` 只可能来自畸形/停滞的流。越过该上限按「流停滞」处理，避免死循环。
+ */
+private const val MAX_IDLE_READS: Int = 64
 
 /**
  * 快照缓存的容量：按包串行推进时同时活着的 zip 一般 1–2 份（外层包 + 内层 `code.mod`），
@@ -445,13 +486,17 @@ private fun discardWithinBudget(zin: ZipInputStream, budget: Long): Long {
 private const val SNAPSHOT_CACHE_SIZE: Int = 4
 
 /**
- * 谓词级缓存键：命中的条目名集合。
+ * 谓词级缓存键：命中的条目名集合（排序后的 `List<String>` 本体）。
  *
  * 用**名字集合**而不是谓词对象身份：调用点每轮都新建 lambda，按身份永远命中不了；
  * 而「同一份 zip + 同一批命中条目」等价于同一个谓词（谓词只按条目名判定，不看内容）。
  * 键取排序后的名字，保证与遍历顺序无关。
+ *
+ * **不用 `hashCode()`**：32 位哈希会碰撞，碰撞即命中别人的缓存并返回**完全不同的条目字节**
+ * （静默串包，比不缓存更糟）。`List` 的相等性是逐元素比较，碰撞只会让两条不同键共享桶，
+ * 由 `equals` 再判一次，不会误命中。
  */
-private fun predicateKeyOf(matched: List<String>): Int = matched.sorted().hashCode()
+private fun predicateKeyOf(matched: List<String>): List<String> = matched.sorted()
 
 /**
  * 按已定 charset 扫一遍条目名（不把内容进堆），**五道闸照过**。
@@ -512,3 +557,40 @@ private fun readZipEntries(
  */
 private fun isZipDirectoryEntry(name: String): Boolean =
     name.isEmpty() || name.endsWith('/') || name.endsWith('\\')
+
+/**
+ * 带上限的收集槽：只把前 [maxBytes] 字节收进堆，越限即置 [overflowed] 并**停止写入**。
+ *
+ * 为什么不干脆用 `ByteArrayOutputStream` 再判尺寸：那等于「先让整条条目进堆，再说它太大」，
+ * `maxBytes` 的典型调用值（如 `MAX_MANIFEST_BYTES`）远小于 [ModZipGuard.MAX_ENTRY_BYTES]，
+ * 早退承诺会退化成「最多白吃 8 MiB」。这里在写入侧截断，堆占用恒 ≤ [maxBytes]。
+ *
+ * 截断后**不中断读取**：调用方仍把该条目读尽，[ModZipGuard.Progress] 的整包计数口径不变
+ * （跳过/超限的字节一样计入整包解压量，炸弹无处藏身）。
+ */
+private class BoundedCollector(private val maxBytes: Int) : OutputStream() {
+
+    private val buffer = ByteArrayOutputStream(minOf(maxBytes.coerceAtLeast(0), COLLECTOR_INITIAL_CAP_BYTES))
+
+    /** 是否已越 [maxBytes]（越限后内容不再可信，调用方按「没有该条目」处理）。 */
+    var overflowed: Boolean = false
+        private set
+
+    override fun write(b: Int) {
+        write(byteArrayOf(b.toByte()), 0, 1)
+    }
+
+    override fun write(b: ByteArray, off: Int, len: Int) {
+        if (overflowed) return
+        if (buffer.size().toLong() + len.toLong() > maxBytes.toLong()) {
+            overflowed = true
+            return
+        }
+        buffer.write(b, off, len)
+    }
+
+    fun toByteArray(): ByteArray = buffer.toByteArray()
+}
+
+/** [BoundedCollector] 内部缓冲的初始容量上限：再大也只是省一次扩容，反而白占堆。 */
+private const val COLLECTOR_INITIAL_CAP_BYTES: Int = 64 * 1024

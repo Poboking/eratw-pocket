@@ -99,6 +99,12 @@ internal data class MarketChromeActions(
      * 断**，收口发 [MarketViewModel.MarketUiEvent.UpdateBatchFinished]。
      */
     val onUpdateAll: (() -> Unit)? = null,
+    /**
+     * 「发布到市场」（作者面一键上传）。null = 宿主未接线 ⇒ 入口不出现（不演死按钮）。
+     *
+     * 与安装链无交集：发布不占 `installingKey` 互斥，上传过程中照样能拉列表、装卸包。
+     */
+    val onPublish: (() -> Unit)? = null,
 )
 
 @Composable
@@ -403,6 +409,10 @@ private fun MarketFooter(
 ) {
     EratwButtonRow {
         EratwFilledButton(text = copy.pullButton, onClick = actions.onPull, enabled = !state.busy)
+        // 作者面入口：只在宿主接好线时出现（与清理旧版本 / 全部更新同一条纪律）。
+        actions.onPublish?.let { publish ->
+            EratwGhostButton(text = copy.publishButton, onClick = publish, enabled = !state.busy)
+        }
         Spacer(Modifier.weight(1f))
         EratwGhostButton(text = copy.closeButton, onClick = actions.onDismiss)
     }
@@ -726,16 +736,26 @@ internal object MarketBridgeUi {
      * 失败句式 [modImportFailureTitle]（类别词面单源在 ModImportCopy，不复制第二份），
      * 语言随市场文案表的 lang 单路取（AGENTS 文案表约定：取语言只有一条路）。
      */
-    fun bridgeNote(copy: MarketCopy, name: String, outcome: MarketBridgeOutcome): String = when (outcome) {
-        is MarketBridgeOutcome.Ok -> copy.fill(copy.bridgeOkFormat, outcome.packageId)
-        MarketBridgeOutcome.NotFound -> copy.bridgeNotFound
-        MarketBridgeOutcome.EmptyPack -> copy.bridgeEmptyPack
-        is MarketBridgeOutcome.ImportFailed -> copy.fill(
-            copy.bridgeFailedFormat,
-            name,
-            modImportFailureTitle(outcome.failure.kind, ModImportCopy.of(copy.lang)),
-        )
-        is MarketBridgeOutcome.LedgerFailed -> copy.bridgeLedgerFailed
+    fun bridgeNote(
+        copy: MarketCopy,
+        name: String,
+        outcome: MarketBridgeOutcome,
+        hotQueued: Boolean = false,
+    ): String {
+        if (hotQueued && outcome is MarketBridgeOutcome.Ok) {
+            return copy.fill(copy.bridgeHotOkFormat, outcome.packageId)
+        }
+        return when (outcome) {
+            is MarketBridgeOutcome.Ok -> copy.fill(copy.bridgeOkFormat, outcome.packageId)
+            MarketBridgeOutcome.NotFound -> copy.bridgeNotFound
+            MarketBridgeOutcome.EmptyPack -> copy.bridgeEmptyPack
+            is MarketBridgeOutcome.ImportFailed -> copy.fill(
+                copy.bridgeFailedFormat,
+                name,
+                modImportFailureTitle(outcome.failure.kind, ModImportCopy.of(copy.lang)),
+            )
+            is MarketBridgeOutcome.LedgerFailed -> copy.bridgeLedgerFailed
+        }
     }
 
     /**

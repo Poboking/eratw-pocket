@@ -1,5 +1,6 @@
 package com.eratw.port.platform.image
 
+import com.eratw.port.core.host.MemoryBudget
 import com.eratw.port.core.host.MemoryTier
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -75,6 +76,34 @@ class SpriteBitmapSourceSheetBudgetTest {
             SpriteBitmapSource.SHEET_CACHE_BUDGET_BYTES * 2,
             SpriteBitmapSource.SHEET_CACHE_BUDGET_BYTES_GENEROUS,
         )
+    }
+
+    /**
+     * W2 等价替换的**对照断言**：本模块的 budget 入口必须直接等于统一供给
+     * `MemoryBudget.capsFor(...).nativeCacheBytes`。
+     *
+     * 这条不是重复上一条：上一条钉「值是多少」，这条钉「值从哪来」。把 [defaultSheetCacheBytes]
+     * 改回自己判档（哪怕数值仍对），这条必须红 —— W2 的意义就是消灭第二份算式。
+     */
+    @Test
+    fun `工作表预算与统一供给逐值同源`() {
+        val mib = 1024L * 1024L
+        val heaps = longArrayOf(256L, 512L, 1024L)
+        val sdks = arrayOf<String?>(null, "25", "26", "34")
+        val cases = heaps.flatMap { heap -> sdks.map { sdk -> heap to sdk } }
+        try {
+            for ((heapMib, sdk) in cases) {
+                if (sdk == null) System.clearProperty(MemoryTier.SDK_INT_PROPERTY)
+                else System.setProperty(MemoryTier.SDK_INT_PROPERTY, sdk)
+                assertEquals(
+                    "heap=${heapMib}MiB sdk=$sdk 与 capsFor 不同源",
+                    MemoryBudget.capsFor(heapMib * mib).nativeCacheBytes,
+                    SpriteBitmapSource.defaultSheetCacheBytes(heapMib * mib).toLong(),
+                )
+            }
+        } finally {
+            System.clearProperty(MemoryTier.SDK_INT_PROPERTY)
+        }
     }
 
     /**
