@@ -169,7 +169,9 @@ class ModImportCriteriaUnityTest {
         const val PREVIEW_FILE = "app/src/main/kotlin/com/eratw/port/android/ModImportPreview.kt"
         const val CONTROLLER_FILE = "app/src/main/kotlin/com/eratw/port/android/ModImportController.kt"
         const val OUTCOMES_FILE = "app/src/main/kotlin/com/eratw/port/android/ModImportOutcomes.kt"
-        val skipDirs: Set<String> = setOf("build", ".git", ".gradle", "node_modules")
+        // CI 把引擎仓检出到本仓内的 Kotera/ 子目录（settings.gradle.kts 的 includeBuild），
+        // 那棵树的 src/main 不属于本仓，扫进来会把引擎侧白名单副本误判成第三处声明。
+        val skipDirs: Set<String> = setOf("build", ".git", ".gradle", "node_modules", "Kotera")
         val setLiteral: Regex = Regex("""setOf\(([^)]*)\)""")
     }
 }

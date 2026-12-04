@@ -178,7 +178,8 @@ class MarketCoverWiringTest {
         )
         assertTrue(
             "可取分支必须交给 MarketCoverImage 真取图（不是只写「待加载」）",
-            ui.contains("MarketCoverImage(url = decision.url"),
+            // 现行写法把命名参数换行了：先命中标量入口，再确认 url 实参仍在 Render 分支里。
+            ui.contains("-> MarketCoverImage(") && ui.contains("url = decision.url,"),
         )
         val loader = sourceOf("src/main/kotlin/com/eratw/port/android/market/MarketCoverImage.kt")
         assertTrue("加载器必须真发 HTTP 请求", loader.contains("HttpURLConnection"))
