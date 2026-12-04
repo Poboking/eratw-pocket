@@ -69,6 +69,7 @@ class ModCodeCarrierAssemblyEndToEndTest {
 
     @Test
     fun `总闸关时载体名单只有内置代码包不追加`() {
+        assumeBuiltinCarriers()
         val gameRoot = gameRoot()
         importFixture(gameRoot)
         assertTrue(ModTrustStore.trust(rt2Of(gameRoot), EXPECTED_PACKAGE_ID))

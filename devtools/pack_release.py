@@ -1018,9 +1018,8 @@ def run_build(endpoint: str, token: str, skip_assets: bool, dry_run: bool = Fals
     # 壳层品牌配置（SHELL-PROFILE）：无 --shell-profile 时 shell_config=None ⇒ 投影空表，
     # gradle 参数序列与改动前逐字相同；有配置时把 app label / 加载页 / 教程模式烙进资源。
     tasks += shell_profile.gradle_args(shell_config)
-    # NativePlugin 启用集合（PLUGIN-ASSEMBLY）：必须与 erbcc 编译期同值 —— app 侧据此注册
-    # 适配器并渲染配置卡，erbcc 侧据此决定禁载哪些脚本、覆盖哪些常量。两侧不一致时
-    # `preflight_native_plugins` 在启动 Gradle 前就挡下来（空串 = 不追加，老流程逐字不变）。
+    # NativePlugin 启用集合（PLUGIN-ASSEMBLY）：app 侧据此注册适配器并渲染配置卡；
+    # erbcc 编译缺省即清单全量（2026-12-04 解耦重构后与禁载无关）。空串 = 不追加，老流程逐字不变。
     if native_plugins:
         tasks.append(f"-PeratwNativePlugins={native_plugins}")
     # 透传 ERATW_GRADLE_EXTRA_ARGS：放在任务名之后（Gradle 允许全局选项在任务名后），
@@ -1103,89 +1102,6 @@ def preflight_erbc_digest() -> list[str]:
     print(f"[pack] 构建前 erbc 新鲜度预检通过：compiler-digest {r['current'][:16]}… / "
           f"corpus-patches {r['patches_current'][:16]}…（{r['sources']} 个 .kt / "
           f"{r['patches_files']} 个补丁资产 / {r['elapsed_ms']} ms；{src}）")
-    return []
-
-
-# ---------------------------------------------------------------- NativePlugin 一致性闸
-
-# 与 core 的 `NativePluginAssembly.parseEnabledIds` 同口径：这些词（或空白）= 空集。
-_NATIVE_PLUGINS_OFF = {"", "none", "off", "0", "false"}
-
-
-def parse_native_plugins(raw: str) -> list:
-    """启用集合解析：逗号分隔、去空白、小写归一、去重保序（与 Kotlin 侧同语义）。"""
-    text = (raw or "").strip()
-    if text.lower() in _NATIVE_PLUGINS_OFF:
-        return []
-    ordered = []
-    for token in text.split(","):
-        one = token.strip().lower()
-        if one and one not in ordered:
-            ordered.append(one)
-    return ordered
-
-
-def _erbc_manifest_path() -> Path:
-    """随包 erbc 的 manifest 路径（与 [preflight_erbc_digest] 同序：ERATW_ERBC_DIR > 缺省）。"""
-    import erbc_freshness_probe
-    erbc_dir = os.environ.get("ERATW_ERBC_DIR", "").strip()
-    manifest = (Path(erbc_dir) / "manifest.txt" if erbc_dir
-                else Path(APP_ROOT) / erbc_freshness_probe.MANIFEST_REL)
-    if erbc_dir and not manifest.is_file():
-        manifest = Path(APP_ROOT) / erbc_freshness_probe.MANIFEST_REL
-    return manifest
-
-
-def preflight_native_plugins(expected_raw: str) -> list:
-    """构建前 NativePlugin 一致性闸：随包 erbc 的启用集合必须与本次 app 构建同值。
-
-    失效模式（2026-12-02 立闸）：erbcc 用缺省档编出 `.erbc`（AI 对话脚本被整体禁载、
-    编成空体），app 却用 `-PeratwNativePlugins=ai-chat` 构建（注册适配器、设置页给配置卡）
-    —— 两边都不报错，玩家进游戏却永远看不到 `[AI对话]` 按钮，且日志里没有任何线索。
-    这道闸在启动 Gradle 前 0.1 秒把两侧对齐掉，并直接给出正确的 compileCorpus 命令。
-
-    判据两条：① `native-plugin` 行集合与期望集合相等；② 期望非空时 `disabled-erb-file`
-    必须为空（有禁载 = 那批脚本在产物里只是空体，启用等于没启用）。
-    """
-    expected = parse_native_plugins(expected_raw)
-    try:
-        manifest = _erbc_manifest_path()
-    except Exception as exc:  # 探针缺失：宁可挡下来，也不出一个可能静默失效的包
-        return [f"erbc manifest 路径探针不可用：{exc}"]
-    if not manifest.is_file():
-        return [f"找不到随包 erbc 清单：{manifest}（先跑 :tools:erbcc:compileCorpus 再出包）"]
-
-    actual = []
-    disabled_files = []
-    for line in manifest.read_text(encoding="utf-8", errors="replace").splitlines():
-        if line.startswith("native-plugin "):
-            actual.append(line[len("native-plugin "):].strip().lower())
-        elif line.startswith("disabled-erb-file "):
-            disabled_files.append(line[len("disabled-erb-file "):].strip())
-
-    if sorted(actual) != sorted(expected):
-        expect_disp = "、".join(expected) if expected else "(未启用)"
-        actual_disp = "、".join(actual) if actual else "(未启用)"
-        hint = ("./gradlew --configure-on-demand :tools:erbcc:compileCorpus "
-                "-PcompileMode=compat -PallowParseFailures=devtools/erbc-degraded-allowlist.tsv")
-        if expected:
-            hint += f" -PeratwNativePlugins={','.join(expected)}"
-        return [
-            "随包 erbc 的 NativePlugin 启用集合与本次 app 构建不一致："
-            f"erbc = {actual_disp} / app = {expect_disp}（{manifest}）",
-            f"用同一集合重编语料再出包：{hint}",
-        ]
-
-    if expected and disabled_files:
-        sample = disabled_files[0]
-        return [
-            f"erbc 声明启用 {', '.join(expected)} 但仍有 {len(disabled_files)} 个脚本被整体禁载"
-            f"（例：{sample}）—— 产物里它们只是空体，插件等于没启用：{manifest}",
-            "同上：用带 -PeratwNativePlugins 的参数重编 :tools:erbcc:compileCorpus。",
-        ]
-
-    print(f"[pack] NativePlugin 一致性预检通过：erbc 与 app 同为 "
-          f"{('、'.join(expected) if expected else '(未启用)')}（{manifest}）")
     return []
 
 
@@ -1735,7 +1651,11 @@ def erd_bundling_problems(rep: dict) -> list:
 # ---------------------------------------------------------------- RT2 内置 mod manifest 出包体检
 # RT2-B③：内置 Kotlin 载体的 manifest 是 app 模块 assets 下的静态资产，解包器把它投递到
 # 游戏根的 mods/rt2 后，ModRuntimeAssembly 才装得上。缺档 / 装了旧字节 / 包名对不上注册表
-# 都是「开闸也装 0 个 mod」的同一种静默失败，出包期必须当场判红，不能等真机日志。
+# 都是「开闸也装 0 个 mod」的同一种静默失败。
+#
+# HIMERA-H2（2026-12-03）起内置包**默认不随包**，这套判据只在 `-PhimeraSamples=1` 的开发档
+# 才有意义：主链已不接 `rt2_manifest_problems()` / `rt2_erbm_problems()`（接了会把每个缺省包
+# 判红），函数留在这里给开发档与 devtools/test_rt2_manifest_assets.py 的解析面回归用。
 RT2_BUILTIN_ASSET_PREFIX = "assets/mods/rt2/"
 # manifest 线格式版本阶梯（权威锚 = core-vm patch/ManifestCodec.kt 的 encode/decode
 # hasGrants 阶梯：/3 基础形，/4 meta 5 值，/5 settings，/6 min-api，/7
@@ -1743,10 +1663,146 @@ RT2_BUILTIN_ASSET_PREFIX = "assets/mods/rt2/"
 # 运行期解码器接受同一个集合，不单独钉死某一个版本。
 RT2_MANIFEST_MAGICS = tuple(f"RT2MANIFEST/{n}" for n in range(3, 9))
 RT2_MANIFEST_SUFFIX = ".manifest"
-# NativePlugin 随包启用集合（PLUGIN-ASSEMBLY，2026-12-02）：AI 对话补丁从「整体禁载」
-# 转为「开箱可用」，所以出包缺省启用 ai-chat。必须与 erbcc 编译期同值 ——
-# `preflight_native_plugins` 在启动 Gradle 前对两侧集合判红。`none` 可回到旧的禁用档。
-DEFAULT_NATIVE_PLUGINS = "ai-chat"
+# NativePlugin 随包启用集合（PLUGIN-ENABLE-1，2026-12-04）：**不再硬编码**，改读账本投影
+# `specs/native-plugins.enabled.txt`（devtools/gen_native_plugins.py 从 native-plugins.input.yaml
+# 的 `enabled` 生成）。app / erbcc / 本脚本三处读同一账本，删掉了「清单加插件、出包脚本忘同步」
+# 这条静默失效路径；读不到时返回空串，由 preflight_native_plugins 判红并给出生成命令。
+_NATIVE_PLUGINS_LEDGER = Path(__file__).resolve().parent.parent / "specs" / "native-plugins.enabled.txt"
+_NATIVE_PLUGINS_SENTINELS = Path(__file__).resolve().parent.parent / "specs" / "native-plugins.sentinels.txt"
+_NATIVE_PLUGINS_OFF = {"", "none", "off", "0", "false"}
+
+
+def ledger_enabled_plugins() -> str:
+    """账本投影里的启用 id（逗号表）；读不到返回空串（不在此处抛，留给 preflight 判红）。"""
+    try:
+        rows = _NATIVE_PLUGINS_LEDGER.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return ""
+    ids = [r.strip() for r in rows if r.strip() and not r.strip().startswith("#")]
+    return ",".join(ids)
+
+
+def ledger_sentinels() -> list:
+    """账本投影里的哨兵期望：(插件 id 小写, 常量名大写归一, 值) 列表。"""
+    try:
+        rows = _NATIVE_PLUGINS_SENTINELS.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    out = []
+    for row in rows:
+        parts = row.rstrip("\r\n").split("\t", 2)
+        if len(parts) == 3:
+            out.append((parts[0].strip().lower(), parts[1].strip().upper(), parts[2]))
+    return out
+
+
+DEFAULT_NATIVE_PLUGINS = ledger_enabled_plugins()
+
+
+def _erbc_manifest_path() -> Path:
+    """随包 erbc 的 manifest 路径（与 [preflight_erbc_digest] 同序：ERATW_ERBC_DIR > 缺省）。"""
+    import erbc_freshness_probe
+    erbc_dir = os.environ.get("ERATW_ERBC_DIR", "").strip()
+    manifest = (Path(erbc_dir) / "manifest.txt" if erbc_dir
+                else Path(APP_ROOT) / erbc_freshness_probe.MANIFEST_REL)
+    if erbc_dir and not manifest.is_file():
+        manifest = Path(APP_ROOT) / erbc_freshness_probe.MANIFEST_REL
+    return manifest
+
+
+def parse_native_plugins(raw: str) -> list:
+    """逗号/空白分隔的插件 id 表 → 小写去重列表；none/off/0/false 与空白视为空表。"""
+    text = (raw or "").strip()
+    if text.lower() in _NATIVE_PLUGINS_OFF:
+        return []
+    ids: list = []
+    for part in text.replace("，", ",").split(","):
+        for token in part.split():
+            tid = token.strip().lower()
+            if tid and tid not in _NATIVE_PLUGINS_OFF and tid not in ids:
+                ids.append(tid)
+    return ids
+
+
+def preflight_native_plugins(expected_raw: str) -> list:
+    """出包前 NativePlugin 三方对拍 + 哨兵闭环（PLUGIN-ENABLE-1 重建，2026-12-04）。
+
+    旧闸（2026-12-02）的判据是「期望非空时 disabled-erb-file 必须为空」，它假定
+    「插件未启用 ⇔ 其 ERB 被整体禁载」。解耦后这个前提不再成立，旧闸被删，却把
+    「两侧集合不一致」这条真实失效模式一起放走了。本版三条判据都与禁载解耦：
+
+    ① 账本投影在位：specs/native-plugins.enabled.txt 存在；
+    ② 三方对拍：app 集合 == 账本 enabled == 随包 erbc manifest 的 native-plugin 行；
+    ③ 哨兵闭环：账本 enabled 插件的每条 constOverride 都在 manifest 的 const-override
+       行里且值相等 —— 缺一条就是「适配器注册了、语料入口判据没打开」，玩家侧表现为
+       插件没生效（本轮痛点的典型形态）。
+
+    返回问题列表；空 = 通过。全部在启动 Gradle 之前跑，0.1 秒级别。
+    """
+    expected = parse_native_plugins(expected_raw)
+    if not _NATIVE_PLUGINS_LEDGER.is_file():
+        return [f"缺少账本投影 {_NATIVE_PLUGINS_LEDGER}：先跑 python devtools/gen_native_plugins.py"]
+    ledger = parse_native_plugins(ledger_enabled_plugins())
+    problems: list = []
+    if sorted(expected) != sorted(ledger):
+        problems.append(
+            "本次 app 启用集合与账本不一致：app = "
+            f"{'、'.join(expected) or '(未启用)'} / 账本 = {'、'.join(ledger) or '(未启用)'}；"
+            "账本是唯一真源，改启用请改 specs/native-plugins.input.yaml 的 enabled 后重新生成"
+        )
+    try:
+        manifest = _erbc_manifest_path()
+    except Exception as exc:  # 探针缺失：宁可挡下来，也不出一个可能静默失效的包
+        return problems + [f"erbc manifest 路径探针不可用：{exc}"]
+    if not manifest.is_file():
+        return problems + [f"找不到随包 erbc 清单：{manifest}（先跑 :tools:erbcc:compileCorpus 再出包）"]
+
+    actual: list = []
+    overrides: dict = {}
+    for line in manifest.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.startswith("native-plugin "):
+            actual.append(line[len("native-plugin "):].strip().lower())
+        elif line.startswith("const-override "):
+            name, _, value = line[len("const-override "):].partition(" ")
+            overrides[name.strip().upper()] = value
+
+    if sorted(actual) != sorted(expected):
+        hint = ("./gradlew --configure-on-demand :tools:erbcc:compileCorpus "
+                "-PcompileMode=compat -PallowParseFailures=devtools/erbc-degraded-allowlist.tsv")
+        if expected:
+            hint += f" -PeratwNativePlugins={','.join(expected)}"
+        problems.append(
+            "随包 erbc 的 native-plugin 与本次 app 不一致："
+            f"erbc = {'、'.join(actual) or '(未启用)'} / app = {'、'.join(expected) or '(未启用)'}"
+            f"（{manifest}）"
+        )
+        problems.append(f"用同一集合重编语料再出包：{hint}")
+
+    # 哨兵期望按**本次启用集合**过滤：显式 none（回归对拍档）自然为空，不会误判。
+    sentinels = [(name, value) for pid, name, value in ledger_sentinels() if pid in expected]
+    for name, value in sentinels:
+        if name not in overrides:
+            problems.append(
+                f"产物的 const-override 缺 {name}（账本期望 {value!r}）：适配器会注册，"
+                "但语料入口判据（如 `模型API == \"native:...\"`）不会打开，玩家看不到入口"
+            )
+        elif overrides[name] != value:
+            problems.append(
+                f"产物的 const-override {name} 值不符：产物 {overrides[name]!r} / 账本 {value!r}"
+            )
+
+    # 反向判据：不启用任何插件时产物不该残留任何常量覆盖（否则「干净档」被上一轮的
+    # 产物/缓存污染，两档对拍失去意义）。
+    if not expected and overrides:
+        problems.append(
+            f"app 未启用任何插件，但产物仍有 {len(overrides)} 条 const-override"
+            f"（例：{sorted(overrides)[0]}）：显式 none 档必须零覆盖，先清理重编"
+        )
+
+    if not problems:
+        print(f"[pack] NativePlugin 预检通过：app = erbc = 账本 "
+              f"{('、'.join(expected) or '(未启用)')}，哨兵 {len(sentinels)} 条闭环（{manifest}）")
+    return problems
 # RT2-ERBM：ERB 模块容器（.erbm）体检面。头部布局 = ErbModuleContainer.encode：
 # magic 5B `ERTM1` + version u16 + flags u16（DataOutputStream 口径，全部 big-endian）
 # + 记录区；尾 32B = SHA-256(body)。档位位 0x1 = allowSuperCalls（Mod 包编译档）。
@@ -1792,7 +1848,7 @@ MOD_CARRIER_REGISTRY_FILE = os.path.join(
     APP_ROOT, "app", "src", "main", "kotlin", "com", "eratw", "port", "android",
     "ModCarrierRegistry.kt",
 )
-BUILTIN_ASSET_DIR = os.path.join(APP_ROOT, "app", "src", "main", "assets", "mods", "rt2")
+BUILTIN_ASSET_DIR = os.path.join(APP_ROOT, "app", "src", "main", "assets-samples", "mods", "rt2")
 
 
 def declared_rt2_package_ids() -> tuple:
@@ -2657,9 +2713,10 @@ def main(argv=None) -> int:
     parser.add_argument("--native-plugins", dest="native_plugins",
                         default=os.environ.get("ERATW_NATIVE_PLUGINS", DEFAULT_NATIVE_PLUGINS).strip(),
                         metavar="ID[,ID...]",
-                        help=f"随包启用的 NativePlugin（缺省 {DEFAULT_NATIVE_PLUGINS}；none 关闭）。"
-                             "必须与 :tools:erbcc:compileCorpus 的 -PeratwNativePlugins 同值，"
-                             "否则构建前一致性闸直接拒包")
+                        help=f"随包启用的 NativePlugin（缺省 = 账本 enabled，当前 {DEFAULT_NATIVE_PLUGINS or '(无)'}；"
+                             "none 关闭）。账本是 specs/native-plugins.input.yaml，app / erbcc / 本脚本"
+                             "都读它派生的集合；构建前 preflight_native_plugins 做三方对拍 + 哨兵闭环，"
+                             "不一致直接拒包")
     parser.add_argument("--no-bump-version", dest="no_bump_version", action="store_true",
                         help="第三方包出包成功后不抬版本账本（连续试包时用；正式发版别带）")
     parser.add_argument("--foreign-corpus", dest="foreign_corpus", action="store_true",
@@ -2706,6 +2763,12 @@ def main(argv=None) -> int:
     # NativePlugin 启用集合的单源读口（devtools/pack_one 编 erbc 时用）：早退、只吐一行。
     # 同一条纪律 —— 工具与出包脚本各记一份启用集合，迟早会漂成「erbc 缺省档 / app 启用档」。
     if args.print_native_plugins:
+        # 账本投影缺失时宁可非零退出：pack_one 会把非零当硬失败（拒绝回落到字面量），
+        # 于是「忘了生成」不会被静默解释成「不启用任何插件」。
+        if not _NATIVE_PLUGINS_LEDGER.is_file():
+            print(f"[pack] 缺少账本投影 {_NATIVE_PLUGINS_LEDGER}："
+                  "先跑 python devtools/gen_native_plugins.py", file=sys.stderr)
+            return 2
         print(DEFAULT_NATIVE_PLUGINS)
         return 0
 
@@ -2934,11 +2997,217 @@ def main(argv=None) -> int:
                 print(f"  - {item}", file=sys.stderr)
             return 2
 
-    # NativePlugin 一致性闸（2026-12-02）：erbcc 与 app 必须用同一启用集合。不一致时
-    # AI 对话脚本在 .erbc 里只是空体（被整体禁载），而 app 已注册适配器、设置页也给了
-    # 配置卡 —— 两侧都不报错，玩家却永远看不到 `[AI对话]` 按钮。小包不随语料，跳过；
-    # --allow-stale-erbc 不豁免（这不是新鲜度问题，是两侧语义对不上）。
-    if not (args.dry_run or args.skip_assets or engine_cfg is not None):
+        # PLUGIN-ENABLE-1（2026-12-04）：NativePlugin 三方对拍 + 哨兵闭环，与新鲜度闸同批，
+        # 都在启动 Gradle 之前 0.1 秒跑完。治的失效模式见 preflight_native_plugins KDoc。
+        np_problems = preflight_native_plugins(args.native_plugins)
+        if np_problems:
+            print("[pack] NativePlugin 一致性预检不通过，拒绝启动 Gradle：", file=sys.stderr)
+            for item in np_problems:
+                print(f"  - {item}", file=sys.stderr)
+            return 2
+
+    if not args.verify_only:
+            print(f"[pack] 印章文件：{prepare_engine_stamp(engine_cfg)}")
+
+    # 壳层品牌配置（SHELL-PROFILE）：独立通道，可与 --engine-config 组合，也可单独给
+    # （只换壳不换引擎）。配置文件不进 APK，值经 -P 属性烙进 resources.arsc。
+    shell_cfg = None
+    shell_version = None
+    if args.shell_profile:
+        try:
+            shell_cfg = shell_profile.load_profile(args.shell_profile)
+        except shell_profile.ShellProfileError as exc:
+            print(f"[pack] 壳层配置不合格，拒绝出包：\n{exc}", file=sys.stderr)
+            return 2
+        # 版本线（GAME-VERSION）：第三方目标各自从 1.0.0+1 起算，不继承 eraTW 的号段。
+        # 显式配置 > 账本 > 首次默认；出包成功后才抬号，失败不记假账。
+        try:
+            ledger = game_versions.load()
+            shell_version = game_versions.resolve(
+                ledger, shell_cfg["gameName"],
+                shell_cfg.get("versionName"), shell_cfg.get("versionCode"))
+        except game_versions.VersionLedgerError as exc:
+            print(f"[pack] 版本账本不合格，拒绝出包：\n{exc}", file=sys.stderr)
+            return 2
+        shell_cfg = {**shell_cfg,
+                     "versionName": shell_version[0], "versionCode": shell_version[1]}
+        print(f"[pack] 壳层配置模式：{shell_profile.summary(shell_cfg)} "
+              f"applicationId={shell_cfg['applicationId']} "
+              f"version={shell_version[0]}+{shell_version[1]}")
+
+    # 预置 qol_data.db（跳过首次建图）：在启动 Gradle 之前就把「库在不在、是不是这份引擎/语料
+    # 跑出来的」判完。判据见 [discover_seed_qol_db]；require/显式路径下任一不符 ⇒ exit 2，
+    # 不把「参数带了但 staging 忽略」这种静默退化留给玩家侧。
+    if args.no_seed_qol_db and (args.seed_qol_db or args.require_seed_qol_db):
+        print("[pack] --no-seed-qol-db 与 --seed-qol-db / --require-seed-qol-db 互斥",
+              file=sys.stderr)
+        return 2
+    if args.no_require_seed_qol_db and args.require_seed_qol_db:
+        print("[pack] --no-require-seed-qol-db 与 --require-seed-qol-db 互斥", file=sys.stderr)
+        return 2
+    # 正式出包缺省强制：预置库缺失/生成失败 ⇒ 拒绝出包（否则这个包会静默把 36k 行建图
+    # 成本退回给玩家）。dev 档只想试包时用 --no-require-seed-qol-db 放宽。
+    # 但「预置库不适用」的形态（dev 的 --skip-assets、第三方语料、第三方引擎档）本就不带库，
+    # 这里不能拿缺行判红 —— 否则 dev 小包会被自己挡死。
+    seed_applicable = not (args.skip_assets or args.foreign_corpus or engine_cfg is not None)
+    require_seed_qol_db = not args.no_require_seed_qol_db and seed_applicable
+    seed_skip = seed_qol_db_generator_skip_reason(
+        disabled=args.no_seed_qol_db,
+        explicit=args.seed_qol_db,
+        skip_assets=args.skip_assets,
+        foreign_corpus=args.foreign_corpus,
+        engine_config=engine_cfg is not None,
+        verify_only=args.verify_only,
+    )
+    if args.verify_only and not args.seed_qol_db:
+        seed_discovery = SeedQolDbDiscovery()
+        seed_discovery.skipped = "--verify-only 只体检现成 APK，不做预置库发现"
+    else:
+        # 第一趟只看「现成库能不能用」；不能用且该由出包期补跑时就现场生成再判。
+        probe = discover_seed_qol_db(
+            explicit=args.seed_qol_db,
+            require=False,
+            skip_assets=args.skip_assets,
+            foreign_corpus=args.foreign_corpus,
+            engine_config=engine_cfg is not None,
+            disabled=args.no_seed_qol_db,
+        )
+        if not seed_skip and probe.seed is None and not probe.problems:
+            if args.dry_run:
+                print("[pack] 注意（dry-run）：未找到可用预置库；真出包会先自动跑 "
+                      f"{SEED_QOL_DB_GENERATOR_REL}（暖跑约 105s）", file=sys.stderr)
+                # dry-run 的用途是看命令形状，不在这里跑引擎；缺省强制也放宽成告警，
+                # 只有显式 --require-seed-qol-db 才保持判红（调用方要的是形状，不是一次真出包）。
+                require_seed_qol_db = bool(args.require_seed_qol_db)
+            else:
+                rc = run_seed_qol_db_generator(
+                    game_root=effective_game_root(args.game_root),
+                    erbc_dir=os.environ.get(ENV_ERBC_DIR, ""),
+                )
+                if rc != 0:
+                    if require_seed_qol_db:
+                        print("[pack] 预置库自动生成失败，拒绝出包（本包会让玩家首装自己跑 "
+                              "GRAPH_DB_REBUILD；确认要放宽用 --no-require-seed-qol-db）",
+                              file=sys.stderr)
+                        return 2
+                    print("[pack] 警告：预置库自动生成失败，按非强制继续 —— 本包会把建图成本"
+                          "退回给玩家", file=sys.stderr)
+        elif seed_skip:
+            print(f"[pack] 预置库：不自动生成（{seed_skip}）")
+        seed_discovery = discover_seed_qol_db(
+            explicit=args.seed_qol_db,
+            require=require_seed_qol_db,
+            skip_assets=args.skip_assets,
+            foreign_corpus=args.foreign_corpus,
+            engine_config=engine_cfg is not None,
+            disabled=args.no_seed_qol_db,
+        )
+    for item in seed_discovery.warnings:
+        print(f"[pack] 预置库：{item}")
+    if seed_discovery.problems:
+        print("[pack] 预置库不可用，拒绝出包（否则这个包会静默把建图成本退回给玩家）：",
+              file=sys.stderr)
+        for item in seed_discovery.problems:
+            print(f"  - {item}", file=sys.stderr)
+        return 2
+    seed_qol_db = seed_discovery.seed
+    if seed_discovery.skipped:
+        print(f"[pack] 预置库：跳过（{seed_discovery.skipped}）")
+    elif seed_qol_db is not None:
+        print(f"[pack] 预置库：{seed_qol_db.path}（sha256 {seed_qol_db.db_sha256[:16]}… / "
+              f"{seed_qol_db.db_bytes} B，erbc program-sha256 对账通过，来源={seed_qol_db.origin}）")
+    seed_qol_db_arg = seed_qol_db.path if seed_qol_db is not None else ""
+
+    endpoint, token, origin = resolve_report_config(args)
+    mirrors, mirrors_origin = resolve_update_mirrors(args)
+    if args.no_update:
+        mirrors = ""
+    # 第三方包不许继承 eraTW 的更新源：那份 manifest 写的是 eraTW 的版本线，
+    # 会把「eratw 0.2.48」当成自家更新推给 eratohoReverse 玩家（装上去就是另一款游戏）。
+    # 只有「脚本缺省」这一档才清 —— 调用方显式给 --mirror/env 时按显式来（自建源场景）。
+    if shell_cfg is not None and mirrors and mirrors_origin.startswith("脚本缺省"):
+        print("[pack] 第三方包不内置 eraTW 更新源（避免串台）：如需更新通道，"
+              "请显式 --mirror 指向本游戏自己的清单。")
+        mirrors = ""
+        mirrors_origin = "第三方包不内置"
+
+    # 语料换代闸（4.981 起）：出包游戏根还在指旧 4.980 语料就拒 —— env.sh 的缺省 ERATW_GAMEDIR
+    # 仍是旧根，source 过它再出包会得到内部自洽、体检全绿的「旧语料 + 新版本号」包，无一处
+    # 拦得住（见 [retired_corpus_problem]）。判读在这一拍做完；--verify-only 不构建不拦，
+    # --dry-run 不拦但大声提示（两种模式的调用方要的是读数与命令形状，不是一次真出包）。
+    # 引擎配置模式（契约 §8.0.5）跳过这道 eraTW 专属闸（第三方游戏根没有 eraTW 语料目录），
+    # 保留下面「语料与游戏根同源」判据；无 --engine-config 时本表达式取值与改动前逐字相同。
+    era_problems = ([] if args.allow_retired_corpus or engine_cfg is not None
+                    else retired_corpus_problem(effective_game_root(args.game_root)))
+    # 同一条洞的另一半：erbc 由 `ERATW_CORPUS` 编译、CSV/resources 由游戏根随包，两条指到
+    # **不同**游戏根时同样内部自洽、体检全绿（见 [data_source_alignment] 的现网实证）。
+    # `--verify-only` 只体检现成 APK、不产出新包，数据源怎么配都不影响这次判定。
+    source_problems = [] if args.verify_only else data_source_alignment(args.skip_assets, args.game_root)
+
+    if args.dry_run:
+        # dry-run 不出包，所以不逼它配齐令牌：配不齐也要能看见命令长什么样。
+        for item in era_problems + source_problems:
+            print(f"[pack] 注意（dry-run）：{item}", file=sys.stderr)
+        run_build(endpoint, token, args.skip_assets, True, args.game_root, mirrors,
+                  erbc_stored=args.erbc_stored, engine_config=engine_cfg,
+                  foreign_corpus=args.foreign_corpus, seed_qol_db=seed_qol_db_arg,
+                  shell_config=shell_cfg, native_plugins=args.native_plugins)
+        if not token and not args.offline:
+            print(f"[pack] 注：令牌来源={origin.split(' / ')[-1]}，真出包会在这一步 exit 2（dry-run 放行）")
+        return 0
+
+    if args.offline:
+        print("[pack] ===== 本次出包：报错上报 **关闭**（--offline）=====")
+        print("[pack] 玩家崩溃不会上报。发布给外部玩家请去掉 --offline。")
+        endpoint, token = "", ""
+    else:
+        problems = check_report_config(endpoint, token)
+        if problems:
+            print("[pack] 配置不合格，拒绝出包（否则会得到一个「静默不上报」的包）：", file=sys.stderr)
+            for item in problems:
+                print(f"  - {item}", file=sys.stderr)
+            print(f"\n  端点：{endpoint or '(空)'}\n  令牌来源：{origin.split(' / ')[-1]}", file=sys.stderr)
+            print(f"  修法：把 endpoint / token 写进 {LOCAL_PROPS}（已在 .gitignore 里）", file=sys.stderr)
+            return 2
+
+    # 镜像地址的形状：写错一条 = 那个源在设备上被 UpdatePolicy 静默丢掉（其余源照用），
+    # 所以坏条目只警告不挡出包；但**一条可用地址都没有**时必须挡下来 —— 那种包看着是
+    # 「发了源的包」，实际整条更新通道是空的，与「漏带上报参数」同一类静默失效。
+    mirror_problems, mirror_usable = check_update_mirrors(mirrors)
+    if mirror_problems:
+        print("[pack] 镜像地址有问题（设备侧 UpdatePolicy 会把不合规格的条目丢掉）：", file=sys.stderr)
+        for item in mirror_problems:
+            print(f"  - {item}", file=sys.stderr)
+    if mirrors and not mirror_usable:
+        print("[pack] 一条可用镜像都没有，拒绝出一个「以为会更新其实不会」的包。", file=sys.stderr)
+        return 2
+
+    if not args.verify_only and (era_problems or source_problems):
+        print("[pack] 语料根/数据源不对，拒绝出包（会得到一个「脚本与数据版本打架」的包）：",
+              file=sys.stderr)
+        for item in era_problems + source_problems:
+            print(f"  - {item}", file=sys.stderr)
+        if source_problems:
+            print("  修法：让 ERATW_CORPUS 与 ERATW_GAMEDIR（或 --game-root）指向同一个游戏根。",
+                  file=sys.stderr)
+        return 2
+
+    # CMP-66 前置闸（2026-11-14）：启动 Gradle 之前先用 0.5 秒的内容指纹对账，
+    # 挡掉「编译器源码变了却拿旧 erbc 出包」——这类包必然在 6 分钟后被
+    # stageGameAssets 判红，旧流程等于白跑一整轮 + 重编 + 重出。
+    # 只对真正要构建的完整包生效：verify-only / dry-run / 小包 / 第三方引擎模式
+    # 与显式 --allow-stale-erbc 内测放行，行为与改动前逐字一致。
+    if not (args.verify_only or args.dry_run or args.allow_stale_erbc
+            or args.skip_assets or engine_cfg is not None):
+        pre = preflight_erbc_digest()
+        if pre:
+            print("[pack] 随包 erbc 新鲜度预检不通过，拒绝启动 Gradle（否则整轮构建必白跑）：",
+                  file=sys.stderr)
+            for item in pre:
+                print(f"  - {item}", file=sys.stderr)
+            return 2
+
+        # PLUGIN-ENABLE-1（2026-12-04）：NativePlugin 三方对拍 + 哨兵闭环，与新鲜度闸同批。
         np_problems = preflight_native_plugins(args.native_plugins)
         if np_problems:
             print("[pack] NativePlugin 一致性预检不通过，拒绝启动 Gradle：", file=sys.stderr)
@@ -2957,11 +3226,11 @@ def main(argv=None) -> int:
 
     kind_problems = report_package_kind(args.skip_assets, args.allow_stale_erbc)
     kind_problems += report_degraded_corpus(args.allow_degraded_corpus)
-    # RT2-B③：内置 manifest 是 app 模块 assets 的静态资产，任何包型（含 --skip-assets 小包）
-    # 都该带着它；缺档 / 旧字节 / 包名分叉一律挡在出包期，不留到真机日志里才看出来。
-    kind_problems += rt2_manifest_problems()
-    # RT2-ERBM：.erbm 容器同面体检（magic/摘要/档位/包名互洽/孤儿容器/artifact-sha256 对账）。
-    kind_problems += rt2_erbm_problems()
+    # HIMERA-H2（2026-12-03 主人令「内置 MOD 默认不随包」）：内置 manifest / .erbm 已退出随包
+    # 装配，`rt2_manifest_problems()` / `rt2_erbm_problems()` 那套「APK 内必须有且逐项对账」
+    # 的判据随之失效 —— 缺省包里它们必然缺席，留着只会把每个包都判红。两条调用已摘除；
+    # 函数本体保留给 `-PhimeraSamples=1` 开发档与 devtools/test_rt2_manifest_assets.py
+    # 的解析面回归（那套用例拿合成 APK 跑，不依赖出包）。
     # 引擎配置模式（ENGC-6 / B6-PACK）：APK 内印章回读比对 + 兼容性报告渲染（D11）；
     # 无 --engine-config 时整段跳过，--verify-only 行为与今天逐字一致（I7）。
     if engine_cfg is not None:

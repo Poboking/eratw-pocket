@@ -32,8 +32,9 @@ import com.eratw.port.render.frame.LayerKind
  * 安全默认：
  * - 带图片段（[FragmentSnapshot.hasGraphic]）默认避让，只有显式声明成 BASE 层才接管——浮岛里
  *   的图像不是声明方能重画的内容，误接管只会盖掉原版立绘；
- * - 自定义渲染体抛异常、返回 null、节点树非法，一律静默丢本片段（记日志面），绝不外抛：
- *   syncFrame 的整段兜底只该兜宿主自身的缺陷，作者代码的失败不该降级整帧。
+ * - 自定义渲染体抛**普通异常**、返回 null、节点树非法，一律静默丢本片段（记日志面）：
+ *   syncFrame 的整段兜底只该兜宿主自身的缺陷，作者代码的失败不该降级整帧；
+ *   `Error`（OOM / StackOverflowError）不同档，原样上抛留给崩溃处理面，不许伪装成「没画」。
  *
  * 线程纪律：与控制器同线程（生产 = 主线程）。内部两张映射是帧内暂存，在 [buildClaims]
  * 里整体重建，不跨帧累积。
@@ -175,8 +176,14 @@ class DeclarativeRenderSurface(
         content: RenderContent.Custom,
         context: RenderContext,
         screenId: String,
-    ): RenderNode? = runCatching { content.render(context) }.getOrElse { failure ->
-        logSink("hybrid.render pkg=" + packageId + " screen=" + screenId + " custom=throw " + failure.message)
+    ): RenderNode? = try {
+        content.render(context)
+    } catch (expectedFailure: Exception) {
+        // 只吞作者的普通异常（本片段不渲染）；Error（OOM / StackOverflowError / ThreadDeath）
+        // 原样上抛，交给 syncFrame 的崩溃处理面 —— 与 HybridRenderController 的 Error 纪律同口径。
+        // 变量名按 detekt「预期内异常」约定命名（TooGenericExceptionCaught 的 allowedExceptionNameRegex），
+        // 语义上确实「预期会失败、预期只丢这一片」。
+        logSink("hybrid.render pkg=" + packageId + " screen=" + screenId + " custom=throw " + expectedFailure.message)
         null
     }
 

@@ -1,5 +1,10 @@
 package com.eratw.port.android.market
 
+import com.eratw.port.android.ResourcePackCopy
+import com.eratw.port.platform.storage.ResourcePackPhase
+import com.eratw.port.platform.storage.ResourcePackProgress
+import com.eratw.port.platform.storage.ResourcePackReport
+import com.eratw.port.platform.storage.ResourcePackStatus
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -51,6 +56,13 @@ object MarketViewModel {
     enum class MarketRowAction { INSTALL, UPDATE, NONE }
 
     /**
+     * 浏览档排序键（WORKSHOP-1）：热门 = 下载量降序（无统计回落名称序）、名称 = 码元序、
+     * 体积 = 压缩包字节升序（先看见轻的）。排序只作用于组内，不改 KINDS 的组序 ——
+     * 组序是契约，排序是玩家的一次视图选择。
+     */
+    enum class MarketBrowseSort { DOWNLOADS, NAME, SIZE }
+
+    /**
      * 这一行该不该给按钮（market-view.ts rowAction :471-476 逐行移植）：
      * 版本要求不满足 ⇒ 不给；本机没装 ⇒ install；可更新 ⇒ update；
      * **Failed 态也不给**——比较判据本身读不出时，「安装」等于拿一份没人核对过的版本关系去覆盖本机。
@@ -72,6 +84,11 @@ object MarketViewModel {
         /** KM-10 三态；null = 本机没装过这个包（「没装」不是一个态，是另一个动作）。 */
         val update: UpdateCheckState?,
         val action: MarketRowAction,
+        /**
+         * 资源包（[MarketContract.KIND_RESOURCE]）已由我们导入且版本与索引一致：
+         * 台账与盘上素材现状双证（[MarketSnapshot.resourceReady]）。非资源行恒 false。
+         */
+        val resourceImported: Boolean = false,
     )
 
     /** 按种类分组的一组（market-view.ts PackGroup :478-482；空组不出现，:626）。 */
@@ -86,6 +103,11 @@ object MarketViewModel {
      * [favorites] / [favoritesOnly]（CONTRACT-MKM-STATS-UI §2）：收藏过滤档在档时各组内只留
      * 已收藏条目（键 = [MarketContract.favoriteKey]；组无内容不出现，与空组口径一致）——
      * 收藏 chip 与 kind chips 可叠加，两者是独立维度。
+     *
+     * WORKSHOP-1 追加三路浏览过滤（都是纯显示面、不回源）：[query] 按名字 / 作者 / 编号
+     * 做大小写不敏感的子串匹配；[downloadedOnly] 只留本机市场库里有这份的条目
+     * （`update != null`，它同时覆盖最新 / 可更新 / 检查失败三态）；[sort] 只排组内，
+     * 不改 KINDS 组序。搜索与「已下载」叠加时先过滤后排序，空组不出现。
      */
     fun buildGroups(
         copy: MarketCopy,
@@ -95,31 +117,76 @@ object MarketViewModel {
         filterKind: String?,
         favorites: Set<String> = emptySet(),
         favoritesOnly: Boolean = false,
+        query: String = "",
+        downloadedOnly: Boolean = false,
+        sort: MarketBrowseSort = MarketBrowseSort.NAME,
+        stats: MarketStatsState? = null,
+        resourceReady: Map<String, String> = emptyMap(),
     ): List<MarketGroup> {
         val kinds = if (filterKind == null) MarketContract.KINDS else listOf(filterKind)
+        val needle = query.trim().lowercase()
         val out = mutableListOf<MarketGroup>()
         for (kind in kinds) {
             val rows = packs.asSequence()
                 .filter { it.kind == kind }
                 .filter { if (favoritesOnly) MarketContract.favoriteKey(it.kind, it.id) in favorites else true }
+                .filter { entry ->
+                    // 资源包不进市场库台账（updates 恒 null），「已下载」判据改问盘上素材现状，
+                    // 否则装完之后勾上这一档反而把它藏起来。
+                    if (!downloadedOnly) {
+                        true
+                    } else {
+                        updates[indexRowKey(entry)] != null ||
+                            (entry.kind == MarketContract.KIND_RESOURCE && resourceReady.containsKey(entry.id))
+                    }
+                }
+                .filter { entry ->
+                    needle.isEmpty() ||
+                        entry.name.lowercase().contains(needle) ||
+                        entry.author.lowercase().contains(needle) ||
+                        entry.id.lowercase().contains(needle)
+                }
                 .map { entry ->
                     val appOk = MarketVersion.minAppVersionSatisfied(appVersion, entry.minAppVersion)
                     val update = updates[indexRowKey(entry)]
+                    // 版本也要对得上：台账记的是旧版而索引已经发新版时，这行必须回到「安装」，
+                    // 不能拿旧版台账把新包也标成已导入（否则新版本永远装不进来）。
+                    val imported = entry.kind == MarketContract.KIND_RESOURCE &&
+                        resourceReady[entry.id] == entry.version
                     MarketRow(
                         entry = entry,
                         appOk = appOk,
-                        installed = update is UpdateCheckState.Latest,
+                        installed = imported || update is UpdateCheckState.Latest,
                         update = update,
-                        action = rowAction(appOk, update),
+                        // 盘上已落齐的资源包不再摆「安装」钮：那一键会把同一批几百 MB
+                        // 再下一遍，行尾该显示「已导入游戏」（MarketUi 按 kind 出词）。
+                        action = if (imported) MarketRowAction.NONE else rowAction(appOk, update),
+                        resourceImported = imported,
                     )
                 }
-                .sortedWith(compareBy({ it.entry.name }, { it.entry.id }))
+                .sortedWith(rowComparator(sort, stats))
                 .toList()
             if (rows.isNotEmpty()) {
-                out.add(MarketGroup(kind = kind, label = MarketOptimistic.kindLabel(copy, kind), rows = rows))
+                out.add(MarketGroup(kind = kind, label = MarketOptimistic.kindLabel(kind), rows = rows))
             }
         }
         return out
+    }
+
+    /**
+     * 组内排序比较器：名称 / id 码元序是兜底，保证任何排序下同值行都有稳定顺序。
+     * 热门 = 下载量降序，无统计（null）排在有统计之后；体积 = 压缩包字节升序。
+     */
+    private fun rowComparator(
+        sort: MarketBrowseSort,
+        stats: MarketStatsState?,
+    ): Comparator<MarketRow> = when (sort) {
+        MarketBrowseSort.NAME -> compareBy({ it.entry.name }, { it.entry.id })
+        MarketBrowseSort.DOWNLOADS -> compareByDescending<MarketRow> {
+            MarketStatsUi.downloadsFor(stats, it.entry.zipUrl) ?: -1L
+        }.thenBy { it.entry.name }.thenBy { it.entry.id }
+        MarketBrowseSort.SIZE -> compareBy<MarketRow> { it.entry.zipBytes }
+            .thenBy { it.entry.name }.thenBy { it.entry.id }
     }
 
     // ---------------------------------------------------------------- 状态机（照 ModImportUiReducer 的转移形态）
@@ -132,7 +199,7 @@ object MarketViewModel {
      * [MarketInstallPhase] 阶段回调（编排层围绕三段外发），[MarketUiEvent.InstallProgress]
      * 随事件带阶段进状态机；W1 的「下载尾推断 EXTRACT」停顿口径已由显式阶段替代。
      */
-    enum class InstallPhase { DOWNLOAD, EXTRACT, COMMIT }
+    enum class InstallPhase { DOWNLOAD, EXTRACT, COMMIT, IMPORT }
 
     /** 快照（actions.ts MarketSnapshot :46-71 的最小面：UI 要的全部事实都在服务读数里）。 */
     data class MarketSnapshot(
@@ -149,6 +216,17 @@ object MarketViewModel {
          * 游戏里是什么，行内状态留空不猜）；宿主在本地快照那一段一次折好随快照进来。
          */
         val gameState: Map<String, MarketGameState> = emptyMap(),
+        /**
+         * 「资源包已导入」的 id → 已导入版本。两条同时成立才入表：
+         *
+         * 1. 台账（[MarketImportsLedger] 的 `market/resource-imports.jsonl`）记着这包哪一版
+         *    落齐过——答「是我们装的吗」。
+         * 2. 盘上素材现状仍可用——答「文件还在吗」。
+         *
+         * 只问现状会把玩家**自己**导入的同名素材误读成我们的包已装（行上安装钮消失，
+         * 真正想装时反而装不上）；只问台账则文件被清掉后还挂着「已导入」。空表 = 都没装过。
+         */
+        val resourceReady: Map<String, String> = emptyMap(),
     )
 
     /** 已装区的一行（market-view.ts InstalledRow :631-644 的 Kotlin 面）。 */
@@ -195,6 +273,11 @@ object MarketViewModel {
         val installingKey: String? = null,
         val progress: MarketProgress? = null,
         val phase: InstallPhase = InstallPhase.DOWNLOAD,
+        /**
+         * 资源包导入段的原始读数（事件体就是 [ResourcePackProgress]；null = 还在下载或已收口）。
+         * 下载段的字节读数仍走 [progress]；两段各自有真实阶段，不用一个假百分比串全场。
+         */
+        val resourceImportProgress: ResourcePackProgress? = null,
         /** 卸载确认目标（null = 不弹框；同一时刻只有一条处于待确认态，market-view.ts pendingKey :666-668）。 */
         val pendingUninstall: MarketInstalledRow? = null,
         /** 端点输入框草稿（玩家输入原样回填，归一化在保存时做）。 */
@@ -209,6 +292,12 @@ object MarketViewModel {
         val favorites: Set<String> = emptySet(),
         /** 收藏过滤档（与 kind chips 可叠加的独立维度；true = 各组只留已收藏条目）。 */
         val favoritesOnly: Boolean = false,
+        /** 浏览档搜索词（名字 / 作者 / 编号，大小写不敏感子串；空串 = 不过滤）。 */
+        val browseQuery: String = "",
+        /** 浏览档组内排序键（WORKSHOP-1；默认热门，无统计时自然回落名称序）。 */
+        val browseSort: MarketBrowseSort = MarketBrowseSort.DOWNLOADS,
+        /** 「已下载」过滤档（本机市场库里有这份；与 kind / 收藏 / 搜索可叠加）。 */
+        val downloadedOnly: Boolean = false,
         /**
          * 「全部更新」最近一次汇报（C3）：null = 这一轮没跑过（抬头不出现结论行）。
          *
@@ -246,6 +335,12 @@ object MarketViewModel {
             val doneBytes: Long,
             val totalBytes: Long,
         ) : MarketUiEvent
+
+        /**
+         * 资源包导入段的一条真实读数（CONTRACT-ASSETVAULT §2 要求 3：导入用 ResourcePackProgress）。
+         * 宿主把安装器发出的 [ResourcePackProgress] 原样投递；状态机不估算、不补百分比。
+         */
+        data class ResourceImportProgress(val progress: ResourcePackProgress) : MarketUiEvent
 
         /**
          * 装完（无论成败）：[installedRec] = 记账回来的那条（Ok 时非空；文案的版本一律取它，
@@ -317,6 +412,15 @@ object MarketViewModel {
 
         /** 收藏过滤档切换（分组随过滤重建，不回源——同 FilterChanged 口径）。 */
         data class FavoritesOnlyChanged(val only: Boolean) : MarketUiEvent
+
+        /** 浏览档搜索词变化（纯显示面，不回源；每次输入重建分组，条目量小且无 IO）。 */
+        data class BrowseQueryChanged(val query: String) : MarketUiEvent
+
+        /** 浏览档排序键变化（纯显示面，不回源）。 */
+        data class BrowseSortChanged(val sort: MarketBrowseSort) : MarketUiEvent
+
+        /** 「已下载」过滤档切换（纯显示面，不回源）。 */
+        data class DownloadedOnlyChanged(val only: Boolean) : MarketUiEvent
     }
 
     /** 唯一转移函数（纯函数；UI 层不做任何判定）。分派只按事件类型走，落屏细节在文件尾的私有扩展。 */
@@ -330,7 +434,9 @@ object MarketViewModel {
         is MarketUiEvent.FilterChanged -> state.onFilterChanged(event.kind, copy)
         is MarketUiEvent.InstallStarted -> state.onInstallStarted(event.key, event.note)
         is MarketUiEvent.InstallProgress -> state.onInstallProgress(event, copy)
+        is MarketUiEvent.ResourceImportProgress -> state.onResourceImportProgress(event.progress, copy)
         is MarketUiEvent.InstallFinished -> state.afterRecordChanged(
+            key = event.key,
             rec = event.installedRec,
             optimistic = MarketOptimistic::afterInstalled,
             note = event.note,
@@ -339,13 +445,24 @@ object MarketViewModel {
         )
         is MarketUiEvent.UninstallConfirm -> state.copy(pendingUninstall = event.row)
         is MarketUiEvent.UninstallStarted -> state.onUninstallStarted(event.key, event.note)
-        is MarketUiEvent.PackageUninstallFinished -> state.afterRecordChanged(
-            rec = event.removed,
-            optimistic = MarketOptimistic::afterPackageUninstalled,
-            note = event.note,
-            warn = event.removed == null,
-            copy = copy,
-        ).copy(pendingUninstall = null)
+        is MarketUiEvent.PackageUninstallFinished -> {
+            val next = state.afterRecordChanged(
+                key = event.key,
+                rec = event.removed,
+                optimistic = MarketOptimistic::afterPackageUninstalled,
+                note = event.note,
+                warn = event.removed == null,
+                copy = copy,
+            )
+            // 确认框只由「它自己那个包」的回执收起：旧包的回执迟到时，新开的确认框
+            // 不能被顺手关掉（玩家会以为自己的确认被作废了）。
+            when {
+                next === state -> next
+                state.pendingUninstall == null || state.pendingUninstall.key == event.key ->
+                    next.copy(pendingUninstall = null)
+                else -> next
+            }
+        }
         is MarketUiEvent.SweepStarted -> state.copy(
             installingKey = SWEEP_GATE_KEY,
             note = copy.sweepBusy,
@@ -358,10 +475,13 @@ object MarketViewModel {
         )
         is MarketUiEvent.EndpointDraftChanged -> state.copy(endpointDraft = event.draft)
         is MarketUiEvent.EndpointSaved -> state.onEndpointSaved(event.endpoint, event.note)
-        is MarketUiEvent.StatsLoaded -> state.copy(stats = event.state)
+        is MarketUiEvent.StatsLoaded -> state.copy(stats = event.state).regroup(copy)
         is MarketUiEvent.FavoritesLoaded -> state.onFavoritesChanged(event.favorites, copy)
         is MarketUiEvent.FavoriteToggled -> state.onFavoritesChanged(event.favorites, copy)
         is MarketUiEvent.FavoritesOnlyChanged -> state.onFavoritesOnlyChanged(event.only, copy)
+        is MarketUiEvent.BrowseQueryChanged -> state.copy(browseQuery = event.query).regroup(copy)
+        is MarketUiEvent.BrowseSortChanged -> state.copy(browseSort = event.sort).regroup(copy)
+        is MarketUiEvent.DownloadedOnlyChanged -> state.copy(downloadedOnly = event.only).regroup(copy)
     }
 }
 
@@ -369,23 +489,40 @@ object MarketViewModel {
 // 状态机转移的分派细节（文件级私有扩展；reduce 本体只做事件分派，复杂度不在这里堆）
 // ---------------------------------------------------------------------------
 
+/**
+ * 分组重建的唯一入口（WORKSHOP-1）：过滤档、收藏、搜索词、排序、已下载档五路都从这里落。
+ *
+ * 读的是**本状态自己的**视图字段，不是另一张参数表 —— 调用方先 `copy(filterKind = …)` 再
+ * `regroup(copy)`，避免「状态里一份、参数里一份」的双源。快照原样用当前
+ * [MarketViewModel.MarketUiState.snapshot]；换快照同样先 copy 再 regroup。
+ */
+private fun MarketViewModel.MarketUiState.regroup(copy: MarketCopy): MarketViewModel.MarketUiState =
+    this.copy(
+        groups = MarketViewModel.buildGroups(
+            copy = copy,
+            packs = snapshot?.packs ?: emptyList(),
+            appVersion = appVersion,
+            updates = snapshot?.updates ?: emptyMap(),
+            filterKind = filterKind,
+            favorites = favorites,
+            favoritesOnly = favoritesOnly,
+            query = browseQuery,
+            downloadedOnly = downloadedOnly,
+            sort = browseSort,
+            stats = stats,
+            resourceReady = snapshot?.resourceReady ?: emptyMap(),
+        ),
+    )
+
 /** 快照整包替换（本地段 / 回源段 / 权威重读共用）：分组与已装行随快照重建。 */
 private fun MarketViewModel.MarketUiState.withSnapshot(
     snap: MarketViewModel.MarketSnapshot,
     copy: MarketCopy,
-): MarketViewModel.MarketUiState = this.copy(
-    snapshot = snap,
-    groups = MarketViewModel.buildGroups(
-        copy = copy,
-        packs = snap.packs,
-        appVersion = appVersion,
-        updates = snap.updates,
-        filterKind = filterKind,
-        favorites = favorites,
-        favoritesOnly = favoritesOnly,
-    ),
-    installedRows = MarketOptimistic.buildInstalledRows(copy, snap.installed, snap.gameState),
-)
+): MarketViewModel.MarketUiState =
+    this.copy(
+        snapshot = snap,
+        installedRows = MarketOptimistic.buildInstalledRows(copy, snap.installed, snap.gameState),
+    ).regroup(copy)
 
 /** 本地段落屏：busy 归还、端点草稿回填现值（market-panel.ts:207-214 的本地段语义）。 */
 private fun MarketViewModel.MarketUiState.onLocalLoaded(
@@ -404,19 +541,7 @@ private fun MarketViewModel.MarketUiState.onPullDone(
 private fun MarketViewModel.MarketUiState.onFilterChanged(
     kind: String?,
     copy: MarketCopy,
-): MarketViewModel.MarketUiState =
-    this.copy(
-        filterKind = kind,
-        groups = MarketViewModel.buildGroups(
-            copy = copy,
-            packs = snapshot?.packs ?: emptyList(),
-            appVersion = appVersion,
-            updates = snapshot?.updates ?: emptyMap(),
-            filterKind = kind,
-            favorites = favorites,
-            favoritesOnly = favoritesOnly,
-        ),
-    )
+): MarketViewModel.MarketUiState = copy(filterKind = kind).regroup(copy)
 
 /** 装/更新开始：占用互斥闸 + 状态行出声 + 进度清零（market-panel.ts:248-250）。 */
 private fun MarketViewModel.MarketUiState.onInstallStarted(key: String, note: String): MarketViewModel.MarketUiState =
@@ -426,6 +551,7 @@ private fun MarketViewModel.MarketUiState.onInstallStarted(key: String, note: St
         noteWarn = false,
         progress = null,
         phase = MarketViewModel.InstallPhase.DOWNLOAD,
+        resourceImportProgress = null,
     )
 
 /** 卸载开始：占用同一把互斥闸（market-panel.ts:284-288）。 */
@@ -443,39 +569,17 @@ private fun MarketViewModel.MarketUiState.onEndpointSaved(
 private fun MarketViewModel.MarketUiState.onFavoritesChanged(
     favorites: Set<String>,
     copy: MarketCopy,
-): MarketViewModel.MarketUiState {
-    val rebuilt = if (favoritesOnly) {
-        MarketViewModel.buildGroups(
-            copy = copy,
-            packs = snapshot?.packs ?: emptyList(),
-            appVersion = appVersion,
-            updates = snapshot?.updates ?: emptyMap(),
-            filterKind = filterKind,
-            favorites = favorites,
-            favoritesOnly = true,
-        )
-    } else {
-        groups
-    }
-    return this.copy(favorites = favorites, groups = rebuilt)
+): MarketViewModel.MarketUiState = if (favoritesOnly) {
+    copy(favorites = favorites).regroup(copy)
+} else {
+    this.copy(favorites = favorites)
 }
 
 /** 收藏过滤档切换：分组随档重建（不回源，同 FilterChanged 口径）。 */
 private fun MarketViewModel.MarketUiState.onFavoritesOnlyChanged(
     only: Boolean,
     copy: MarketCopy,
-): MarketViewModel.MarketUiState = this.copy(
-    favoritesOnly = only,
-    groups = MarketViewModel.buildGroups(
-        copy = copy,
-        packs = snapshot?.packs ?: emptyList(),
-        appVersion = appVersion,
-        updates = snapshot?.updates ?: emptyMap(),
-        filterKind = filterKind,
-        favorites = favorites,
-        favoritesOnly = only,
-    ),
-)
+): MarketViewModel.MarketUiState = copy(favoritesOnly = only).regroup(copy)
 
 /**
  * 安装进度落屏（CONTRACT-MKM-W6 缝 3）：阶段随服务的 [MarketInstallPhase] 回调显式进状态机，
@@ -507,6 +611,8 @@ private fun MarketViewModel.MarketUiState.onInstallProgress(
         } ?: note
         MarketViewModel.InstallPhase.EXTRACT -> copy.progressExtract
         MarketViewModel.InstallPhase.COMMIT -> copy.progressCommit
+        // IMPORT 只由 ResourceImportProgress 事件进状态机，这里补齐穷尽；真走到时也不编假读数。
+        MarketViewModel.InstallPhase.IMPORT -> copy.resourceImportingText
     }
     return this.copy(
         progress = MarketViewModel.MarketProgress(event.doneBytes, event.totalBytes),
@@ -516,18 +622,45 @@ private fun MarketViewModel.MarketUiState.onInstallProgress(
 }
 
 /**
+ * 资源包导入进度落屏：事件体就是 [ResourcePackProgress]，进度条从其真实读数派生
+ * （[MarketViewModel.MarketProgress] 只是现成进度条的适配面，不另算百分比）；
+ * 阶段独立标记为 [MarketViewModel.InstallPhase.IMPORT]，与下载段互不冒充。
+ */
+private fun MarketViewModel.MarketUiState.onResourceImportProgress(
+    progress: ResourcePackProgress,
+    copy: MarketCopy,
+): MarketViewModel.MarketUiState = this.copy(
+    progress = MarketViewModel.MarketProgress(progress.doneBytes, progress.totalBytes),
+    resourceImportProgress = progress,
+    phase = MarketViewModel.InstallPhase.IMPORT,
+    note = when (progress.phase) {
+        ResourcePackPhase.FINISHED -> copy.resourceImported
+        else -> copy.resourceImportingText
+    },
+)
+
+/**
  * 装卸完成后的落屏（乐观只是**显示先行**，market-panel.ts:266-275/:294-303）：Ok 半边按
  * 记账条做乐观更新（[optimistic] = 装/卸/按包卸各事件自己选的乐观方向），失败半边状态行
  * 出声、权威数字交给宿主随后的主动重读修正。快照未装载（本地第一段还没回来）时不做乐观、
  * 只清闸出声。
+ *
+ * [key] = 这条回执属于哪一次操作。**迟到的旧回执不许越权**：闸已被另一次操作（不同键）
+ * 占着时整条事件丢弃——它既不能归还别人的锁，也不能把别人的状态行/进度改成自己的。
+ * 典型来源 = 资源包安装跨 Activity 重建：界面态随旧实例清空，旧线程收口时若无条件清闸，
+ * 会把重建后新点的那次安装的闸一起放掉（服务层 mutationLock 虽仍串行，但界面会出现
+ * 「两个动作同时进行」的假象与互相覆盖的进度句）。
  */
 private fun MarketViewModel.MarketUiState.afterRecordChanged(
+    key: String?,
     rec: InstalledPack?,
     optimistic: (MarketViewModel.MarketSnapshot, InstalledPack) -> MarketViewModel.MarketSnapshot,
     note: String,
     warn: Boolean,
     copy: MarketCopy,
 ): MarketViewModel.MarketUiState {
+    val held = installingKey
+    if (key != null && held != null && held != key) return this
     val base = snapshot
     val next = if (rec == null || base == null) base else optimistic(base, rec)
     val cleared = this.copy(
@@ -536,6 +669,7 @@ private fun MarketViewModel.MarketUiState.afterRecordChanged(
         installingKey = null,
         progress = null,
         phase = MarketViewModel.InstallPhase.DOWNLOAD,
+        resourceImportProgress = null,
     )
     return if (next == null) cleared else cleared.withSnapshot(next, copy)
 }
@@ -779,6 +913,7 @@ internal object MarketOptimistic {
         installedBytes: Long,
         endpoint: String,
         gameState: Map<String, MarketGameState> = emptyMap(),
+        resourceReady: Map<String, String> = emptyMap(),
     ): MarketViewModel.MarketSnapshot = MarketViewModel.MarketSnapshot(
         index = index,
         packs = (index as? MarketIndexState.Ok)?.index?.packs ?: emptyList(),
@@ -787,6 +922,7 @@ internal object MarketOptimistic {
         installedBytes = installedBytes,
         endpoint = endpoint,
         gameState = gameState,
+        resourceReady = resourceReady,
     )
 
     /**
@@ -834,7 +970,7 @@ internal object MarketOptimistic {
                     rec = rec,
                     key = MarketViewModel.installedKey(rec.kind, rec.id, rec.version),
                     digestPrefix = rec.contentDigest?.take(DIGEST_PREFIX_LEN),
-                    kindLabel = kindLabel(copy, rec.kind),
+                    kindLabel = kindLabel(rec.kind),
                     sourceLabel = if (rec.containerSha256 == null) {
                         copy.installedSourceFolder
                     } else {
@@ -861,14 +997,14 @@ internal object MarketOptimistic {
         }
     }
 
-    /** kind 的人读名（market-view.ts KIND_LABEL :36-40 的穷尽半边；未知 kind 校验层已拒，防御性回退机器值）。 */
-    fun kindLabel(copy: MarketCopy, kind: String): String = when (kind) {
-        MarketContract.KIND_KOJO -> copy.kindKojo
-        MarketContract.KIND_DICT -> copy.kindDict
-        MarketContract.KIND_TEMPLATE -> copy.kindTemplate
-        MarketContract.KIND_MOD -> copy.kindMod
-        else -> kind
-    }
+    /**
+     * kind 的显示名 = **契约里的原始机器值**（`kojo-pack` / `dict-pack` / `template-pack` /
+     * `mod-pack` / `resource-pack`）。
+     *
+     * 2026-12-04 移除中文别名：市场索引、`pack.json`、台账、日志里都是这串 id，UI 再起一套
+     * 中文名只会让作者对不上自己发的是什么。人不翻译机器字段，原样显示就是最准确的表达。
+     */
+    fun kindLabel(kind: String): String = kind
 
     /**
      * 按包卸载成功后的乐观快照（CONTRACT-MKM-W4-UI3 裁定 3）：该 `(kind,id)` 的**全部版本**
@@ -1013,4 +1149,106 @@ internal object MarketEndpointUi {
         is EndpointEditResult.Set -> copy.endpointSetDone
         is EndpointEditResult.Invalid -> copy.fill(copy.endpointInvalidFormat, result.problem)
     }
+}
+
+/**
+ * 资源包安装结果的纯话术缝（CONTRACT-ASSETVAULT §2 要求 4/5）：按钮按 kind 分流，
+ * 完成句取 [MarketCopy] 三语模板，游戏内启用提示复用 [ResourcePackCopy] 的现成句子——
+ * 玩家面零内联中文；安装器的 `detail` 只进日志，不上屏。
+ */
+internal object MarketResourceInstallUi {
+
+    fun isResource(entry: MarketIndexEntry): Boolean = entry.kind == MarketContract.KIND_RESOURCE
+
+    /**
+     * 盘上素材现状 → 已导入的资源包 id（工坊行状态与「已下载」过滤共用这一条判据）。
+     *
+     * 「已导入」= 该路素材在游戏根里**已落齐**（背景图：有图且索引行 > 0；BGM：有曲）。
+     * 现状读不出（null）一律空集：不知道就不摆「已导入」，不许把扫描失败猜成已装。
+     */
+    fun importedIds(status: ResourcePackStatus?): Set<String> = buildSet {
+        if (status?.backgroundReady == true) add(BACKGROUND_ID)
+        if (status?.bgmReady == true) add(BGM_ID)
+    }
+
+    /**
+     * 台账记录 + 盘上现状 → 「已导入版本」表（id → version）。
+     *
+     * 两条都成立才入表：台账答「是不是我们装的、哪一版」，现状答「文件还在」。
+     * 只有现状：玩家自己的同名素材会被误判成我们的包已装；只有台账：文件被清掉还挂着
+     * 「已导入」。表里版本与索引不一致时由 [MarketViewModel.buildGroups] 判回「安装」。
+     */
+    fun importedVersions(
+        status: ResourcePackStatus?,
+        records: List<MarketImportRecord>,
+    ): Map<String, String> = importedIds(status).mapNotNull { id ->
+        val latest = records.lastOrNull { it.kind == MarketContract.KIND_RESOURCE && it.id == id }
+        latest?.let { id to it.version }
+    }.toMap()
+
+    /** 资源包行的安装 / 更新按钮文案（不写「下载」，因为这一键还会直接导入游戏）。 */
+    fun installButton(copy: MarketCopy, action: MarketViewModel.MarketRowAction): String = when (action) {
+        MarketViewModel.MarketRowAction.UPDATE -> copy.resourceUpdateButton
+        else -> copy.resourceInstallButton
+    }
+
+    /** 安装器回执 → 已拼好的玩家句（成功态追加两包各自的启用提示）。 */
+    fun outcomeNote(
+        copy: MarketCopy,
+        resourceCopy: ResourcePackCopy,
+        entry: MarketIndexEntry,
+        outcome: MarketResourceInstallOutcome,
+    ): String = when (outcome) {
+        is MarketResourceInstallOutcome.Ok -> doneNote(copy, resourceCopy, entry, outcome.report)
+        is MarketResourceInstallOutcome.Rejected -> rejectNote(copy, entry, outcome)
+        is MarketResourceInstallOutcome.Failed -> copy.fill(
+            copy.resourceImportFailedFormat,
+            entry.name,
+            MarketPhrases.rejectPhrase(copy, MarketRejectCodes.EXTRACT_FAILED),
+        )
+        MarketResourceInstallOutcome.Cancelled -> ""
+    }
+
+    private fun doneNote(
+        copy: MarketCopy,
+        resourceCopy: ResourcePackCopy,
+        entry: MarketIndexEntry,
+        report: ResourcePackReport,
+    ): String {
+        val base = copy.fill(
+            copy.resourceImportDoneFormat,
+            entry.name,
+            report.installedFiles,
+            report.overwrittenFiles,
+            report.skippedEntries,
+        )
+        val hint = when (entry.id) {
+            BACKGROUND_ID -> resourceCopy.backgroundEnabledHint
+            BGM_ID -> resourceCopy.bgmEnabledHint
+            else -> null
+        }
+        return if (hint == null) base else "$base\n${resourceCopy.enableStepsTitle}\n$hint"
+    }
+
+    private fun rejectNote(
+        copy: MarketCopy,
+        entry: MarketIndexEntry,
+        rejected: MarketResourceInstallOutcome.Rejected,
+    ): String = when (rejected.reason) {
+        ResourceRejectReason.NOT_ARCHIVE -> copy.fill(copy.resourceNotArchiveFormat, entry.name)
+        ResourceRejectReason.IMPORT_EMPTY -> copy.fill(copy.resourceImportEmptyFormat, entry.name)
+        ResourceRejectReason.IMPORT_FAILED ->
+            copy.fill(copy.resourceImportFailedFormat, entry.name, MarketPhrases.rejectPhrase(copy, rejected.code))
+        ResourceRejectReason.SHA_MISMATCH ->
+            copy.fill(
+                copy.resourceImportFailedFormat,
+                entry.name,
+                MarketPhrases.rejectPhrase(copy, MarketRejectCodes.SHA_MISMATCH),
+            )
+        ResourceRejectReason.OTHER ->
+            copy.fill(copy.rejectNoteFormat, entry.name, MarketPhrases.rejectPhrase(copy, rejected.code))
+    }
+
+    private const val BACKGROUND_ID = "tw-background-pack"
+    private const val BGM_ID = "tw-bgm-pack"
 }

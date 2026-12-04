@@ -18,6 +18,8 @@ jobs:
           repository: ${{ github.repository_owner }}/Kotera
           ref: main
           path: Kotera
+          # 引擎侧字体走 Git LFS；不拉 LFS 会让渲染相关用例读到指针文件。
+          lfs: true
 
       - uses: actions/setup-java@v4
         with:

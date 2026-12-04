@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.eratw.port.platform.image.ThumbKey
 import com.eratw.port.render.api.RenderEmphasis
 import com.eratw.port.render.api.RenderNode
+import com.eratw.port.render.api.RenderNodeValidator
 import com.eratw.port.render.api.RenderTokenSet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -122,7 +123,9 @@ private fun TextNode(node: RenderNode.Text, skin: DeclarativeSkin) {
         text = node.text,
         color = if (muted) skin.muted else skin.text,
         style = typed(skin, node.emphasis),
-        maxLines = node.maxLines,
+        // 与 RenderNodeValidator.MAX_TEXT_LINES 同源：Compose 的 maxLines 必须为正，
+        // 校验器已拒载越界树，这里再夹一次防「未经校验的代码树」直接进渲染（R11）。
+        maxLines = node.maxLines.coerceIn(1, RenderNodeValidator.MAX_TEXT_LINES),
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.padding(vertical = TextRowPadding),
     )

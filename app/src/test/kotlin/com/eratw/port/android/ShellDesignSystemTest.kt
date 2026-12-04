@@ -118,9 +118,15 @@ class ShellDesignSystemTest {
         "RailQuickMacroCard.kt",
         "ShellUi.kt",
         "market/MarketUi.kt",
+        // 工坊页自带页头/搜索清空按压态与换档淡入（WORKSHOP-1 落页时漏进观测集，2026-12-04 补）。
+        "market/WorkshopPage.kt",
+        // AI 对话设置卡用 ShellDisclosureSection（转场 API 进文件时漏同步，本闸抓到后补录）。
+        "AiChatSettingsCard.kt",
         "ui/EratwDialog.kt",
         "ui/design/ShellAlertDialog.kt",
         "ui/design/ShellDisclosure.kt",
+        // 图标按钮的按压叠色走 ShellPress（2026-12-04 图标体系立档时进集）。
+        "ui/design/ShellIcon.kt",
         "ui/design/ShellListItem.kt",
         "ui/design/ShellProgress.kt",
         "ui/design/ShellRadioRow.kt",

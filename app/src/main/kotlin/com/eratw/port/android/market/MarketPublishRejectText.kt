@@ -110,6 +110,9 @@ private fun failedTextForReadSide(
         "total-too-big" -> copy.fill(copy.problemTotalTooBig, a0, a1)
         // 这三类读侧码的模板带 {0}，兜底灌判定层原话（中文明细），不留空槽上屏。
         "zip-no-content" -> copy.fill(copy.problemContainerInvalid, fallback)
+        // 解包期的容器畸形（截断 / 加密 / 压缩法不认识 / 本地头不互指）：对人只有一句
+        // 「这个压缩包读不动」，明细留给兜底串。
+        "extract-failed" -> copy.fill(copy.problemContainerInvalid, fallback)
         "manifest-too-big" -> copy.fill(copy.problemManifestInvalid, fallback)
         "file-duplicate" -> copy.fill(copy.problemDuplicateFile, fallback)
         else -> null

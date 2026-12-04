@@ -33,7 +33,8 @@ class ModDiagnosticCodeFaceTest {
         assertFalse("总闸关不算读失败", face.readFailed)
         val report = buildModDiagnosticReport(input(face, dexLoaderGate = false))
         assertTrue(report.contains("代码包装载面（只读取证）"))
-        assertTrue(report.contains("  第三方代码包装载总开关：未开启（默认关）"))
+        // 缺省文案跟 UiPrefs 的真实默认值走（2026-12-01 dex 总闸已翻为开）。
+        assertTrue(report.contains("  第三方代码包装载总开关：未开启（默认${if (UiPrefs.DEFAULT_MOD_DEX_LOADER) "开" else "关"}）"))
         assertTrue(report.contains("  未开启：本快照不扫描代码产物目录（总开关关时本机不跑第三方代码）"))
         assertFalse("关闸时不许出现逐包读数", report.contains("有代码产物的包"))
         assertFalse("关闸时不许出现装载结论行", report.contains("最近一次装载结论"))
@@ -49,7 +50,7 @@ class ModDiagnosticCodeFaceTest {
         assertTrue(frameMessage(face), face.rows.isEmpty())
         assertFalse("空站点的 code 目录不算读失败", face.readFailed)
         val report = buildModDiagnosticReport(input(face, dexLoaderGate = true))
-        assertTrue(report.contains("  第三方代码包装载总开关：开（默认关）"))
+        assertTrue(report.contains("  第三方代码包装载总开关：开（默认${if (UiPrefs.DEFAULT_MOD_DEX_LOADER) "开" else "关"}）"))
         assertTrue(report.contains("  有代码产物的包：0 个"))
         assertFalse("没有代码包时不许出现逐包行", report.contains("磁盘身份"))
     }

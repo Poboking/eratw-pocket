@@ -125,7 +125,10 @@ class PageTrailWireTest {
                 val t = line.trim()
                 t.startsWith("*") || t.startsWith("//") || t.startsWith("/*")
             }.joinToString("\n")
-            assertFalse("$name 的代码行不许读 program.functions", code.contains("program.functions"))
+            // 热重建计数只读 .size（不触发惰性解码），是允许的；其余 any/下标/byName 等
+            // 会碰未加锁解码缓冲的读法仍一律禁止。
+            val withoutSizeOnly = code.replace("program.functions.size", "")
+            assertFalse("$name 的代码行不许读 program.functions（.size 计数除外）", withoutSizeOnly.contains("program.functions"))
         }
     }
 

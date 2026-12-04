@@ -45,6 +45,27 @@ class MarketZipTest {
         return out to MarketZip.extract(zip, out)
     }
 
+    /** 发布侧宽松档形态（玩家手上的口上包：顶层不是 files/，也可能带数据描述符）。 */
+    private fun extractFree(zipBytes: ByteArray): Pair<File, MarketZip.ExtractResult> {
+        val zip = writeZip("free.zip", zipBytes)
+        val out = tmp.newFolder("free-out")
+        return out to MarketZip.extract(zip, out, MarketZip.Layout.FREEFORM)
+    }
+
+    /**
+     * 宽松档下的拒绝断言。文件名带序号：同一个用例里连断三条，固定名会让
+     * `TemporaryFolder.newFile` 直接抛「已存在」，把断言变成假红。
+     */
+    private fun extractFreeRejects(zipBytes: ByteArray, code: String): MarketZip.Reject {
+        val seq = freeRejectsSeen++
+        val zip = writeZip("free-$seq.zip", zipBytes)
+        val out = tmp.newFolder("free-out-$seq")
+        return rejects(code) { MarketZip.extract(zip, out, MarketZip.Layout.FREEFORM) }
+    }
+
+    /** [extractFreeRejects] 的落盘序号（每调一次 +1）。 */
+    private var freeRejectsSeen = 0
+
     /** 打 zip、解压、断言拒绝码。 */
     private fun extractRejects(zipBytes: ByteArray, code: String): MarketZip.Reject {
         val zip = writeZip("c.zip", zipBytes)
@@ -112,15 +133,138 @@ class MarketZipTest {
     }
 
     @Test
+    fun `directory entries are skipped instead of rejected`() {
+        val zip = FakeZipBuilder.build(
+            listOf(
+                FakeZipBuilder.entry("files/", ByteArray(0)),
+                FakeZipBuilder.entry("files/sub/", ByteArray(0)),
+                FakeZipBuilder.entry("files/sub/a.txt", "alpha".toByteArray()),
+            ),
+        )
+        val (out, result) = extract(zip)
+        assertEquals(listOf("files/sub/a.txt"), result.entries.map { it.path })
+        assertEquals("alpha", File(out, "files/sub/a.txt").readText())
+    }
+
+    @Test
+    fun `directory entry declaring payload rejected`() {
+        val zip = FakeZipBuilder.build(listOf(FakeZipBuilder.entry("files/", "x".toByteArray())))
+        extractRejects(zip, MarketRejectCodes.EXTRACT_FAILED)
+    }
+
+    @Test
     fun `top level entry outside pack json and files rejected`() {
         val zip = FakeZipBuilder.build(listOf(FakeZipBuilder.entry("evil.txt", "x".toByteArray())))
         extractRejects(zip, MarketRejectCodes.PATH_INVALID)
     }
 
     @Test
-    fun `bare files directory entry rejected`() {
+    fun `container with only directory entries rejected`() {
         val zip = FakeZipBuilder.build(listOf(FakeZipBuilder.entry("files/", ByteArray(0))))
         extractRejects(zip, MarketRejectCodes.PATH_INVALID)
+    }
+
+    // ---- 发布侧宽松档（FREEFORM）：玩家手上的口上包不是市场容器 ----
+    // 社区口上包就长成 `ERB/…`、常见外面再套一层玩家命名目录，安装档的顶层合同在这条路上
+    // 不成立——发布面板要能把它们读进来，否则「选完 zip 没反应」永远修不干净。
+
+    @Test
+    fun `freeform accepts bare kojo zip at root`() {
+        val zip = FakeZipBuilder.build(
+            listOf(
+                FakeZipBuilder.entry("ERB/口上/miku.ERB", "PRINTFORM x".toByteArray()),
+                FakeZipBuilder.entry("CSV/口上.csv", "csv".toByteArray()),
+            ),
+        )
+        val (out, result) = extractFree(zip)
+        assertEquals("PRINTFORM x", File(out, "ERB/口上/miku.ERB").readText())
+        assertEquals("csv", File(out, "CSV/口上.csv").readText())
+        assertEquals(2, result.entries.size)
+    }
+
+    @Test
+    fun `freeform still rejects traversal and absolute entries`() {
+        extractFreeRejects(
+            FakeZipBuilder.build(listOf(FakeZipBuilder.entry("../evil.ERB", "x".toByteArray()))),
+            MarketRejectCodes.PATH_TRAVERSAL,
+        )
+        extractFreeRejects(
+            FakeZipBuilder.build(listOf(FakeZipBuilder.entry("/etc/evil.ERB", "x".toByteArray()))),
+            MarketRejectCodes.PATH_TRAVERSAL,
+        )
+        extractFreeRejects(
+            FakeZipBuilder.build(listOf(FakeZipBuilder.entry("C:/evil.ERB", "x".toByteArray()))),
+            MarketRejectCodes.PATH_TRAVERSAL,
+        )
+    }
+
+    @Test
+    fun `freeform still rejects empty and dot segments`() {
+        extractFreeRejects(
+            FakeZipBuilder.build(listOf(FakeZipBuilder.entry("ERB//a.ERB", "x".toByteArray()))),
+            MarketRejectCodes.PATH_INVALID,
+        )
+        extractFreeRejects(
+            FakeZipBuilder.build(listOf(FakeZipBuilder.entry("ERB/./a.ERB", "x".toByteArray()))),
+            MarketRejectCodes.PATH_INVALID,
+        )
+    }
+
+    @Test
+    fun `freeform accepts data descriptor entries`() {
+        val zip = FakeZipBuilder.build(
+            listOf(FakeZipBuilder.entry("ERB/a.ERB", "body".toByteArray(), EntryTweak(flags = FLAG_DESCRIPTOR))),
+        )
+        val (out, result) = extractFree(zip)
+        assertEquals("body", File(out, "ERB/a.ERB").readText())
+        assertEquals(4L, result.totalBytes)
+    }
+
+    /**
+     * 发布链端到端（JVM 段）：玩家口上包 = 套壳目录 + ERB 目录 + 显式目录条目，
+     * 解包（宽松档）→ 规划内容根 → 按内容根读回。这三步任一处错，手机上就是
+     * 「选完 zip 没反应」或「解出来的包里找不到 xxx」。
+     */
+    @Test
+    fun `发布链端到端：裸口上包解包后按内容根读回`() {
+        val zip = FakeZipBuilder.build(
+            listOf(
+                FakeZipBuilder.entry("MY_KOJO/ERB/口上/", ByteArray(0)),
+                FakeZipBuilder.entry("MY_KOJO/ERB/口上/miku.ERB", "PRINTFORM 1".toByteArray()),
+            ),
+        )
+        val (out, _) = extractFree(zip)
+        val plan = PublishZipPaths.plan(
+            out.walkTopDown()
+                .filter { it.isFile }
+                .map { it.relativeTo(out).invariantSeparatorsPath }
+                .toList(),
+        )
+        assertEquals("MY_KOJO", plan.root)
+        assertEquals(listOf("ERB/口上/miku.ERB"), plan.files)
+        val back = File(out, PublishZipPaths.absolute(plan, plan.files.single()))
+        assertEquals("PRINTFORM 1", back.readText())
+    }
+
+    /** 容器形态端到端：`pack.json` + `files/…` 读回内容，清单位置由规划给出（预填用）。 */
+    @Test
+    fun `发布链端到端：市场容器按内容根读回并给出清单位置`() {
+        val zip = FakeZipBuilder.build(
+            listOf(
+                FakeZipBuilder.entry("pack.json", """{"id":"x"}""".toByteArray()),
+                FakeZipBuilder.entry("files/ERB/a.ERB", "PRINTFORM 2".toByteArray()),
+            ),
+        )
+        val (out, _) = extractFree(zip)
+        val plan = PublishZipPaths.plan(
+            out.walkTopDown()
+                .filter { it.isFile }
+                .map { it.relativeTo(out).invariantSeparatorsPath }
+                .toList(),
+        )
+        assertEquals("files", plan.root)
+        assertEquals("PRINTFORM 2", File(out, PublishZipPaths.absolute(plan, "ERB/a.ERB")).readText())
+        assertEquals("""{"id":"x"}""", File(out, plan.manifest!!).readText())
     }
 
     @Test
@@ -304,6 +448,9 @@ class MarketZipTest {
     }
 }
 
+/** 数据描述符标志位（测试侧常量：主实现的同名常量是 private）。 */
+private const val FLAG_DESCRIPTOR = 0x0008
+
 /** CP932 测试夹具：windows-31j 缺席时退 Shift_JIS（与主实现同一对候选）。 */
 private object CharsetCp932 {
     val CHARSET: Charset = runCatching { Charset.forName("windows-31j") }
@@ -376,6 +523,8 @@ internal object FakeZipBuilder {
     /** 落一个本地头 + 数据，返回本条目总长。 */
     private fun writeLocal(out: ByteArrayOutputStream, spec: Spec): Long {
         val start = out.size()
+        // 数据描述符形态：真尺寸写在数据之后的描述符里，本地头这两段按规范写 0。
+        val hidden = spec.flags and FLAG_DESCRIPTOR != 0
         le32(out, LOCAL_SIG)
         le16(out, 20)
         le16(out, spec.flags)
@@ -383,8 +532,8 @@ internal object FakeZipBuilder {
         le16(out, 0)
         le16(out, 0)
         le32(out, 0)
-        le32(out, spec.data.size.toLong())
-        le32(out, spec.declaredSize)
+        le32(out, if (hidden) 0L else spec.data.size.toLong())
+        le32(out, if (hidden) 0L else spec.declaredSize)
         le16(out, spec.rawName.size)
         le16(out, 0)
         out.write(spec.rawName)

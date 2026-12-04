@@ -756,6 +756,15 @@ object ErrorReportCollector {
     }
 
     /**
+     * **只**落最小退化报告（不先尝试完整采集）。
+     *
+     * 给「堆已见底」的收口路径用：完整 `collect` 的采集面（日志组装、堆分项、assets 读数）
+     * 在 OOM 状态下每多走一步都可能再抛一次 OOM 并直接杀进程；这里直接走既有退化网。
+     */
+    fun collectMinimalOnly(context: Context, kind: String, error: Throwable?): File? =
+        collectMinimal(context, kind, error)
+
+    /**
      * 最小退化报告：完整报告写不出时的最后一张网。
      *
      * 保留定位所需的最少信息（类型 / 根因 / 脚本位置 + 版本与构建标识 + 堆水位 + 轨迹末行），
@@ -1271,8 +1280,10 @@ private fun arithmeticSceneLines(error: Throwable?): List<String> = runCatching 
      */
     internal fun functionNameResolver(runtime: ProcessRuntime): (Int) -> String? {
         val table = runCatching {
-            val tf = ProcessRuntime::class.java.getDeclaredField("table").apply { isAccessible = true }
-            tf.get(runtime) as? FunctionTable
+            // table 是委托属性（get() = view.functionTable），只有 getter、没有 backing field；
+            // 反射必须走 getter，否则 getDeclaredField 恒抛 NoSuchFieldException。
+            val getter = ProcessRuntime::class.java.getDeclaredMethod("getTable").apply { isAccessible = true }
+            getter.invoke(runtime) as? FunctionTable
         }.getOrNull() ?: return { null }
         return { index -> runCatching { table.byFunctionIndex(index)?.name }.getOrNull() }
     }

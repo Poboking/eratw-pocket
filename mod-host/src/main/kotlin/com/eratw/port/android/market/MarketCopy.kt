@@ -48,15 +48,9 @@ data class MarketCopy(
     /** 服务未装配时覆盖层的诚实一句（照 market-source.ts NO_SERVICE_VIEW :144-149 口径）。 */
     val serviceMissing: String,
 
-    // ---------------------------------------------------------------- kind 徽章与过滤 chips
-    /** kojo-pack 的人读名（market-view.ts KIND_LABEL :36-40）。 */
-    val kindKojo: String,
-    /** dict-pack 的人读名。 */
-    val kindDict: String,
-    /** template-pack 的人读名。 */
-    val kindTemplate: String,
-    /** mod-pack 的人读名（ERAFIN-C3：modgen 作者轨的编译产物 Mod 包）。 */
-    val kindMod: String,
+    // ---------------------------------------------------------------- 过滤 chips
+    // kind 徽章与组标题不自带人读名：一律显示契约里的原始值（kojo-pack 等），
+    // 与索引 / pack.json / 台账同一串字符，玩家与作者对得上。
     /** 过滤 chips 的「全部」档（filterKind = null）。 */
     val filterAll: String,
     /** 过滤 chips 的「收藏」档（收藏过滤 toggle，CONTRACT-MKM-STATS-UI §1 D2）。 */
@@ -137,6 +131,26 @@ data class MarketCopy(
     val updateDoneFormat: String,
     /** 更新并装进游戏（一键更新链的「装库+装游戏」完成形态，CONTRACT-MKM-W4-UI3 裁定 1/5）：{0} 包名、{1} 版本。 */
     val updateChainDoneFormat: String,
+
+    // ------------------------------------------------ 官方资源包（只下载不上传，专用安装链）
+    /** 资源包行上的「下载并导入游戏」按钮（不进市场库、不走口上包桥）。 */
+    val resourceInstallButton: String,
+    /** 资源包行上的「重新下载并导入」按钮。 */
+    val resourceUpdateButton: String,
+    /** 资源包已装行的状态（已导入游戏，不是「已启用」——资源包没有游戏侧开关台账）。 */
+    val resourceImported: String,
+    /** 资源包下载段进行态：正在核对整包摘要（无百分比，不编假进度）。 */
+    val resourceVerifying: String,
+    /** 资源包导入段进行态：正在把素材投放到游戏根。 */
+    val resourceImportingText: String,
+    /** 下载并导入成功的汇总：{0} 包名 {1} 落盘文件数 {2} 覆盖数 {3} 跳过项数。 */
+    val resourceImportDoneFormat: String,
+    /** 导入报告为空（0 文件且无错误）：{0} 包名。 */
+    val resourceImportEmptyFormat: String,
+    /** 下载或导入失败：{0} 包名 {1} 通过封闭拒因映射给出的人话。 */
+    val resourceImportFailedFormat: String,
+    /** 不是 zip / 7z 资源包：{0} 包名。 */
+    val resourceNotArchiveFormat: String,
     /** 口上包热启用成功：{0} packageId 短码；下一回合生效、无需重启。 */
 
     // ------------------------------------------------------------ 拒因人话表（穷尽骨架 18 码封闭集，market-view.ts :77-114）
@@ -308,6 +322,44 @@ data class MarketCopy(
     val bridgeFailedFormat: String,
     /** 台账没记上：导入本体已落盘、只有记账没成（Outcome KDoc 要求人话交代这一点）。 */
     val bridgeLedgerFailed: String,
+
+    // ---------------------------------------------------------------- 创意工坊整屏（WORKSHOP-1）
+    /** 整屏页标题；与入口条/[cardTitle] 分开：入口条说「这是什么」，页头说「你在哪」。 */
+    val workshopTitle: String,
+    /** 顶部两档之一：浏览（索引 + 搜索 + 排序）。 */
+    val workshopBrowseTab: String,
+    /** 顶部两档之一：我的库（已装 / 占用 / 待启用 / 源地址）。 */
+    val workshopLibraryTab: String,
+    /** 整屏页返回设置页。 */
+    val workshopBack: String,
+    /** 浏览档搜索框的提示句（名字 / 作者 / 编号三路同框）。 */
+    val workshopSearchHint: String,
+    /** 排序条的引导词。 */
+    val workshopSortLabel: String,
+    /** 排序档：按下载量（无统计时回落名称序）。 */
+    val workshopSortDownloads: String,
+    /** 排序档：按名称码元序。 */
+    val workshopSortName: String,
+    /** 排序档：按压缩包体积从小到大。 */
+    val workshopSortSize: String,
+    /** 过滤 chips 的「已下载」档（本机市场库里有这份）。 */
+    val filterDownloaded: String,
+    /** 搜索无命中：{0} 当前搜索词。 */
+    val workshopEmptySearchFormat: String,
+    /** 入口条概览：{0} 索引包数、{1} 已装数、{2} 占用读数。 */
+    val workshopEntrySummaryFormat: String,
+    /** 已装区副读数：{0} 待启用条数（库里有、游戏里还没生效）。 */
+    val workshopPendingFormat: String,
+    /** 已装行状态：库内有这份、游戏侧尚未启用（不是「未生效」那种台账有旧版的情况）。 */
+    val workshopGamePending: String,
+    /** 浏览行尾的紧凑状态：这份已经装进游戏且当前版本生效（无按钮可点时的实话）。 */
+    val workshopGameActive: String,
+    /** 搜索框内的清空动作（也是读屏语义名：框里只有一个 ×，必须念得出它在做什么）。 */
+    val workshopClearSearch: String,
+    /** 空结果恢复面：撤掉 kind / 已下载 / 收藏这些筛选维度。 */
+    val workshopClearFilters: String,
+    /** 「我的库」空态的去处：切回浏览档（空态要说清下一步，而不是把玩家留在空白里）。 */
+    val workshopLibraryEmptyAction: String,
 ) {
     /**
      * 句式占位符 `{0}`..`{2}`：单趟替换，参数本身带 `{n}`（例如异常原话）不会被二次展开。
@@ -336,15 +388,11 @@ data class MarketCopy(
             lang = SettingsLanguage.ZH,
             cardTitle = "市场",
             cardOpenButton = "打开市场",
-            subtitle = "浏览注册表上的口上包 / 字典包 / 模板包 / Mod 包，下载并装进本机市场库",
+            subtitle = "浏览口上包 / 字典包 / 模板包 / Mod 包与官方资源包：普通包下载进本机市场库，资源包直接导入游戏",
             closeButton = "关闭",
             pullButton = "拉取列表",
-            publishButton = "发布到市场",
+            publishButton = "发布",
             serviceMissing = "市场服务还没装配：入口先挂在这里，等取数管线接好再用",
-            kindKojo = "口上包",
-            kindDict = "字典包",
-            kindTemplate = "模板包",
-            kindMod = "Mod 包",
             filterAll = "全部",
             filterFavorites = "收藏",
             downloadCountFormat = "下载 {0}",
@@ -381,6 +429,15 @@ data class MarketCopy(
             installDoneFormat = "已装上「{0}」（版本 {1}）",
             updateDoneFormat = "已把「{0}」更新到版本 {1}",
             updateChainDoneFormat = "已把「{0}」更新到版本 {1}，并装进了游戏（重启游戏生效）",
+            resourceInstallButton = "下载并导入游戏",
+            resourceUpdateButton = "重新下载并导入",
+            resourceImported = "已导入游戏",
+            resourceVerifying = "正在核对下载的文件…",
+            resourceImportingText = "正在把资源包导入游戏…",
+            resourceImportDoneFormat = "「{0}」已导入：{1} 个文件，覆盖 {2} 个，跳过 {3} 项。",
+            resourceImportEmptyFormat = "「{0}」没有导入任何素材：包里没有可投放的图片或音频。",
+            resourceImportFailedFormat = "「{0}」没有装进游戏：{1}",
+            resourceNotArchiveFormat = "「{0}」不是 zip / 7z 资源包，本机没动。",
             rejectSchemaVersion = "这个包用的清单格式比本机新，先升级应用",
             rejectKindInvalid = "这个包的类型本机不认识",
             rejectIdInvalid = "这个包的编号写法不合规",
@@ -461,6 +518,24 @@ data class MarketCopy(
             bridgeLedgerFailed =
                 "已装进游戏，但导入台账没记上：新内容已在 mods/rt2，重启游戏生效" +
                 "（下次重导同一个包会按首次导入处理）",
+            workshopTitle = "创意工坊",
+            workshopBrowseTab = "浏览",
+            workshopLibraryTab = "我的库",
+            workshopBack = "返回",
+            workshopSearchHint = "搜名字、作者或编号",
+            workshopSortLabel = "排序",
+            workshopSortDownloads = "热门",
+            workshopSortName = "名称",
+            workshopSortSize = "体积",
+            filterDownloaded = "已下载",
+            workshopEmptySearchFormat = "没有匹配「{0}」的包",
+            workshopEntrySummaryFormat = "{0} 个包 · 已装 {1} 个 · 占用 {2}",
+            workshopPendingFormat = "待启用 {0}",
+            workshopGamePending = "库里有这份，游戏里还没启用",
+            workshopGameActive = "已启用",
+            workshopClearSearch = "清空搜索",
+            workshopClearFilters = "清空筛选",
+            workshopLibraryEmptyAction = "去浏览市场",
         )
 
         /** English：结构与 [ZH] 逐条同形（同样几行、同样几个读数），措辞另写，不抄中文。 */
@@ -468,17 +543,13 @@ data class MarketCopy(
             lang = SettingsLanguage.EN,
             cardTitle = "Market",
             cardOpenButton = "Open market",
-            subtitle = "Browse kojo / dict / template / mod packs from the registry, download and install them locally",
+            subtitle = "Browse kojo / dict / template / mod packs and official asset packs from the registry: regular packs go into the local library, asset packs are imported into the game",
             closeButton = "Close",
             pullButton = "Fetch list",
             publishButton = "Publish",
             serviceMissing =
                 "The market service is not wired up yet: this entry is parked " +
                 "here until the fetch pipeline lands",
-            kindKojo = "Kojo pack",
-            kindDict = "Dict pack",
-            kindTemplate = "Template pack",
-            kindMod = "Mod pack",
             filterAll = "All",
             filterFavorites = "Favorites",
             downloadCountFormat = "Downloads: {0}",
@@ -518,6 +589,15 @@ data class MarketCopy(
             updateChainDoneFormat =
                 "Updated \"{0}\" to version {1} and installed it into the game " +
                 "(takes effect after restarting the game)",
+            resourceInstallButton = "Download & import",
+            resourceUpdateButton = "Re-download & import",
+            resourceImported = "Imported into game",
+            resourceVerifying = "Verifying the downloaded file...",
+            resourceImportingText = "Importing the asset pack into the game...",
+            resourceImportDoneFormat = "\"{0}\" imported: {1} files, {2} overwritten, {3} skipped.",
+            resourceImportEmptyFormat = "\"{0}\" imported nothing: no placeable images or audio in the pack.",
+            resourceImportFailedFormat = "\"{0}\" was not imported into the game: {1}",
+            resourceNotArchiveFormat = "\"{0}\" is not a zip / 7z asset pack; nothing was changed.",
             rejectSchemaVersion = "This pack uses a newer manifest format; update the app first",
             rejectKindInvalid = "This pack has a type this app does not know",
             rejectIdInvalid = "This pack's identifier is not well-formed",
@@ -628,6 +708,24 @@ data class MarketCopy(
                 "Installed into the game, but the import ledger was not updated: the new " +
                 "content is in mods/rt2 and takes effect after restarting the game " +
                 "(re-importing the same pack later will run as a first-time import)",
+            workshopTitle = "Workshop",
+            workshopBrowseTab = "Browse",
+            workshopLibraryTab = "Library",
+            workshopBack = "Back",
+            workshopSearchHint = "Search name, author or ID",
+            workshopSortLabel = "Sort",
+            workshopSortDownloads = "Popular",
+            workshopSortName = "Name",
+            workshopSortSize = "Size",
+            filterDownloaded = "Downloaded",
+            workshopEmptySearchFormat = "No packs match “{0}”",
+            workshopEntrySummaryFormat = "{0} packs · {1} installed · {2} used",
+            workshopPendingFormat = "{0} to enable",
+            workshopGamePending = "In your library, not enabled in the game yet",
+            workshopGameActive = "Enabled",
+            workshopClearSearch = "Clear search",
+            workshopClearFilters = "Clear filters",
+            workshopLibraryEmptyAction = "Browse the market",
         )
 
         /** 日本語：结构与 [ZH] 逐条同形。 */
@@ -635,15 +733,11 @@ data class MarketCopy(
             lang = SettingsLanguage.JA,
             cardTitle = "マーケット",
             cardOpenButton = "マーケットを開く",
-            subtitle = "登録にある口上パック / 辞書パック / テンプレートパック / Mod パックを見て、端末のマーケット庫に入れます",
+            subtitle = "登録の口上パック / 辞書パック / テンプレートパック / Mod パックと公式リソースパックを見ます。通常パックは端末の庫へ、リソースパックはゲームへ直接導入します",
             closeButton = "閉じる",
             pullButton = "一覧を取得",
             publishButton = "公開する",
             serviceMissing = "マーケットサービスが未接続です：取得経路がつながるまで入口だけ置いておきます",
-            kindKojo = "口上パック",
-            kindDict = "辞書パック",
-            kindTemplate = "テンプレートパック",
-            kindMod = "Mod パック",
             filterAll = "全部",
             filterFavorites = "お気に入り",
             downloadCountFormat = "ダウンロード {0}",
@@ -680,6 +774,15 @@ data class MarketCopy(
             installDoneFormat = "「{0}」をインストールしました（バージョン {1}）",
             updateDoneFormat = "「{0}」をバージョン {1} に更新しました",
             updateChainDoneFormat = "「{0}」をバージョン {1} に更新し、ゲームへも導入しました（ゲーム再起動で有効）",
+            resourceInstallButton = "ダウンロードしてゲームへ導入",
+            resourceUpdateButton = "再ダウンロードして導入",
+            resourceImported = "ゲームへ導入済み",
+            resourceVerifying = "ダウンロードしたファイルを照合しています…",
+            resourceImportingText = "リソースパックをゲームへ導入しています…",
+            resourceImportDoneFormat = "「{0}」を導入しました：{1} ファイル、上書き {2}、スキップ {3}。",
+            resourceImportEmptyFormat = "「{0}」は何も導入しませんでした：配置できる画像や音声がありません。",
+            resourceImportFailedFormat = "「{0}」をゲームへ導入できませんでした：{1}",
+            resourceNotArchiveFormat = "「{0}」は zip / 7z のリソースパックではありません。端末側はそのままです。",
             rejectSchemaVersion = "このパックの説明書式は端末より新しいため、先にアプリを更新してください",
             rejectKindInvalid = "このパックの種類を端末は認識できません",
             rejectIdInvalid = "このパックの識別子の書き方が規則に合っていません",
@@ -762,6 +865,24 @@ data class MarketCopy(
             bridgeLedgerFailed =
                 "ゲームへは導入しましたが、導入台帳に記録できませんでした：新しい内容は mods/rt2 にあり、" +
                 "ゲーム再起動で有効になります（同じパックを再導入するときは初回導入として扱われます）",
+            workshopTitle = "ワークショップ",
+            workshopBrowseTab = "見る",
+            workshopLibraryTab = "マイライブラリ",
+            workshopBack = "戻る",
+            workshopSearchHint = "名前・作者・番号で検索",
+            workshopSortLabel = "並び順",
+            workshopSortDownloads = "人気",
+            workshopSortName = "名前",
+            workshopSortSize = "サイズ",
+            filterDownloaded = "ダウンロード済み",
+            workshopEmptySearchFormat = "「{0}」に一致するパックはありません",
+            workshopEntrySummaryFormat = "{0} パック · 導入済み {1} · 使用 {2}",
+            workshopPendingFormat = "有効化待ち {0}",
+            workshopGamePending = "ライブラリにはありますが、ゲーム内では未効化です",
+            workshopGameActive = "有効",
+            workshopClearSearch = "検索をクリア",
+            workshopClearFilters = "絞り込みを解除",
+            workshopLibraryEmptyAction = "マーケットを見る",
         )
     }
 }

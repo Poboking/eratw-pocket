@@ -91,9 +91,8 @@ internal fun AiChatSettingsCard(
             .sortedBy { field -> presentOrder.indexOf(field.id).let { if (it < 0) Int.MAX_VALUE else it } }
     }
 
-    SectionTitle(copy.configTitle)
-    Text(text = copy.configIntro, color = UiColors.TextMuted, style = ShellType.Label)
-    Spacer(Modifier.height(6.dp))
+    // 分区骨架走扩展插件共用资产（EXT-PLUGIN-UI）：所有扩展卡同一套标题/说明排版。
+    ExtensionSection(title = copy.configTitle, hint = copy.configIntro)
     if (!AiChatSecrets.supported) {
         Text(text = copy.needsAndroid6, color = UiColors.Warn, style = ShellType.Label)
         return

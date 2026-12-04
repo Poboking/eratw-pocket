@@ -340,11 +340,9 @@ class ModReinstallRetryWireTest {
             "modImportCopy",
             "modImportState",
             "onOpenModImport",
-            "marketCopy",
-            // 10f411a18（MKM-STATS，cherry-pick 时已并入 main）给市场行加了读数形参，
+            // 2026-12-04 UI 收口：工坊从「入口卡三参」收成一枚内容 lambda（workshopContent），
             // 逐名表按当前 SettingsScreen 声明序刷新——「一个都不许新增」判据不变。
-            "marketEntryOverview",
-            "onOpenMarket",
+            "workshopContent",
             "resourcePackCopy",
             "backgroundPackState",
             "bgmPackState",

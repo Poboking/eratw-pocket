@@ -10,7 +10,6 @@ import android.content.pm.ActivityInfo
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
-import android.os.Looper
 import android.text.InputType
 import android.util.Log
 import android.view.Gravity
@@ -1114,6 +1113,20 @@ class MainActivity : ComponentActivity() {
             // resetScrollAccumulator 转发。零分配：只读下面这个字段，不建对象、不拼字符串。
             scrollLineSink = { dy -> scrollLineAccumulator.add(dy, consoleView.lineHeightPx()) }
             scrollLineReset = { scrollLineAccumulator.reset() }
+            // 诊断档专用：div 命中表的落成读数（见 CanvasConsoleView.divFrameNotify）。
+            // 正常包不接这个回调，命中表变化不会产生任何日志。
+            if (BuildConfig.APPLICATION_ID.endsWith(".diag")) {
+                divFrameNotify = { behind, front, hits ->
+                    EventJournal.record(
+                        "div.frame",
+                        mapOf(
+                            "behind" to behind.toString(),
+                            "front" to front.toString(),
+                            "hits" to hits.toString(),
+                        ),
+                    )
+                }
+            }
         }
         attachGestures()
         reloadMacros()
@@ -1193,6 +1206,13 @@ class MainActivity : ComponentActivity() {
 
                     // C 档宿主 UI（HYBRID-OPEN-W4B B4）：gate 挂 GameHost；关态或无在途请求时不画节点。
                     host?.nativeUiGate?.let { NativeUiHost(gate = it, enabled = hybridOverlayState.enabled) }
+
+                    // 诊断包屏上遥测（.diag 专用）：事件链尾巴直接叠在画面上，玩家截一张图
+                    // 就是完整取证，不必连 adb。闸是编译期常量（正式包里整段被 R8 摘掉），
+                    // 浮层不吃触摸（见 [DiagJournalOverlay]）。
+                    if (BuildConfig.APPLICATION_ID.endsWith(".diag")) {
+                        DiagJournalOverlay()
+                    }
 
                     // RT2 P0-LAST：mod 作者注册的交互项（UiApi.registerInteraction）真实上屏。
                     // 独立浮层：入口只在「有贡献项」时出现；点击经 VM 线程派发（runtime.submit
@@ -3212,6 +3232,26 @@ class MainActivity : ComponentActivity() {
             null
         }
         val hit = tapped?.hit
+        // 诊断埋点（.diag 取证）：这一击到底打中了什么。`hit` 为 "-" = 命中不到按钮
+        // （几何/版面问题，点击根本没被认成按钮）；命中值不对 = 命中表指错行；
+        // 有命中值而后面没有 input.submit ⇒ 被世代闸/可提交闸吞了（同屏还有 tapRefused）。
+        EventJournal.record(
+            "input.tap",
+            mapOf(
+                "x" to x.toInt().toString(),
+                "y" to y.toInt().toString(),
+                "hit" to (hit ?: "-"),
+                "bar" to if (shell.inputVisible) "1" else "0",
+            ),
+        )
+        // 诊断埋点（.diag 取证）：命不中时把整条换算过程也吐出来 —— div 表有没有建、
+        // 矩形落在哪、格换算到哪一行，任一环偏了都在这行里现形。
+        if (hit == null && active != null && !shell.inputVisible) {
+            EventJournal.record(
+                "input.miss",
+                mapOf("probe" to consoleView.debugHitProbe(x, y, active.acceptance())),
+            )
+        }
         // 判据全在 [ConsoleTapDecision]（纯函数、有定向单测）：输入栏 → 宿主 → 命中 →
         // 世代 → 可提交，五道判假的任一条都表现为「点了没反应」。抽出来之前这段零覆盖，
         // 真机复发三轮都只能靠猜。

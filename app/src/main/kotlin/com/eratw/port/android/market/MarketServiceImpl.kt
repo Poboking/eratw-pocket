@@ -84,20 +84,26 @@ open class MarketServiceImpl(
         }
     }
 
-    override fun installed(): List<InstalledPack> = store.verifiedRecords()
+    /**
+     * 已装清单。**读也在装卸锁内**：[MarketStore.verifiedRecords] 的在位自愈会在读路径
+     * 写回台账（剔除目录已丢的行）；与 [install] 的 `upsertRecord` 并发时，读线程若拿着
+     * 旧快照写回，会把刚装好的记录整条抹掉（盘上有包、账里没有 = 我的库里凭空少一件，
+     * 下次更新又判成「没装」）。与写共用同一把监视器后，账的所有读写都被串行化。
+     */
+    override fun installed(): List<InstalledPack> = synchronized(mutationLock) { store.verifiedRecords() }
 
-    override fun installedBytes(): Long = store.installedBytes()
+    override fun installedBytes(): Long = synchronized(mutationLock) { store.installedBytes() }
 
     /** 更新检测（market.ts `packUpdateCheck` :1025-1063）：本机取同 (kind,id) 最高版本比索引。 */
-    override fun updateCheck(entry: MarketIndexEntry): UpdateCheckState? {
+    override fun updateCheck(entry: MarketIndexEntry): UpdateCheckState? = synchronized(mutationLock) {
         val local = store.verifiedRecords().filter { it.kind == entry.kind && it.id == entry.id }
         // 本机一条都没有 ⇒ null（"没装"不是态，是另一个动作）
         val best = local.reduceOrNull { acc, next ->
             // compareVersions 解不动 = 不换 best（照 service.ts 同款 `c !== null && c > 0` 判序）
             if ((runCatching { verifier.versionCompare(next.version, acc.version) }.getOrNull() ?: 0) > 0) next else acc
-        } ?: return null
+        } ?: return@synchronized null
         val relation = runCatching { verifier.versionCompare(entry.version, best.version) }.getOrNull()
-        return when {
+        when {
             relation == null -> UpdateCheckState.Failed(
                 "版本号写法本机读不出，无法判断该不该更新（注册表 ${entry.version} / 本机 ${best.version}）",
             )

@@ -91,6 +91,7 @@ class SettingsZoneShapeTest {
             "PORT" to "zonePortTab",
             "ENGINE" to "zoneEngineTab",
             "MOD" to "zoneModTab",
+            "WORKSHOP" to "zoneWorkshopTab",
             "ABOUT" to "zoneAboutTab",
         )
         expectedLabels.forEach { (zone, field) ->
@@ -119,7 +120,6 @@ class SettingsZoneShapeTest {
             "ui-mod-package-order",
             "mod-import",
             "kojo-manage",
-            "market-entry",
             "plugin-policy",
         )
         movedCards.forEach { key ->
@@ -137,9 +137,11 @@ class SettingsZoneShapeTest {
             "ModCodeOverviewCard(",
             "ModPackageOrderCard(",
             "KojoManageCard(",
-            "MarketEntryCard(",
             "ModImportCard(",
         )
+        // 工坊入口整链摘除（2026-12-04 迁独立标签档）：入口卡与概览读数不许以任何形式回流设置网格。
+        assertFalse("MarketEntryCard 还留在页面里：工坊已迁为标签档，入口卡应整块删除", settings.contains("MarketEntryCard("))
+        assertFalse("market-entry item 还在：工坊入口卡应随迁档删除", settings.contains("item(key = \"market-entry\""))
         modOnlyCards.forEach { card ->
             assertFalse("PORT 档还在渲染 $card：重排后它只属于 Mod 档", port.contains(card))
             assertTrue("Mod 档没有渲染 $card：卡被整块摘掉了？", mod.contains(card))
@@ -153,7 +155,9 @@ class SettingsZoneShapeTest {
     @Test
     fun `PORT 档卡序固定`() {
         assertEquals(
-            "PORT 档的卡序变了（重排后的信息架构：存档 → 应用偏好 → 字号/画面 → 右栏/快捷 → 启动/维护 → 诊断）",
+            // 2026-12-04 PLUGIN-SPLIT-1：官方玩法（HIMERA）的档位面板已随机制迁出引擎，
+            // 移植版 PORT 档不再有它；这条闸只拦「没打招呼的重排」，故清单同步删除该条目。
+            "PORT 档的卡序变了（重排后的信息架构：存档 → 应用偏好（语言）→ 字号/画面 → 右栏/快捷 → 启动/维护 → 诊断）",
             listOf(
                 "save-group-header",
                 "save-import",
@@ -181,12 +185,19 @@ class SettingsZoneShapeTest {
 
     @Test
     fun `Mod 档卡序固定`() {
+        // 2026-12-04 UI 收口定稿：功能卡在前（已装列表 → 补丁导入 → 三张素材卡 → 口上），
+        // 低频技术项整组收进「高级与技术诊断」披露头（默认收起），工坊入口不再进本档列表。
         assertEquals(
-            "Mod 档的卡序变了（重排定稿：已装列表 → 运行概览 → 运行诊断 → 诊断导出 → 玩家诊断通道 → " +
-                "代码包信任 → 代码包概览 → 加载顺序 → 素材/导入/口上/市场/插件）",
+            "Mod 档的卡序变了（功能卡 → 高级披露头 → 高级组内七卡 + 插件策略）",
             listOf(
                 "mod-header",
                 "ui-mod-manage",
+                "mod-import",
+                "resource-pack-background",
+                "resource-pack-bgm",
+                "resource-pack-archive",
+                "kojo-manage",
+                "mod-advanced-header",
                 "ui-mod-runtime-overview",
                 "ui-mod-diagnostics",
                 "ui-mod-diagnostic-export",
@@ -194,12 +205,6 @@ class SettingsZoneShapeTest {
                 "ui-mod-trust",
                 "ui-mod-code-overview",
                 "ui-mod-package-order",
-                "resource-pack-background",
-                "resource-pack-bgm",
-                "resource-pack-archive",
-                "mod-import",
-                "kojo-manage",
-                "market-entry",
                 "plugin-policy",
             ),
             itemKeys(zoneBlock("MOD")),
@@ -222,15 +227,16 @@ class SettingsZoneShapeTest {
     }
 
     // ------------------------------------------------------------------
-    // 5. 折叠接线：默认展开、标题行与正文可见性绑同一状态
+    // 5. 折叠接线：Mod 档功能卡统一默认折叠、标题行与正文可见性绑同一状态
     // ------------------------------------------------------------------
 
     @Test
-    fun `长卡折叠接线仍在且默认展开`() {
+    fun `长卡折叠接线仍在且默认收起`() {
+        // 2026-12-04 UI 收口：玩家面默认只看卡标题，正文点开才出（rememberSaveable 记住选择）。
         val ui = sourceOf("ModManageUi.kt")
         assertTrue(
-            "Mod 列表卡折叠态必须默认展开（rememberSaveable 记住玩家选择）",
-            ui.contains("var expanded by rememberSaveable { mutableStateOf(true) }"),
+            "Mod 列表卡折叠态必须默认收起（玩家指令：所有功能卡统一默认折叠）",
+            ui.contains("var expanded by rememberSaveable { mutableStateOf(false) }"),
         )
         assertTrue(
             "折叠标题必须接到 text.modManageTitle 与同一 expanded 状态",
@@ -263,10 +269,55 @@ class SettingsZoneShapeTest {
                 kojo.contains("title = text.kojoManageTitle,") &&
                 kojo.contains("badge = importedList?.size"),
         )
+        assertTrue(
+            "口上包管理卡必须默认收起（initiallyExpanded = false）",
+            kojo.contains("initiallyExpanded = false"),
+        )
+
+    }
+
+    /**
+     * Mod 档其余功能卡的折叠接线（2026-12-04 UI 收口，从上一条用例拆出守 LongMethod 阈值）：
+     * 素材卡 / 补丁导入卡默认收起，技术项整组收进「高级与技术诊断」披露头。
+     */
+    @Test
+    fun `Mod 档功能卡统一默认折叠且高级组整组受控`() {
+        // 素材三卡共用骨架：整卡走 CollapsibleSettingsCard 且默认收起。
+        assertTrue(
+            "素材卡骨架必须默认折叠（MaterialImportCard → CollapsibleSettingsCard initiallyExpanded=false）",
+            settings.substringAfter("private fun MaterialImportCard(")
+                .substringBefore("\n@Composable")
+                .contains("initiallyExpanded = false"),
+        )
+        // 补丁导入卡：折叠态默认收起，状态签留在标题行右侧。
+        val importCard = settings.substringAfter("private fun ModImportCard(")
+            .substringBefore("\n/**\n * B5 失败台账回看")
+        assertTrue(
+            "补丁导入卡必须默认收起",
+            importCard.contains("var expanded by rememberSaveable { mutableStateOf(false) }"),
+        )
+        assertTrue(
+            "补丁导入卡标题行必须走 CollapsibleHeading 且状态签仍在标题行",
+            importCard.contains("CollapsibleHeading(") && importCard.contains("ImportStateTag(state, copy)"),
+        )
+
+        // 「高级与技术诊断」披露组：默认收起 + 收起时整组不组合（item 在 if 块内）。
+        assertTrue(
+            "高级组折叠态必须默认收起（rememberSaveable mutableStateOf(false)）",
+            settings.contains("var modAdvancedExpanded by rememberSaveable { mutableStateOf(false) }"),
+        )
+        assertTrue(
+            "高级组七卡必须包在 if (modAdvancedExpanded) 里（收起时连组合都不发生）",
+            settings.contains("if (modAdvancedExpanded) {"),
+        )
+        assertTrue(
+            "高级组披露头必须进网格（item key = mod-advanced-header）",
+            settings.contains("item(key = \"mod-advanced-header\""),
+        )
     }
 
     private companion object {
-        /** 四档在本仓的写死顺序（枚举声明序 = 顶栏标签序）。 */
-        val ZONES = listOf("PORT", "ENGINE", "MOD", "ABOUT")
+        /** 五档在本仓的写死顺序（枚举声明序 = 顶栏标签序；工坊 2026-12-04 起为独立档）。 */
+        val ZONES = listOf("PORT", "ENGINE", "MOD", "WORKSHOP", "ABOUT")
     }
 }

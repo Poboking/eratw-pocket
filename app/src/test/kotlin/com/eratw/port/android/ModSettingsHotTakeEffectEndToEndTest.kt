@@ -49,9 +49,9 @@ class ModSettingsHotTakeEffectEndToEndTest {
         val rt2 = root.resolve("mods").resolve("rt2")
         Files.createDirectories(rt2)
         // ModContextImpl 构造期要求 packageId 在声明快照内 ⇒ 生产「全部随包 manifest 都已投递」
-        // 的形状 = 逐 in-registry 载体把 `app/src/main/assets/mods/rt2/` 的 manifest 复制过去。
+        // 的形状 = 逐 in-registry 载体把 `app/src/main/assets-samples/mods/rt2/` 的 manifest 复制过去。
         for (packageId in ModCarrierRegistry.providers(noMarkersRoot()).map { it.first }) {
-            val manifest = File("src/main/assets/mods/rt2/$packageId.manifest")
+            val manifest = File("src/main/assets-samples/mods/rt2/$packageId.manifest")
             assertTrue("内置 RT2 manifest 缺席（先跑 generateBuiltinRt2Manifest）：${manifest.path}", manifest.isFile)
             Files.copy(manifest.toPath(), rt2.resolve(manifest.name))
         }
@@ -110,6 +110,7 @@ class ModSettingsHotTakeEffectEndToEndTest {
 
     @Test
     fun `真装配下改growthPerDay_下一个业务拍读到新值_年龄增量真变`() {
+        assumeBuiltinCarriers()
         val root = productionGameRoot()
         val store = VariableStore()
         val providers = ModCarrierRegistry.providers(noMarkersRoot())
@@ -149,6 +150,7 @@ class ModSettingsHotTakeEffectEndToEndTest {
 
     @Test
     fun `真装配下翻转showTitles_下一次adoptChild标题真变`() {
+        assumeBuiltinCarriers()
         val root = productionGameRoot()
         val providers = ModCarrierRegistry.providers(noMarkersRoot())
         val session = attach(root, VariableStore(), providers)
@@ -169,6 +171,7 @@ class ModSettingsHotTakeEffectEndToEndTest {
 
     @Test
     fun `越界坏值回落声明默认1且不崩`() {
+        assumeBuiltinCarriers()
         val root = productionGameRoot()
         val store = VariableStore()
         val providers = ModCarrierRegistry.providers(noMarkersRoot())
@@ -197,6 +200,7 @@ class ModSettingsHotTakeEffectEndToEndTest {
 
     @Test
     fun `真装配下恢复默认_下一个业务拍回落声明默认`() {
+        assumeBuiltinCarriers()
         val root = productionGameRoot()
         val store = VariableStore()
         val providers = ModCarrierRegistry.providers(noMarkersRoot())

@@ -25,16 +25,19 @@ class SettingsZoneCopyGateTest {
 
     @Test
     fun `分区标签与 Mod 档组标题三语钉住`() {
-        // 条目点名清单：四档标签 + Mod 档组标题/说明（现有 6 条）。
+        // 条目点名清单：五档标签 + Mod 档组标题/说明 + 高级披露组标题/说明（现有 9 条）。
         val keys: List<Pair<String, (SettingsStrings) -> String>> = listOf(
             "zonePortTab" to { s: SettingsStrings -> s.zonePortTab },
             "zoneEngineTab" to { s: SettingsStrings -> s.zoneEngineTab },
             "zoneModTab" to { s: SettingsStrings -> s.zoneModTab },
+            "zoneWorkshopTab" to { s: SettingsStrings -> s.zoneWorkshopTab },
             "zoneAboutTab" to { s: SettingsStrings -> s.zoneAboutTab },
             "modGroupTitle" to { s: SettingsStrings -> s.modGroupTitle },
             "modGroupSubtitle" to { s: SettingsStrings -> s.modGroupSubtitle },
+            "modAdvancedTitle" to { s: SettingsStrings -> s.modAdvancedTitle },
+            "modAdvancedHint" to { s: SettingsStrings -> s.modAdvancedHint },
         )
-        assertEquals("分区/组标题条目数变了（现有 6 条）", 6, keys.size)
+        assertEquals("分区/组标题条目数变了（现有 9 条）", 9, keys.size)
         keys.forEach { (name, getter) ->
             all.map(getter).forEach { assertTrue("$name 有一档空文案", it.isNotEmpty()) }
         }
@@ -49,6 +52,9 @@ class SettingsZoneCopyGateTest {
         assertEquals("Mod", all[0].zoneModTab)
         assertEquals("Mods", all[1].zoneModTab)
         assertEquals("Mod", all[2].zoneModTab)
+        assertEquals("工坊", all[0].zoneWorkshopTab)
+        assertEquals("Workshop", all[1].zoneWorkshopTab)
+        assertEquals("工房", all[2].zoneWorkshopTab)
         assertEquals("关于", all[0].zoneAboutTab)
         assertEquals("About", all[1].zoneAboutTab)
         assertEquals("情報", all[2].zoneAboutTab)
@@ -60,18 +66,32 @@ class SettingsZoneCopyGateTest {
         assertEquals("Mods & assets", all[1].modGroupTitle)
         assertEquals("Mod と素材", all[2].modGroupTitle)
 
-        // 重排后组说明的产品口径（d2342e7a3 改写）：三件事都得点名 —— 已装 Mod 的启停/卸载/诊断，
-        // 以及素材包、口上补丁、Mod 市场的入口。漏一件玩家就会以为本档只干一件事。
-        assertTrue("中文组说明没点诊断", all[0].modGroupSubtitle.contains("诊断"))
-        assertTrue("中文组说明没点素材入口", all[0].modGroupSubtitle.contains("素材"))
-        assertTrue("中文组说明没点口上入口", all[0].modGroupSubtitle.contains("口上"))
-        assertTrue("中文组说明没点市场入口", all[0].modGroupSubtitle.contains("市场"))
-        assertTrue("英文组说明没点诊断", all[1].modGroupSubtitle.contains("diagnose"))
-        assertTrue("英文组说明没点素材入口", all[1].modGroupSubtitle.contains("asset"))
-        assertTrue("英文组说明没点市场入口", all[1].modGroupSubtitle.contains("market"))
-        assertTrue("日文组说明没点诊断", all[2].modGroupSubtitle.contains("診断"))
-        assertTrue("日文组说明没点素材入口", all[2].modGroupSubtitle.contains("素材"))
-        assertTrue("日文组说明没点市场入口", all[2].modGroupSubtitle.contains("マーケット"))
+        // 2026-12-04 UI 收口后的组说明口径：工坊迁独立标签档、技术诊断收进档内「高级」披露组，
+        // 组说明只点两件玩家主业 —— 已装 Mod 的启停/卸载、素材包与口上补丁的导入。
+        assertTrue("中文组说明没点启停", all[0].modGroupSubtitle.contains("启停"))
+        assertTrue("中文组说明没点素材", all[0].modGroupSubtitle.contains("素材"))
+        assertTrue("中文组说明没点口上", all[0].modGroupSubtitle.contains("口上"))
+        assertTrue("英文组说明没点卸载", all[1].modGroupSubtitle.contains("uninstall"))
+        assertTrue("英文组说明没点素材", all[1].modGroupSubtitle.contains("asset"))
+        assertTrue("英文组说明没点补丁", all[1].modGroupSubtitle.contains("patch"))
+        assertTrue("日文组说明没点删除", all[2].modGroupSubtitle.contains("削除"))
+        assertTrue("日文组说明没点素材", all[2].modGroupSubtitle.contains("素材"))
+        assertTrue("日文组说明没点口上", all[2].modGroupSubtitle.contains("口上"))
+        // 工坊迁走后，组说明不许再把「逛包」写成本档主业（入口已不在本档列表里）。
+        assertFalse("中文组说明还残留市场字样", all[0].modGroupSubtitle.contains("市场"))
+        assertFalse("英文组说明还残留 market 字样", all[1].modGroupSubtitle.contains("market"))
+        assertFalse("日文组说明还残留マーケット字样", all[2].modGroupSubtitle.contains("マーケット"))
+
+        // 高级披露组：标题/说明可译条目三语互不重复 + 关键句逐字钉住。
+        assertEquals("高级组标题三语重复", 3, all.map { it.modAdvancedTitle }.distinct().size)
+        assertEquals("高级组说明三语重复", 3, all.map { it.modAdvancedHint }.distinct().size)
+        assertEquals("高级与技术诊断", all[0].modAdvancedTitle)
+        assertEquals("Advanced & diagnostics", all[1].modAdvancedTitle)
+        assertEquals("詳細・技術診断", all[2].modAdvancedTitle)
+        assertTrue("中文高级说明没点诊断导出", all[0].modAdvancedHint.contains("诊断导出"))
+        assertTrue("中文高级说明没点加载顺序", all[0].modAdvancedHint.contains("加载顺序"))
+        assertTrue("英文高级说明没点 load order", all[1].modAdvancedHint.contains("load order"))
+        assertTrue("日文高级说明没点読み込み順", all[2].modAdvancedHint.contains("読み込み順"))
     }
 
     // ------------------------------------------------------------------
@@ -106,9 +126,10 @@ class SettingsZoneCopyGateTest {
         }
 
         // 关键读数逐字钉住（换词 / 漏翻在这里红）。
-        assertEquals("已安装的 Mod", all[0].modManageTitle)
-        assertEquals("Installed mods", all[1].modManageTitle)
-        assertEquals("インストール済み Mod", all[2].modManageTitle)
+        // 2026-12-04 PLUGIN-SPLIT-1：标题收两层语义（Mod = ERB 补丁；扩展插件 = 代码包）。
+        assertEquals("已安装的 Mod 与扩展插件", all[0].modManageTitle)
+        assertEquals("Installed mods & extensions", all[1].modManageTitle)
+        assertEquals("インストール済み Mod と拡張プラグイン", all[2].modManageTitle)
         assertEquals("还没有安装任何 Mod。", all[0].modManageEmpty)
         assertEquals("No mods installed yet.", all[1].modManageEmpty)
         assertEquals("卸载", all[0].modManageUninstall)

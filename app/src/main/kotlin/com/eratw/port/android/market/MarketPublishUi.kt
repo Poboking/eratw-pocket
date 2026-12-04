@@ -2,12 +2,9 @@ package com.eratw.port.android.market
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,34 +13,27 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.min
 import com.eratw.port.android.SettingsLanguage
 import com.eratw.port.android.market.MarketPackBuilder.DraftProblem
-import com.eratw.port.android.ui.EratwButtonRow
-import com.eratw.port.android.ui.EratwDialogCard
-import com.eratw.port.android.ui.EratwFilledButton
-import com.eratw.port.android.ui.EratwGhostButton
 import com.eratw.port.android.ui.EratwInk
 import com.eratw.port.android.ui.EratwText
 import com.eratw.port.android.ui.EratwTextTone
 import com.eratw.port.android.ui.design.ShellField
-import com.eratw.port.android.ui.design.ShellFilterChip
 import com.eratw.port.android.ui.design.ShellProgress
 import com.eratw.port.android.ui.design.ShellShape
 import com.eratw.port.android.ui.design.ShellSpace
@@ -68,11 +58,12 @@ data class MarketPublishCopy(
     val fieldSummary: String,
     val fieldSourceUrl: String,
     val kindLabel: String,
-    val kindKojo: String,
-    val kindDict: String,
-    val kindTemplate: String,
-    val kindMod: String,
     val kindHint: String,
+    /** 页内分节标题：工坊整屏把表单拆成「包内文件 / 基本信息」两段，Dialog 时代没有这两条。 */
+    val sectionFiles: String,
+    val sectionBasics: String,
+    /** 从旧包改版发布时的预填提示（{0} = 旧包显示名）。 */
+    val prefillNoteFormat: String,
     val hintId: String,
     val hintVersion: String,
     val versionBumpedFormat: String,
@@ -82,6 +73,8 @@ data class MarketPublishCopy(
     val filesChosenFormat: String,
     val filesMoreFormat: String,
     val noFiles: String,
+    /** 选完之后读字节 / 解包的短句：这一段可能几秒，不给字就是「点了没反应」。 */
+    val readingFiles: String,
     val submit: String,
     val uploading: String,
     val uploadingFormat: String,
@@ -157,11 +150,11 @@ data class MarketPublishCopy(
             fieldSummary = "一句话简介（可不填）",
             fieldSourceUrl = "来源链接（可不填）",
             kindLabel = "包类型",
-            kindKojo = "口上包",
-            kindDict = "辞书·资料包",
-            kindTemplate = "模板包",
-            kindMod = "素材包",
-            kindHint = "类型要与内容一致：口上是 ERB 脚本，素材是图或音资源；选错会被审退回。",
+            kindHint = "类型要与包内内容一致：kojo-pack 收 ERB 脚本，dict-pack 收 csv / ERB 字典，" +
+            "template-pack 收模板工程，mod-pack 收图片与音频；选错会被审退回。",
+            sectionFiles = "包内文件",
+            sectionBasics = "基本信息",
+            prefillNoteFormat = "已从「{0}」带入元数据，版本已 +1",
             hintId = "小写字母、数字、点、下划线、连字符，如 my.kojo.pack",
             hintVersion = "三段数字，如 1.0.0；改了内容就升版本",
             versionBumpedFormat = "上一版是 {0}，这里已经先 +1；内容没改就改回去",
@@ -171,6 +164,7 @@ data class MarketPublishCopy(
             filesChosenFormat = "已选 {0} 个文件，共 {1}",
             filesMoreFormat = "…另有 {0} 个未列出",
             noFiles = "还没有选择文件。可以多选 .ERB / .ERH，也可以选一个已有的 zip。",
+            readingFiles = "正在读取选中的文件…",
             submit = "上传并提交审核",
             uploading = "正在上传…",
             uploadingFormat = "正在上传（共 {0}）…",
@@ -233,12 +227,12 @@ data class MarketPublishCopy(
             fieldSummary = "One-line summary (optional)",
             fieldSourceUrl = "Source URL (optional)",
             kindLabel = "Pack type",
-            kindKojo = "Scenario",
-            kindDict = "Reference pack",
-            kindTemplate = "Template",
-            kindMod = "Asset pack",
-            kindHint = "Type must match content: scenario is ERB scripts, assets are images or sounds. "
+            kindHint = "Type must match the payload: kojo-pack holds ERB scripts, dict-pack holds csv / ERB "
+                + "dictionaries, template-pack holds a template project, mod-pack holds images and audio. "
                 + "Mismatches get rejected in review.",
+            sectionFiles = "Files in this pack",
+            sectionBasics = "Details",
+            prefillNoteFormat = "Prefilled from \"{0}\"; version bumped by one",
             hintId = "lowercase, digits, dot, underscore, hyphen — e.g. my.kojo.pack",
             hintVersion = "Three numbers, e.g. 1.0.0; bump when content changes",
             versionBumpedFormat = "Last published as {0}; bumped one step here — set it back if nothing changed",
@@ -248,6 +242,7 @@ data class MarketPublishCopy(
             filesChosenFormat = "{0} files selected, {1}",
             filesMoreFormat = "{0} more not listed",
             noFiles = "Nothing selected yet. Pick several .ERB / .ERH files, or an existing zip.",
+            readingFiles = "Reading the selected files…",
             submit = "Upload for review",
             uploading = "Uploading…",
             uploadingFormat = "Uploading ({0} total)…",
@@ -315,11 +310,11 @@ data class MarketPublishCopy(
             fieldSummary = "一言紹介（任意）",
             fieldSourceUrl = "ソース URL（任意）",
             kindLabel = "パック種別",
-            kindKojo = "口上パック",
-            kindDict = "辞書・資料",
-            kindTemplate = "テンプレート",
-            kindMod = "素材パック",
-            kindHint = "種別は内容と一致させること：口上は ERB スクリプト、素材は画像や音声。不一致はレビューで差し戻されます。",
+            kindHint = "種別は中身と一致させること：kojo-pack は ERB スクリプト、dict-pack は csv / ERB 辞書、" +
+            "template-pack はテンプレート一式、mod-pack は画像と音声。不一致はレビューで差し戻されます。",
+            sectionFiles = "パック内のファイル",
+            sectionBasics = "基本情報",
+            prefillNoteFormat = "「{0}」から引き継ぎ、バージョンを +1 しました",
             hintId = "英小文字・数字・ドット・アンダースコア・ハイフン。例 my.kojo.pack",
             hintVersion = "三桁の数字。例 1.0.0（内容を変えたら上げる）",
             versionBumpedFormat = "前回は {0}。ここでは +1 済み（内容が同じなら戻してください）",
@@ -329,6 +324,7 @@ data class MarketPublishCopy(
             filesChosenFormat = "{0} 件選択、合計 {1}",
             filesMoreFormat = "ほか {0} 件は省略",
             noFiles = "まだ何も選ばれていません。.ERB / .ERH を複数、または既存の zip を選べます。",
+            readingFiles = "選んだファイルを読み込んでいます…",
             submit = "送信してレビューへ",
             uploading = "送信中…",
             uploadingFormat = "送信中（合計 {0}）…",
@@ -439,8 +435,15 @@ internal class PublishForm(prefill: MarketPackBuilder.Draft?) {
     var summary by mutableStateOf(prefill?.summary.orEmpty())
     var sourceUrl by mutableStateOf(prefill?.sourceUrl.orEmpty())
 
-    /** 包类型：预填沿用清单声明；新建默认口上包（最常见的发布物）。 */
-    var kind by mutableStateOf(prefill?.kind?.takeIf { it in MarketContract.KINDS } ?: MarketContract.KIND_KOJO)
+    /**
+     * 包类型：预填沿用清单声明；新建默认口上包（最常见的发布物）。
+     *
+     * 只认 [MarketContract.PUBLISH_KINDS] 四项——官方资源包（KIND_RESOURCE）是只下载不上传的
+     * 第五种 kind，即使有人构造出它的预填草稿，这里也当场归一回口上包，不让它进发布面。
+     */
+    var kind by mutableStateOf(
+        prefill?.kind?.takeIf { it in MarketContract.PUBLISH_KINDS } ?: MarketContract.KIND_KOJO,
+    )
 
     /** 预填来源的原始版本号（只用于把「已经 +1」这件事说清楚）。 */
     val previousVersion: String? = prefill?.version?.takeIf { bumpedPatch(it) != it }
@@ -462,197 +465,23 @@ internal class PublishForm(prefill: MarketPackBuilder.Draft?) {
         author = author.trim(),
         license = license.trim(),
         minAppVersion = minAppVersion,
-        kind = kind,
+        // kind 归一到可上传四项的单点：form.kind 被外部改写成资源包时也产不出资源包草稿。
+        kind = kind.takeIf { it in MarketContract.PUBLISH_KINDS } ?: MarketContract.KIND_KOJO,
         summary = summary.trim().ifBlank { null },
         sourceUrl = sourceUrl.trim().ifBlank { null },
     )
 }
 
-/**
- * 发布面板（作者面）。
- *
- * 与市场主体的关系：它是**叠在市场覆盖层上的一张卡**，不参与 [MarketViewModel] 的安装状态机
- * ——发布不占 `installingKey` 那把互斥锁，安装也可以照常进行。
- *
- * 三条交互口径：
- * 1. **上传中锁输入、但不锁窗**：参数会进 `pack.json`，传的过程中还能改会让人以为改了就生效；
- *    所以表单置灰，但底栏留一颗「取消上传」——弱网下几十 MB 可能传几分钟，没有出口等于卡死。
- * 2. **点上传先校验**：判定与 [MarketPackBuilder.build] 同源（[MarketDraftCheck.currentProblem]），
- *    有问题的第一条直接显示在底栏上方，而不是等端点回一句 `manifest-invalid`。
- * 3. **通道未启用时先说清楚**：底栏上方直接给 [MarketPublishCopy.offlineNote] 并禁掉上传，
- *    免得上传按钮点了只回一句「未启用」。
- *
- * 卡高跟着屏幕走（横屏可用高只有 320~420dp）：正文独占滚动、底栏钉在卡底，长错误也顶不掉按钮。
- */
-@Composable
-internal fun MarketPublishSheet(
-    copy: MarketPublishCopy,
-    files: List<MarketPackBuilder.SourceFile>,
-    state: MarketPublishState,
-    /** 构建期是否配了发布端点与口令；false = 一键上传不可用（调试包 / 未注入）。 */
-    channelReady: Boolean,
-    /** 已有 zip 解包时用来预填（作者从旧包改版发布是最常见的路径）。 */
-    prefill: MarketPackBuilder.Draft? = null,
-    actions: MarketPublishActions,
-) {
-    val form = remember(prefill) { PublishForm(prefill) }
-    val busy = state is MarketPublishState.Uploading
-    // 校验是纯函数且很便宜（几条正则 + 长度），随每次输入重算即可，不需要记住上一次结果。
-    // 表单与文件集两份判定同一来源（builder），谁有问题都算这条发布现在过不去。
-    val draft = form.toDraft()
-    val problem = MarketDraftCheck.currentProblem(draft, files)
-    // 换了一批文件（prefill 变）就把「试过一次」重置：上一批的未填提示不该跟到新表单上。
-    var submitAttempted by remember(prefill) { mutableStateOf(false) }
-    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
-    val cardMaxHeight = min(PUBLISH_CARD_MAX_HEIGHT, screenHeight * PUBLISH_CARD_HEIGHT_FRACTION)
-
-    EratwDialogCard(
-        onDismissRequest = { if (!busy) actions.onDismiss() },
-        dismissOnClickOutside = false,
-        maxWidth = PUBLISH_CARD_MAX_WIDTH,
-        maxHeight = cardMaxHeight,
-        scrollable = false,
-        immersive = false,
-    ) {
-        EratwText(text = copy.title, tone = EratwTextTone.HEADLINE)
-        EratwText(text = copy.intro, tone = EratwTextTone.NOTE)
-        Spacer(Modifier.height(ShellSpace.DialogRowGap))
-        // 表头与表单之间一条发丝线：这卡有七栏，不给一条缝，标题区和表单糊成一片。
-        Box(Modifier.fillMaxWidth().height(ShellSpace.Hairline).background(EratwInk.border()))
-        Spacer(Modifier.height(ShellSpace.CardGap))
-        // `fill = false`：内容短时卡体就短，内容长时吃满剩余高度并内部滚动。
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f, fill = false)
-                .verticalScroll(rememberScrollState()),
-        ) {
-            PublishFields(
-                copy = copy,
-                form = form,
-                busy = busy,
-                fieldError = if (submitAttempted && problem != null) problemText(copy, problem) else null,
-                errorField = problem?.field,
-            )
-            PublishFilesBlock(copy, files)
-            Spacer(Modifier.height(FIELD_GAP))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                EratwGhostButton(
-                    text = if (files.isEmpty()) copy.pickFiles else copy.rescanFiles,
-                    onClick = actions.onPickFiles,
-                    enabled = !busy,
-                )
-            }
-            PublishResultBlock(copy, state)
-        }
-        PublishGateLine(
-            copy = copy,
-            problem = problem,
-            channelReady = channelReady,
-            // 只在「点过一次上传」之后提示未填项：一打开就红一片会劝退还没填的人。
-            showProblem = submitAttempted && state is MarketPublishState.Idle,
-        )
-        Spacer(Modifier.height(ShellSpace.CardGap))
-        PublishFooter(
-            copy = copy,
-            state = state,
-            busy = busy,
-            canSubmit = files.isNotEmpty() && channelReady,
-            actions = actions,
-            onSubmit = {
-                if (problem != null) submitAttempted = true else actions.onSubmit(draft)
-            },
-        )
-    }
-}
-
-/**
- * 元数据栏 + 包类型选择（顺序 = `pack.json` 字段顺序）。
- *
- * 每栏支持把第一条问题钉到自己头上（[errorField] 命中谁谁标红）：错误离出错的地方最近，
- * 作者不用在底栏一句话里猜「到底是哪一栏」。
- */
-@Composable
-private fun PublishFields(
-    copy: MarketPublishCopy,
-    form: PublishForm,
-    busy: Boolean,
-    fieldError: String?,
-    errorField: MarketPackBuilder.DraftProblem.Field?,
-) {
-    PublishKindRow(copy = copy, form = form, busy = busy)
-    PublishField(
-        copy.fieldId, form.id, copy.hintId, !busy,
-        error = errorText(fieldError, errorField, DraftProblem.Field.ID),
-    ) { form.id = it }
-    // Decimal 而不是 Number：版本号要打两个点，纯数字键盘在多数输入法上打不出来
-    val versionHint = form.previousVersion
-        ?.let { copy.fill(copy.versionBumpedFormat, it) }
-        ?: copy.hintVersion
-    PublishField(
-        copy.fieldVersion, form.version, versionHint, !busy, KeyboardType.Decimal,
-        error = errorText(fieldError, errorField, DraftProblem.Field.VERSION),
-    ) { form.version = it }
-    PublishField(
-        copy.fieldName, form.name, "", !busy,
-        error = errorText(fieldError, errorField, DraftProblem.Field.NAME),
-    ) { form.name = it }
-    PublishField(
-        copy.fieldAuthor, form.author, "", !busy,
-        error = errorText(fieldError, errorField, DraftProblem.Field.AUTHOR),
-    ) { form.author = it }
-    PublishField(
-        copy.fieldLicense, form.license, copy.hintLicense, !busy,
-        error = errorText(fieldError, errorField, DraftProblem.Field.LICENSE),
-    ) { form.license = it }
-    PublishField(
-        copy.fieldSummary, form.summary, "", !busy,
-        error = errorText(fieldError, errorField, DraftProblem.Field.SUMMARY),
-    ) { form.summary = it }
-    PublishField(
-        copy.fieldSourceUrl, form.sourceUrl, "", !busy,
-        error = errorText(fieldError, errorField, DraftProblem.Field.SOURCE_URL),
-    ) { form.sourceUrl = it }
-}
-
 /** 该栏是否命中第一条问题；命中返回 [fieldError]，否则 null（不发红）。 */
-private fun errorText(
+internal fun errorText(
     fieldError: String?,
     errorField: MarketPackBuilder.DraftProblem.Field?,
     mine: MarketPackBuilder.DraftProblem.Field,
 ): String? = if (fieldError != null && errorField == mine) fieldError else null
 
-/** 包类型行：四枚 chip 单选（本仓「筛选项」先例 [ShellFilterChip]；选中态语义由它管）。 */
-@OptIn(ExperimentalLayoutApi::class)
+/** 已选文件：空选说明能选什么；有选包进一块内嵌面板（读数 + 前几个文件名与体积，再多就数一下）。 */
 @Composable
-private fun PublishKindRow(copy: MarketPublishCopy, form: PublishForm, busy: Boolean) {
-    EratwText(text = copy.kindLabel, tone = EratwTextTone.MUTED)
-    // FlowRow 不是美观洁癖：EN 的 "Reference pack" + "Asset pack" 一排排不下，Row 会静默溢出裁字。
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(KIND_CHIP_GAP),
-        verticalArrangement = Arrangement.spacedBy(KIND_CHIP_GAP),
-    ) {
-        val options = listOf(
-            MarketContract.KIND_KOJO to copy.kindKojo,
-            MarketContract.KIND_DICT to copy.kindDict,
-            MarketContract.KIND_TEMPLATE to copy.kindTemplate,
-            MarketContract.KIND_MOD to copy.kindMod,
-        )
-        options.forEach { (kind, label) ->
-            ShellFilterChip(
-                text = label,
-                selected = form.kind == kind,
-                onClick = { if (!busy) form.kind = kind },
-            )
-        }
-    }
-    EratwText(text = copy.kindHint, tone = EratwTextTone.MUTED)
-    Spacer(Modifier.height(FIELD_GAP))
-}
-
-/** 已选文件：空选说明能选什么；有选包进一块内嵌面板（读数 + 前几个文件名，再多就数一下）。 */
-@Composable
-private fun PublishFilesBlock(copy: MarketPublishCopy, files: List<MarketPackBuilder.SourceFile>) {
+internal fun PublishFilesBlock(copy: MarketPublishCopy, files: List<MarketPackBuilder.SourceFile>) {
     if (files.isEmpty()) {
         EratwText(text = copy.noFiles, tone = EratwTextTone.MUTED)
         return
@@ -661,8 +490,25 @@ private fun PublishFilesBlock(copy: MarketPublishCopy, files: List<MarketPackBui
         val total = MarketContract.humanBytes(files.sumOf { it.bytes.size.toLong() })
         EratwText(text = copy.fill(copy.filesChosenFormat, files.size, total), tone = EratwTextTone.NOTE)
         Spacer(Modifier.height(ShellSpace.DialogRowGap / 2))
+        // 文件名左对齐、体积右对齐成一列：作者要核的是「这几件里哪件特别大」，一串纯路径读不出来。
         files.take(FILE_PREVIEW_MAX).forEach { f ->
-            EratwText(text = "· ${f.path}", tone = EratwTextTone.MUTED)
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "· ${f.path}",
+                    color = EratwInk.textMuted(),
+                    style = ShellType.Label,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = MarketContract.humanBytes(f.bytes.size.toLong()),
+                    color = EratwInk.textDim(),
+                    style = ShellType.Label,
+                    maxLines = 1,
+                )
+            }
         }
         if (files.size > FILE_PREVIEW_MAX) {
             EratwText(
@@ -675,7 +521,7 @@ private fun PublishFilesBlock(copy: MarketPublishCopy, files: List<MarketPackBui
 
 /** 上传中 / 完成 / 失败三个回执区：进行中给进度带，终态各进一块带色带的内嵌面板。 */
 @Composable
-private fun PublishResultBlock(copy: MarketPublishCopy, state: MarketPublishState) {
+internal fun PublishResultBlock(copy: MarketPublishCopy, state: MarketPublishState) {
     when (state) {
         MarketPublishState.Idle -> Unit
         is MarketPublishState.Uploading -> {
@@ -753,7 +599,7 @@ private fun ResultPanel(rule: Color, content: @Composable ColumnScope.() -> Unit
 
 /** 卡内嵌块（空态提示、已选文件清单这类「次级面板」）：暗一档底 + 发丝描边。 */
 @Composable
-private fun InsetPanel(content: @Composable ColumnScope.() -> Unit) {
+internal fun InsetPanel(content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -765,72 +611,16 @@ private fun InsetPanel(content: @Composable ColumnScope.() -> Unit) {
     )
 }
 
-/** 底栏上方的拦截行：通道未启用 > 未填项（后者已在对应栏位上标红，这里只兜与栏无关的问题）。 */
-@Composable
-private fun PublishGateLine(
-    copy: MarketPublishCopy,
-    problem: MarketPackBuilder.DraftProblem?,
-    channelReady: Boolean,
-    showProblem: Boolean,
-) {
-    val text = when {
-        !channelReady -> copy.offlineNote
-        // 与栏无关的问题（空选 / 重复文件 / 总量超限）栏位上挂不住，落在这条；栏位问题
-        // 已经由 isError + supportingText 钉在对应栏，这里再喊一遍就是重复噪音。
-        showProblem && problem != null && problem.field == null -> problemText(copy, problem)
-        else -> null
-    }
-    if (text != null) {
-        Spacer(Modifier.height(ShellSpace.CardGap))
-        EratwText(text = text, tone = EratwTextTone.NOTE, colorOverride = EratwInk.warn())
-    }
-}
-
-/** 底栏：三态各两颗钮（永远不超过两颗，窄屏不会挤成两行）。 */
-@Composable
-private fun PublishFooter(
-    copy: MarketPublishCopy,
-    state: MarketPublishState,
-    busy: Boolean,
-    canSubmit: Boolean,
-    actions: MarketPublishActions,
-    onSubmit: () -> Unit,
-) {
-    EratwButtonRow {
-        when (state) {
-            is MarketPublishState.Uploading -> {
-                Spacer(Modifier.weight(1f))
-                // 取消在左、状态在右：正在发生的事贴着底边，能点的按钮靠外。
-                EratwGhostButton(text = copy.cancelUpload, onClick = actions.onCancelUpload)
-                EratwFilledButton(text = copy.uploading, onClick = {}, enabled = false)
-            }
-            is MarketPublishState.Done -> {
-                EratwFilledButton(text = copy.openPr, onClick = { actions.onOpenPr(state.prUrl) })
-                Spacer(Modifier.weight(1f))
-                EratwGhostButton(text = copy.closeButton, onClick = actions.onDismiss)
-            }
-            else -> {
-                EratwFilledButton(
-                    text = copy.submit,
-                    onClick = onSubmit,
-                    enabled = !busy && canSubmit,
-                )
-                Spacer(Modifier.weight(1f))
-                EratwGhostButton(text = copy.closeButton, onClick = actions.onDismiss, enabled = !busy)
-            }
-        }
-    }
-}
-
 @Composable
 @Suppress("LongParameterList")
-private fun PublishField(
+internal fun PublishField(
     label: String,
     value: String,
     hint: String,
     enabled: Boolean,
     keyboard: KeyboardType = KeyboardType.Text,
     error: String? = null,
+    modifier: Modifier = Modifier,
     onChange: (String) -> Unit,
 ) {
     OutlinedTextField(
@@ -854,7 +644,7 @@ private fun PublishField(
             capitalization = KeyboardCapitalization.None,
             autoCorrectEnabled = false,
         ),
-        modifier = Modifier.fillMaxWidth().padding(bottom = FIELD_GAP),
+        modifier = modifier.fillMaxWidth().padding(bottom = FIELD_GAP),
     )
 }
 
@@ -896,12 +686,3 @@ private const val MAX_VERSION_SEGMENT = 999_999_999
 private const val FILE_PREVIEW_MAX = 5
 
 private val FIELD_GAP = 8.dp
-
-/** kind 行四枚 chip 之间的缝（比栏间距窄一档：一排档位是一个语义组）。 */
-private val KIND_CHIP_GAP = 6.dp
-
-private val PUBLISH_CARD_MAX_WIDTH = 620.dp
-
-/** 卡高硬上限；实际取 `min(它, 屏高 × [PUBLISH_CARD_HEIGHT_FRACTION])`（横屏可用高很小）。 */
-private val PUBLISH_CARD_MAX_HEIGHT = 720.dp
-private const val PUBLISH_CARD_HEIGHT_FRACTION = 0.92f

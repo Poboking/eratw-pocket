@@ -97,6 +97,12 @@ object EratwInk {
     /** 素材与补丁：低饱和铜金 —— 与告警橙同暖调但更暗，读起来是「素材」不是「出错」。 */
     fun zoneModArgb(): Int = 0xFFD6A96B.toInt()
 
+    /**
+     * 创意工坊：低饱和樱粉 —— 与铜金（Mod）同属暖调但色相拉开一档，逛包与改素材
+     * 在标签条上能一眼分出是两块不同的目的地。
+     */
+    fun zoneWorkshopArgb(): Int = 0xFFE6A0B8.toInt()
+
     /** 关于与反馈：主绿的亮档，读起来是「信息」而不是「可改的选项」。 */
     fun zoneAboutArgb(): Int = 0xFF9FC79F.toInt()
 
@@ -300,6 +306,8 @@ object EratwInk {
     fun zoneEngine(): Color = Color(zoneEngineArgb())
 
     fun zoneMod(): Color = Color(zoneModArgb())
+
+    fun zoneWorkshop(): Color = Color(zoneWorkshopArgb())
 
     fun zoneAbout(): Color = Color(zoneAboutArgb())
 

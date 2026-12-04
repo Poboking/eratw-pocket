@@ -97,7 +97,12 @@ class ModRt2WriteWiringTest {
         assertTrue("桥成功分支必须判 Ok", bridgeWork.contains("MarketBridgeOutcome.Ok"))
         assertTrue("桥成功必须置重开标记（与 SAF 导入同一侧面出口）", bridgeWork.contains("setModRestartPending"))
         val chainFinished = bodyOf(settings, "private fun marketInstallOkFinished(")
-        assertTrue("一键更新链成功必须置重开标记", chainFinished.contains("setModRestartPending"))
+        assertTrue(
+            "装库成功必须经更新链判定（重开标记的落点随 HOTKOJO 移进链内）",
+            chainFinished.contains("marketUpdateChainOutcome("),
+        )
+        val chain = bodyOf(settings, "private fun marketUpdateChainOutcome(")
+        assertTrue("一键更新链成功必须置重开标记", chain.contains("setModRestartPending"))
     }
 
     @Test
@@ -107,6 +112,17 @@ class ModRt2WriteWiringTest {
         assertTrue(
             "忙拒必须给玩家可辨结果（bridgeRejectedRt2Busy → 状态行），不能只留日志",
             entry.contains("bridgeRejectedRt2Busy("),
+        )
+        assertTrue("忙拒仍要留日志归属（闸的 owner）", entry.contains("写闸被"))
+    }
+
+    @Test
+    fun `口上导入被写闸拒绝时必须上屏一句`() {
+        val settings = sourceOf("SettingsActivity.kt")
+        val entry = bodyOf(settings, "private fun runModImport(")
+        assertTrue(
+            "忙拒必须给玩家可辨结果（runImportRejectedRt2BusyFormat → Toast），不能只留日志",
+            entry.contains("runImportRejectedRt2BusyFormat"),
         )
         assertTrue("忙拒仍要留日志归属（闸的 owner）", entry.contains("写闸被"))
     }

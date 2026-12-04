@@ -95,6 +95,16 @@ internal object StrictModeGuard {
     fun policyFor(isDebug: Boolean): StrictModePolicy =
         if (isDebug) StrictModePolicy.DETECT_AND_LOG else StrictModePolicy.DISABLED
 
+    /**
+     * 按**当前构建**取哨兵策略 —— 唯一入口，调用点不再自己拼「debug 且不是诊断包」的判据。
+     *
+     * 诊断包（`eratwDiag`，包名 `.diag`）虽然 `debuggable=true`，但它是取证现场：要的是安静的
+     * 事件序列，不是 UI 线程磁盘读的违规日志噪声。判据只在这里写一次，将来加第三档只改本函数
+     * （同 AGENTS 铁律 11 的口径：判据不许散落到各调用点）。
+     */
+    fun policyForCurrentBuild(): StrictModePolicy =
+        policyFor(BuildConfig.DEBUG && !BuildConfig.APPLICATION_ID.endsWith(".diag"))
+
     // ------------------------------------------------------------------
     // 侦测项（从 detectAll 里逐项挑出来；字符串就是 Android 侧的落地开关名）
     // ------------------------------------------------------------------

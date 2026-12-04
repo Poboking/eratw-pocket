@@ -39,6 +39,15 @@ object MarketPublishSession {
     /** 从已有 zip 解包时带出来的元数据（表单初值）；散文件发布时为 null。 */
     var prefill by mutableStateOf<MarketPackBuilder.Draft?>(null)
 
+    /**
+     * 正在读选中的文件（SAF 流读 / 解 zip）。
+     *
+     * 单独一格而不是塞进 [state]：读文件不是发布状态机的一档（没上传、没结果），但它是玩家
+     * 按下「选择文件」之后那几秒的唯一反馈——几 MB 的 zip 解包、几十份 ERB 逐份读都会占住
+     * 后台线程，界面上不给字就只剩「点了没反应」。
+     */
+    var reading by mutableStateOf(false)
+
     /** 发布流程状态（空闲 / 上传中 / 成功 / 失败 / 已取消）。 */
     var state by mutableStateOf<MarketPublishState>(MarketPublishState.Idle)
 
@@ -62,6 +71,7 @@ object MarketPublishSession {
         state = MarketPublishState.Idle
         files = emptyList()
         prefill = null
+        reading = false
     }
 
     /** 宿主重建时是否要把面板自动弹回来（上传中 / 有回执没看，都不能静默吞掉）。 */

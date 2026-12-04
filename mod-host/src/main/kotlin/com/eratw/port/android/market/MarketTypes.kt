@@ -271,7 +271,29 @@ object MarketContract {
      * mod-pack 条目；自建端点（GitHub 系）不受影响。
      */
     const val KIND_MOD = "mod-pack"
-    val KINDS: List<String> = listOf(KIND_KOJO, KIND_DICT, KIND_TEMPLATE, KIND_MOD)
+
+    /**
+     * 官方素材包（资源包）：第五种 kind，**只下载、不上传**。
+     *
+     * 真文件托管在 GitHub Release，索引由注册表 CI 以外链条目发布；客户端安装走专用流式链
+     * ——下载落 cache、整包 sha256 对账、再交给 ResourcePackStore 导入游戏——不进市场库、
+     * 不走口上包桥。本常量必须进 [KINDS]，否则索引解析的 kind 闸（MarketVerifierImpl
+     * 与 MarketFields）会把外链条目整条拒掉。
+     *
+     * 上传面另用 [PUBLISH_KINDS]：那个封闭集恒为四项，绝不加入本 kind。
+     */
+    const val KIND_RESOURCE = "resource-pack"
+
+    /** 索引解析放行的全部 kind（含只下载不上传的 [KIND_RESOURCE]）。 */
+    val KINDS: List<String> = listOf(KIND_KOJO, KIND_DICT, KIND_TEMPLATE, KIND_MOD, KIND_RESOURCE)
+
+    /**
+     * 作者发布面与本地 draft check 的封闭 kind 集：刻意**不含** [KIND_RESOURCE]。
+     *
+     * 这样即使有人构造出 resource-pack 草稿，客户端也会在 kind 闸当场拒；Worker 侧
+     * KINDS 同为四项，双向堵死玩家上传素材包的可能。
+     */
+    val PUBLISH_KINDS: List<String> = listOf(KIND_KOJO, KIND_DICT, KIND_TEMPLATE, KIND_MOD)
 
     /** 市场在应用数据区的根目录名：`<filesDir>/market`。 */
     const val DIR_NAME = "market"

@@ -199,7 +199,7 @@ class ModDisabledSettingsAuditTest {
         val rt2 = root.resolve("mods").resolve("rt2")
         Files.createDirectories(rt2)
         for (packageId in ModCarrierRegistry.providers(noMarkersRoot()).map { it.first }) {
-            val manifest = File("src/main/assets/mods/rt2/$packageId.manifest")
+            val manifest = File("src/main/assets-samples/mods/rt2/$packageId.manifest")
             assertTrue("内置 RT2 manifest 缺席：${manifest.path}", manifest.isFile)
             Files.copy(manifest.toPath(), rt2.resolve(manifest.name))
         }
@@ -226,6 +226,7 @@ class ModDisabledSettingsAuditTest {
 
     @Test
     fun `本会话中途停用后改设置_热通知不兑现_重开一局才生效`() {
+        assumeBuiltinCarriers()
         val root = productionGameRoot()
         val rt2 = rt2Of(root)
         val familyPkg = FamilyDeclarations.PACKAGE_ID

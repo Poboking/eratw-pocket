@@ -461,6 +461,16 @@ class GameHost(
     internal var graphicsWiring: GraphicsWiring? = null
         private set
 
+    /**
+     * 渲染桥代际：每次 [attachConsoleFeed] 挂桥 +1。
+     *
+     * 退出清场在 VM 线程时只能把「摘桥 + 清视口回调」投到 UI 队列；若新会话先 post 了
+     * attach、旧清场 Runnable 后到，旧 Runnable 会把**新会话刚挂上的**图形层与回调摘掉
+     * （QUIT 后立刻重开 = 黑屏）。清场 Runnable 捕获投递时的代际，执行前核对「当前仍是
+     * 自己那一代」才动手 —— 只摘自己那一代引用，绝不越代清场。
+     */
+    private val renderBridgeGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+
     @Volatile
     var heartbeat: Heartbeat? = null
 
@@ -1163,6 +1173,12 @@ class GameHost(
         } catch (e: InputSinkClosedException) {
             Log.i(TAG, "输入队列已关闭，脚本线程退出")
         } catch (t: Throwable) {
+            // 堆耗尽先于 A1 判据分流：OOM 的收口不许再走会大量分配的完整报告路径
+            // （见 handleHeapExhaustion 的 KDoc）；其余异常照旧由 A1 分级。
+            if (!closed && t.findLastCauseOfType<OutOfMemoryError>() != null) {
+                handleHeapExhaustion(t, trace, keepSession = false)
+                return
+            }
             // A1 分级：同一 catch 承接装载期与执行期两种相位，判据单一来源（RuntimeFaultActionTest
             // 钉判据函数 + 源码哨兵钉接线）；handleLoadOrRuntimeFault 内的 closed 首查保留兜底。
             when (runtimeFaultAction(closed, pumpEntered, t)) {
@@ -1510,6 +1526,52 @@ class GameHost(
     }
 
     /**
+     * 堆耗尽的专用收口（最小分配路径）。
+     *
+     * 与 [handleLoadOrRuntimeFault] 的差别只在**分配预算**，不在判性：OOM 时堆已见底，
+     * `describe()` 的堆栈摘要、`trace.summaryLines()`、死循环现场转储、`ErrorReportCollector`
+     * 的完整采集都可能在低内存下再抛一次 OOM，直接把进程带走（玩家只看到闪退、无报告）。
+     * 这里只做三件不依赖大分配的事：
+     *
+     * 1. 用已有堆采样 + 乙族同一格式化源拼失败屏文案（[heapOomText]）；
+     * 2. 记一条 Logcat（异常本体仍留档，但不上屏、不做堆栈摘要）；
+     * 3. 尝试写最小错误报告 —— 二次 OOM 只丢报告，不再打断收口。
+     *
+     * 会话释放仍交给 [shutdownForExit]（启动期）或保留给玩家回标题（执行期），
+     * 判性与 [HeapFailureStage.LOAD_OOM] 的兼容档重试口径保持一致。
+     *
+     * @param trace 装载采样（执行期路径可能为 null，退回 Runtime 现值）
+     * @param keepSession true = 执行期（回到标题失败族，会话保留），false = 启动失败（释放会话）
+     */
+    private fun handleHeapExhaustion(t: Throwable, trace: LoadTrace?, keepSession: Boolean) {
+        val peak = trace?.let { runCatching { it.peakHeap() }.getOrNull() }
+        val runtime = Runtime.getRuntime()
+        val text = runCatching {
+            heapOomText(
+                peakMiB = peak?.usedMiB
+                    ?: bytesToMiB(runtime.totalMemory() - runtime.freeMemory()),
+                maxMiB = trace?.maxMiB() ?: bytesToMiB(runtime.maxMemory()),
+                stage = peak?.stage,
+                oomDetail = oomDetail(t),
+            )
+        }.getOrElse { BootFailures.HEAP_SHORTAGE_TEXT }
+        recordFailure(
+            kind = if (keepSession) FailureScreenKind.IN_GAME else FailureScreenKind.LOAD,
+            text = text,
+            heapStage = HeapFailureStage.LOAD_OOM,
+        )
+        Log.e(TAG, "堆耗尽收口（最小分配路径）：$text", t)
+        // 只走最小退化报告：完整采集在 OOM 状态下会再分配、再抛 OOM（报告与进程一起没）。
+        runCatching {
+            ErrorReportCollector.collectMinimalOnly(view.context, "堆不足", t)?.let { file ->
+                lastReportFile = file
+                ErrorReportUploader.uploadPendingAsync(view.context)
+            }
+        }.onFailure { Log.w(TAG, "堆耗尽：最小退化报告未落盘（继续收口）", it) }
+        if (!keepSession) shutdownForExit()
+    }
+
+    /**
      * 装载/运行的异常收口（VM 线程）。关闭协议的 VM 侧出口：**首查 [closed]** ——
      * 宿主已 [close] 时，中断 / 关输入队带来的异常是正常退出，静默返回、一步资源都不碰
      * （释放权在 UI 线程的 [shutdownForExit]，所有权分界见 [close] 的 KDoc）。
@@ -1839,6 +1901,7 @@ class GameHost(
         wireSaveMemoryReclaim(fresh)
         wireCorpusNativeMethods(fresh)
 
+
         // B3（2026-11-26）：mod attach 前移到 prefillSharpLinks **之前** —— mod 的
         // FunctionApi.override（显式覆盖宿主内建）必须在装载趟裁决之前进注册终表，
         // 否则常量名 CALLSHARP 行联结期已绑死宿主本体，覆盖永远不生效（残疾）。
@@ -1976,13 +2039,21 @@ class GameHost(
     internal class GraphicsWiring(val layer: GraphicsLayer, val frames: SpriteBitmapSource)
 
     private fun attachConsoleFeed(fresh: GameSession, gfx: GraphicsWiring, screen: ConsoleScreen) {
+        val generation = renderBridgeGeneration.incrementAndGet()
         bootTrace?.mark("boot.控制台挂载")
         view.attachGraphics(gfx.layer, gfx.frames)
         runCatching { gfx.frames.setDecodeReadyListener(view::onGraphicResourceReady) }
         view.attachAnimeRepaint(gfx.frames::animeRepaintIntervalMs)
 
         val metrics = view.cellMetrics()
-        val maxImageWidth = (view.windowColumns() * metrics.cellPixelWidth).toInt()
+        // 图片带可用宽：乘积累加可能饱和到 Integer.MAX_VALUE（极端字号/列数），
+        // 再作为 bandAvailWidthPx 传下去会把排版推成不可能满足的宽度。夹进 View 实际宽。
+        val bandWidthPx = view.windowColumns().toFloat() * metrics.cellPixelWidth
+        val maxImageWidth = if (bandWidthPx.isFinite() && bandWidthPx >= 1f) {
+            bandWidthPx.toInt().coerceIn(1, view.width.coerceAtLeast(1))
+        } else {
+            1
+        }
         val sinkColumns = fresh.console.clientWidth
         val feedScreen = if (
             ViewportReflowChain.needsScreenAlignOnReattach(liveReflow, screen.clientWidth, sinkColumns)
@@ -2013,7 +2084,9 @@ class GameHost(
         )
 
         if (liveReflow) {
-            view.onViewportChange = { cols, rows, widthPx, heightPx, fontPx ->
+            view.onViewportChange = viewport@{ cols, rows, widthPx, heightPx, fontPx ->
+                // 旧代会话的迟到回调不许重排新会话（清场代际同源，见 renderBridgeGeneration）。
+                if (renderBridgeGeneration.get() != generation) return@viewport
                 val outcome = runCatching {
                     ViewportReflowChain.run(
                         closed = closed,
@@ -2254,6 +2327,11 @@ class GameHost(
      * CodeEE 在判据里落 LOAD_FAULT 支，与主泵 drive 的重抛同一条路。
      */
     private fun handleBackToTitleRuntimeFault(t: Throwable) {
+        if (!closed && t.findLastCauseOfType<OutOfMemoryError>() != null) {
+            // 执行期堆耗尽：同样走最小分配收口，但会话保留（玩家仍停在错误屏可回标题）。
+            handleHeapExhaustion(t, lastTrace, keepSession = true)
+            return
+        }
         when (runtimeFaultAction(closed, pumpEntered = true, t)) {
             RuntimeFaultAction.SUPPRESS_BY_CLOSE ->
                 Log.i(TAG, "回到标题途中宿主关闭，静默收口（${t.message ?: t.javaClass.simpleName}）")
@@ -2848,20 +2926,31 @@ class GameHost(
         if (!assembly.ok) {
             Log.w(TAG, "NativePlugin 启用集合含未知 id：${assembly.unknownIds}（已忽略，清单未登记）")
         }
-        // 先给未启用插件打缺席位，再登记启用插件的适配器：装载趟预填此前严格保持此序，
-        // 缺席位必须先于任何 register 定型（PluginPolicyCatalogTest 钉的顺序不变量）。
-        val absent = assembly.absentMethods.toMutableList()
-        registry.markPolicyAbsent(absent)
+        // 只登记启用插件的适配器（2026-12-04 解耦重构：缺席位哨兵已删——ERB 禁载是编译期
+        // 独立机制 specs/erb-disable.list，被禁脚本不进 .erbc，运行期不产生缺席需求；
+        // 未注册名字统一走官方缺插件形态，见 StatementExecutor.resolveSharpMethod）。
         assembly.activePlugins.forEach { plugin ->
             plugin.nativeMethods.forEach { name ->
                 val adapter = nativePluginMethods[name]
                 if (adapter != null) {
                     registry.register(name, adapter)
                 } else {
-                    if (name !in absent) absent.add(name)
-                    registry.markPolicyAbsent(listOf(name))
-                    Log.w(TAG, "NativePlugin ${plugin.id} 已启用但缺 $name 适配器：该语句静默空转")
+                    Log.w(TAG, "NativePlugin ${plugin.id} 已启用但缺 $name 适配器：该语句走官方缺插件形态")
                 }
+            }
+        }
+        // 哨兵闭环的运行期一侧（PLUGIN-ENABLE-1 闸 3 的补位）：编译期把 CONST 折成哨兵值后，
+        // 这里核对运行期真实拿到的常量表。两个折叠面（ParamConsts.strs / dimParseConfig）漏一个，
+        // 或 erbc 用了别的启用档重编，都会在下面点名 —— 而不是让玩家只看到「入口没出现」。
+        // 常量表键是大写归一（`模型Key` ⇒ `模型KEY`），与 NativePluginData 的投影同口径。
+        NativePluginData.ENABLED_CONST_OVERRIDES.forEach { (name, value) ->
+            val actual = session.globalDimInstall.strConstants[name]
+            if (actual != value) {
+                Log.w(
+                    TAG,
+                    "NativePlugin 哨兵未生效：$name 期望 $value / 实际 ${actual ?: "(缺)"}" +
+                        " —— 语料入口判据不会打开（用启用档重编 erbc，见 preflight_native_plugins）",
+                )
             }
         }
         // C 档宿主 UI（HYBRID-OPEN-W4B B4）：CALLSHARP 的 ANDROID_UI 落到 NativeUiGate →
@@ -2878,8 +2967,7 @@ class GameHost(
         )
         Log.i(
             TAG,
-            "CALLSHARP 本地方法表：启用 ${assembly.activePlugins.map { it.id }} · " +
-                "注册 ${registry.names()} · 策略禁用 $absent",
+            "CALLSHARP 本地方法表：启用 ${assembly.activePlugins.map { it.id }} · 注册 ${registry.names()}",
         )
     }
 
@@ -3104,11 +3192,20 @@ class GameHost(
      */
     private fun shutdownForExit() {
         runCatching {
+            // 只摘**自己那一个图形层**的桥。不能用代际计数器：清场先投递、同一会话的
+            // `attachConsoleFeed` 后跑起来时，attach 会把代际推大，清场到点误判成旧代而
+            // 空转，死会话的桥就留在视图上。图形层实例是跨会话唯一的归属凭据（见
+            // `CanvasConsoleView.attachedGraphicsLayer` 的 KDoc）。同时捕获投递时的视图：
+            // 接回换了 Activity 时，迟到清场只作用于它投递到的那张旧视图。
+            val targetView = view
+            val owner = graphicsWiring?.layer
             val clear = Runnable {
-                view.onViewportChange = null
-                view.detachGraphics()
+                if (owner != null && targetView.attachedGraphicsLayer() === owner) {
+                    targetView.onViewportChange = null
+                    targetView.detachGraphics()
+                }
             }
-            if (isMainThread()) clear.run() else view.post(clear)
+            if (isMainThread()) clear.run() else targetView.post(clear)
         }.onFailure { Log.w(TAG, "退出清场：摘渲染桥/视口回调失败（继续收后面的）", it) }
 
         runCatching { graphicsWiring?.frames?.close() }
@@ -3624,7 +3721,10 @@ class GameHost(
             return try {
                 worker.join(boundMs)
                 !worker.isAlive
-            } catch (ignored: InterruptedException) {
+            } catch (interrupted: InterruptedException) {
+                // 中断状态被消费掉会让后续 join / 等锁 / 可中断操作全部失去语义：
+                // 恢复标志，并把「被中断」与「join 超时」都如实报成未收口（调用方只记警告）。
+                Thread.currentThread().interrupt()
                 false
             }
         }

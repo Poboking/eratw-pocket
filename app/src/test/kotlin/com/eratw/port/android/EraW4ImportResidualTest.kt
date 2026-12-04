@@ -107,12 +107,12 @@ class EraW4ImportResidualTest {
 
     // ---- 既有路径反向证明（收口不触碰面） ----
 
-    /** UTF-8 BOM 不加分支：EF BB BF 走严格 UTF-8 解，首字符 U+FEFF 保留（由 firstFunctionNameOf 剥）。 */
+    /** UTF-8 BOM 与 core-vm 主装载链同口径显式剥掉（不再靠首函数名 trimStart 兜）。 */
     @Test
-    fun decode_utf8Bom保持既有路径首字符U_FEFF不剥() {
+    fun decode_utf8Bom与core_vm同口径显式剥掉() {
         val bytes = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) +
             "PRINTFORM 口上\n".toByteArray(Charsets.UTF_8)
-        assertEquals("\uFEFFPRINTFORM 口上\n", ModSourceCodec.decode(bytes))
+        assertEquals("PRINTFORM 口上\n", ModSourceCodec.decode(bytes))
     }
 
     /** 无 BOM 合法 UTF-8：直解（既有行为，ModImportControllerTest 同款钉面）。 */

@@ -45,7 +45,13 @@ internal object PluginConfigPanels {
         else -> error("插件 $id 未映射展示名（补三语文案键）")
     }
 
-    /** 插件 id → 该插件的配置面；未登记的插件不渲染配置区（只显示名字）。 */
+    /**
+     * 插件 id → 该插件的配置面。
+     *
+     * 未登记专属面板的插件走 [GenericExtensionPanel] 兜底（按清单 `configFields` 出只读说明），
+     * **不再静默空白** —— 装了扩展却什么都没有，玩家会判成「扩展坏了」。
+     * 新增扩展要专属交互时，在这里加一行 + 用 [ExtensionSection]/[ExtensionField] 组装。
+     */
     @Composable
     fun Panel(
         plugin: NativePluginDescriptor,
@@ -55,6 +61,7 @@ internal object PluginConfigPanels {
     ) {
         when (plugin.id) {
             NATIVE_PLUGIN_AI_CHAT -> AiChatSettingsCard(plugin, lang, host, scope)
+            else -> GenericExtensionPanel(plugin, lang)
         }
     }
 }

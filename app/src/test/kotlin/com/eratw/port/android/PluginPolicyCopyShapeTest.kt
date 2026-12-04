@@ -5,9 +5,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * [PluginPolicyCopy]（插件策略域**通用**三语表）的形状闸——判据复用 [CopyShapeGate]。
+ * [PluginPolicyCopy]（插件装配域**通用**三语表）的形状闸——判据复用 [CopyShapeGate]。
  *
- * 本表现在只放「通用」文案（卡标题 / 缺省档说明 / 启用档说明 / 禁载状态词）；
+ * 本表现在只放「通用」文案（卡标题 / 启用说明）；2026-12-04 解耦重构后禁载文案
+ * （intro/disabled）已删——禁载是编译期主人显式配置，运行期设置页不展示。
  * 插件专属文案按插件分段（[AiChatCopy]），各自的形状闸是 `AiChatCopyShapeTest`。
  * 这条分界就是本测试存在的意义：谁往通用表里塞插件专属键，这里的计数立刻红。
  */
@@ -19,16 +20,13 @@ class PluginPolicyCopyShapeTest {
     private val keys: Map<String, KProperty1<PluginPolicyCopy, String>> = mapOf(
         "title" to PluginPolicyCopy::title,
         "intro" to PluginPolicyCopy::intro,
-        // 启用档（禁载表为空）替换 intro 的说明，防「已整体禁载」下面空无一物再接配置卡。
-        "introActive" to PluginPolicyCopy::introActive,
-        "disabled" to PluginPolicyCopy::disabled,
     )
 
     @Test
     fun `三档条目数相等且与显式键清单对账`() {
-        // data class 的 toString 逐个列构造属性：1 个 lang + 4 条键 = 5 个 '='。
-        assertEquals(4, keys.size)
-        CopyShapeGate.assertKeyCount("PluginPolicyCopy", copies, keys, expectedPerCopy = 5)
+        // data class 的 toString 逐个列构造属性：1 个 lang + 2 条键 = 3 个 '='。
+        assertEquals(2, keys.size)
+        CopyShapeGate.assertKeyCount("PluginPolicyCopy", copies, keys, expectedPerCopy = 3)
     }
 
     @Test

@@ -333,67 +333,97 @@ class ResourcePackStore(private val gameRoot: File) {
             val bgmOutside = ArrayList<String>()
             val emptyCsv = ArrayList<String>()
 
-            var seen = 0
-            for (entry in reader.entries) {
-                if (entry.isDirectory) continue
-                seen++
-                if (seen > MAX_ENTRIES) {
-                    error = "条目数超过上限 $MAX_ENTRIES，后续条目未导入"
-                    break
+            // 入口闸：单条上限 / 本批额度 / 越界都在这判掉，写盘那段只做「成功或失败」。
+            fun gate(entry: PackEntry, name: String): EntryGate = when {
+                entry.size > MAX_ENTRY_BYTES -> {
+                    skip(entry.name, "单个文件超过 ${MAX_ENTRY_BYTES / MIB} MiB")
+                    EntryGate.SKIP
                 }
+                // 额度耗尽后不再逐条试写：entry.size 可能撒谎（-1/0），只靠 extractEntry
+                // 的预算会把后面每一张图都记成「跳过」并空转整本目录。
+                bytes >= MAX_TOTAL_BYTES || bytes + maxOf(entry.size, 0) > MAX_TOTAL_BYTES -> {
+                    error = "解包总量超过 ${MAX_TOTAL_BYTES / MIB} MiB 上限，后续条目未导入"
+                    EntryGate.EXHAUSTED
+                }
+                !isInsideGameRoot(File(gameRoot, name)) -> {
+                    skip(entry.name, "目标路径越出游戏目录")
+                    EntryGate.SKIP
+                }
+                else -> EntryGate.OK
+            }
+
+            // 单条落盘（原子写 → 计数 / 结构体检）：主循环与「索引最后落盘」的第二趟共用，
+            // 返回 false = 整批额度已尽，外层必须停。
+            fun writeOne(entry: PackEntry, name: String): Boolean =
+                when (gate(entry, name)) {
+                    EntryGate.EXHAUSTED -> false
+                    EntryGate.SKIP -> true
+                    EntryGate.OK -> {
+                        val target = File(gameRoot, name)
+                        val existed = target.isFile
+                        val budget = minOf(MAX_ENTRY_BYTES, MAX_TOTAL_BYTES - bytes)
+                        var failure: String? = null
+                        val written = try {
+                            extractEntry(entry.open(), target, budget)
+                        } catch (e: IOException) {
+                            failure = e.message ?: "写入失败"
+                            0L
+                        }
+                        val problem = failure
+                        if (problem != null) {
+                            skip(entry.name, problem)
+                        } else {
+                            bytes += written
+                            installed++
+                            if (existed) overwritten++
+                            roots += name.substringBefore('/')
+                            // 结构体检只看落盘成功的条目：被上限挡掉的不算「已导入」。
+                            if (isInsideBackgroundDir(name)) {
+                                when (extensionOf(name)) {
+                                    "csv" -> {
+                                        backgroundCsv = true
+                                        if (written == 0L) emptyCsv += name
+                                    }
+                                    in IMAGE_EXTENSIONS -> backgroundImage = true
+                                }
+                            }
+                            if ((profile == PackProfile.STANDARD || profile == PackProfile.MIXED) &&
+                                isBgmOutsideGameBgm(name)
+                            ) {
+                                bgmOutside += name
+                            }
+                        }
+                        true
+                    }
+                }
+
+            val files = reader.entries.filterNot { it.isDirectory }
+            if (files.size > MAX_ENTRIES) {
+                error = "条目数超过上限 $MAX_ENTRIES，后续条目未导入"
+            }
+            val deferredIndex = ArrayList<Pair<PackEntry, String>>()
+            for (entry in files.take(MAX_ENTRIES)) {
                 // BGM 画像包里只有 mp3 会被游戏播放：说明 txt / 0 字节占位不该落进 sound/，
                 // 也不该逐条算「跳过」（官方 BGM 包 127 个占位会把正常导入读成失败）。
                 if (!profileAccepts(layout.profile, entry.name)) {
                     ignored++
-                    continue
-                }
-                val name = routeEntry(entry.name, layout)
-                if (name == null) {
-                    skip(entry.name, skipReason(entry.name, layout.profile))
-                    continue
-                }
-                val entrySize = entry.size
-                if (entrySize > MAX_ENTRY_BYTES) {
-                    skip(entry.name, "单个文件超过 ${MAX_ENTRY_BYTES / MIB} MiB")
-                    continue
-                }
-                // 额度耗尽后不再逐条试写：entry.size 可能撒谎（-1/0），只靠 extractEntry
-                // 的预算会把后面每一张图都记成「跳过」并空转整本目录。
-                if (bytes >= MAX_TOTAL_BYTES || bytes + maxOf(entrySize, 0) > MAX_TOTAL_BYTES) {
-                    error = "解包总量超过 ${MAX_TOTAL_BYTES / MIB} MiB 上限，后续条目未导入"
-                    break
-                }
-                val target = File(gameRoot, name)
-                if (!isInsideGameRoot(target)) {
-                    skip(entry.name, "目标路径越出游戏目录")
-                    continue
-                }
-                val existed = target.isFile
-                val budget = minOf(MAX_ENTRY_BYTES, MAX_TOTAL_BYTES - bytes)
-                val written = try {
-                    extractEntry(entry.open(), target, budget)
-                } catch (e: IOException) {
-                    skip(entry.name, e.message ?: "写入失败")
-                    continue
-                }
-                bytes += written
-                installed++
-                if (existed) overwritten++
-                roots += name.substringBefore('/')
-                // 结构体检只看落盘成功的条目：被上限挡掉的不算「已导入」。
-                if (isInsideBackgroundDir(name)) {
-                    when (extensionOf(name)) {
-                        "csv" -> {
-                            backgroundCsv = true
-                            if (written == 0L) emptyCsv += name
-                        }
-                        in IMAGE_EXTENSIONS -> backgroundImage = true
+                } else {
+                    val name = routeEntry(entry.name, layout)
+                    if (name == null) {
+                        skip(entry.name, skipReason(entry.name, layout.profile))
+                    } else if (isBackgroundIndex(name)) {
+                        // 背景图索引 CSV 延到最后写：导入被打断（取消 / 上限 / 掉电）时宁可
+                        // 没有索引——游戏只是不显示新图；不能留下「索引已写、图片没写全」，
+                        // 那会让背景开成对不上文件的空白。
+                        deferredIndex += entry to name
+                    } else if (!writeOne(entry, name)) {
+                        break
                     }
                 }
-                if ((profile == PackProfile.STANDARD || profile == PackProfile.MIXED) &&
-                    isBgmOutsideGameBgm(name)
-                ) {
-                    bgmOutside += name
+            }
+            if (error == null) {
+                for ((entry, name) in deferredIndex) {
+                    if (!writeOne(entry, name)) break
                 }
             }
             for (path in bgmOutside) {
@@ -1360,6 +1390,10 @@ class ResourcePackStore(private val gameRoot: File) {
         private fun isInsideBackgroundDir(path: String): Boolean =
             path.startsWith("$RESOURCES_DIR/$BACKGROUND_DIR/")
 
+        /** 背景图目录里的 CSV 索引：批量导入时这一条必须最后落盘（见 [install] 的延后写）。 */
+        private fun isBackgroundIndex(path: String): Boolean =
+            isInsideBackgroundDir(path) && extensionOf(path) == "csv"
+
         /**
          * 落进 `sound/` 却不在 `sound/游戏bgm/` 下的音频：游戏按地点在 `游戏bgm/<地点>/`
          * 取曲，这种文件不会作为 BGM 播放（`FunctionIdentifier.cs:2622`、`:2691`）。
@@ -1439,6 +1473,9 @@ class ResourcePackStore(private val gameRoot: File) {
 
 /** 素材包压缩格式：zip 走 JDK 自带 ZipFile，7z 走 commons-compress。 */
 private enum class PackFormat { ZIP, SEVEN_ZIP }
+
+/** 单条投放的入口闸结果：[SKIP] 记一条跳过继续，[EXHAUSTED] 整批停写。 */
+private enum class EntryGate { OK, SKIP, EXHAUSTED }
 
 /**
  * 进度回调的**节流壳**：同一批导出的调用点只管给读数，这里决定「多久放行一次」。

@@ -33,9 +33,9 @@ class ModChainAssetPairTest {
     /** 仓库真实资产目录：候选按 Gradle 测试工作目录的三种落位逐个试。 */
     private fun repoAssetDir(): File {
         val candidates = listOf(
-            File("src/main/assets/mods/rt2"),
-            File("../app/src/main/assets/mods/rt2"),
-            File("../../app/src/main/assets/mods/rt2"),
+            File("src/main/assets-samples/mods/rt2"),
+            File("../app/src/main/assets-samples/mods/rt2"),
+            File("../../app/src/main/assets-samples/mods/rt2"),
         )
         return candidates.firstOrNull { it.isDirectory }
             ?: error("找不到仓库 rt2 资产目录（试了 ${candidates.joinToString { it.path }}）")

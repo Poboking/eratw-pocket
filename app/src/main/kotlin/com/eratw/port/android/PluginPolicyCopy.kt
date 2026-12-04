@@ -1,7 +1,8 @@
 package com.eratw.port.android
 
 /**
- * 补丁/插件策略域的**通用**玩家面文案表（PLUGIN-POLICY，2026-11-07，三语）。
+ * 插件装配域的**通用**玩家面文案表（PLUGIN-ASSEMBLY，三语；2026-12-04 解耦重构后
+ * 不再含禁载文案——ERB 禁载是编译期主人显式配置，运行期设置页不展示）。
  *
  * ## 为什么单独一张表
  *
@@ -12,8 +13,8 @@ package com.eratw.port.android
  *
  * ## 只放通用文案
  *
- * 本表只回答「这张卡叫什么、为什么禁载、启用了什么」。**某个插件自己的配置面文案
- * 不属于这里** —— 按插件分段（如 [AiChatCopy]），加第二个插件时不往同一张表堆键。
+ * 本表只回答「这张卡叫什么、启用了什么」。**某个插件自己的配置面文案不属于这里** ——
+ * 按插件分段（如 [AiChatCopy]），加第二个插件时不往同一张表堆键。
  * 插件展示名同样由面板注册表 [PluginConfigPanels.displayName] 分发，本表不为任何
  * 具体插件留键。
  *
@@ -31,12 +32,8 @@ data class PluginPolicyCopy(
 
     /** 设置页 Mod 档卡片标题。 */
     val title: String,
-    /** 卡片说明（**仅缺省档**）：为什么这些补丁被整体禁载、禁载后还有没有影响。 */
+    /** 卡片说明：本版启用了哪些插件、配置从哪来。 */
     val intro: String,
-    /** 卡片说明（**仅启用档**，禁载表为空时替代 [intro]）：本版启用了哪些插件、配置从哪来。 */
-    val introActive: String,
-    /** 每个目录条目后面的状态词（整体禁载，不是停用某个方法）。 */
-    val disabled: String,
 ) {
     companion object {
 
@@ -50,32 +47,26 @@ data class PluginPolicyCopy(
         /** 简体中文：玩家面底稿。 */
         val ZH: PluginPolicyCopy = PluginPolicyCopy(
             lang = SettingsLanguage.ZH,
-            title = "补丁兼容性",
-            intro = "以下游戏自带补丁在本版已整体禁载（其脚本不会装载）——相关报错不会再出现，游戏其余部分不受影响",
-            introActive = "本版已启用下列插件：相关脚本会按下方设置调用外部模型接口；未填写配置时不会发起任何网络请求",
-            disabled = "已整体禁载",
+            title = "扩展插件",
+            intro = "本版已启用下列扩展插件：它们由移植开发组或受信任作者提供，相关脚本会按下方设置" +
+                "调用外部模型接口；未填写配置时不会发起任何网络请求",
         )
 
         /** English：与 [ZH] 逐条同形，措辞另写。 */
         val EN: PluginPolicyCopy = PluginPolicyCopy(
             lang = SettingsLanguage.EN,
-            title = "Patch compatibility",
-            intro = "These bundled patches are excluded entirely - their ERB scripts are never loaded; " +
-                "related errors are gone and nothing else is affected",
-            introActive = "The plugins below are enabled in this build: their scripts call the external " +
-                "model API with the settings below. With nothing configured, no network request is made",
-            disabled = "Fully excluded",
+            title = "Extensions",
+            intro = "The extensions below are enabled in this build: they are provided by the port " +
+                "team or trusted authors, and their scripts call the external model API with the " +
+                "settings below. With nothing configured, no network request is made",
         )
 
         /** 日本語：与 [ZH] 逐条同形，措辞另写。 */
         val JA: PluginPolicyCopy = PluginPolicyCopy(
             lang = SettingsLanguage.JA,
-            title = "パッチ互換性",
-            intro = "以下の同梱パッチは本版でスクリプトごと読み込みを無効化しています——" +
-                "関連エラーは表示されず、他の機能には影響しません",
-            introActive = "本版では以下のプラグインが有効です：関連スクリプトは下記の設定で外部モデル API を" +
-                "呼び出します。未設定の場合、通信は行われません",
-            disabled = "読み込み無効",
+            title = "拡張プラグイン",
+            intro = "本版では以下の拡張プラグインが有効です：移植開発チームまたは信頼された作者が提供し、" +
+                "関連スクリプトは下記の設定で外部モデル API を呼び出します。未設定の場合、通信は行われません",
         )
     }
 }

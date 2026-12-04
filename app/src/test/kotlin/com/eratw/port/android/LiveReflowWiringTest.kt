@@ -239,7 +239,10 @@ class LiveReflowWiringTest {
         val host = codeLines("GameHost.kt")
         val lines = host.lines()
         val arm = lines.indexOfFirst {
-            it.trim() == "view.onViewportChange = { cols, rows, widthPx, heightPx, fontPx ->"
+            val t = it.trim()
+            // 允许 lambda 带 `viewport@` 标签（代际守卫用 `return@viewport`），形状仍须同形。
+            t.startsWith("view.onViewportChange = ") &&
+                t.endsWith("{ cols, rows, widthPx, heightPx, fontPx ->")
         }
         assertTrue("生产接线必须存在（找不到那枚闭包 = 接线被删）", arm >= 0)
         // 守卫必须紧贴注册点：往上找最近的非空代码行就是 `if (liveReflow) {`。
@@ -251,19 +254,20 @@ class LiveReflowWiringTest {
     @Test
     fun `关闭路径把回调置空`() {
         val host = codeLines("GameHost.kt")
-        val disarm = host.indexOf("view.onViewportChange = null")
+        val disarm = host.indexOf(".onViewportChange = null")
         assertTrue("退出清场必须摘掉视口回调", disarm >= 0)
-        val graphics = host.indexOf("view.detachGraphics()", disarm)
+        // 清场捕获的是**投递时的视图**（`targetView`），所以只钉方法调用面，不钉接收者变量名。
+        val graphics = host.indexOf(".detachGraphics()", disarm)
         assertTrue(
             "摘回调与摘渲染桥同一发 UI 线程清场，且摘在换屏动作之前",
             graphics > disarm,
         )
         // 钉「按线程分派」这条契约，不钉判线程的写法：内联 Looper 判与 isMainThread()
-        // 帮手函数等价，都收；清场本体必须 clear.run()（UI 线程）或 view.post(clear)（VM 线程）。
+        // 帮手函数等价，都收；清场本体必须 clear.run()（UI 线程）或 post(clear)（VM 线程）。
         assertTrue(
             "整发清场仍按线程分派（VM 线程走到这里时不许直接摸 View）",
             host.contains("clear.run()") &&
-                host.contains("view.post(clear)") &&
+                host.contains(".post(clear)") &&
                 (host.contains("if (isMainThread()) clear.run()") ||
                     host.contains("if (Looper.myLooper() == Looper.getMainLooper()) clear.run()")),
         )

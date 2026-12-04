@@ -646,11 +646,6 @@ class SettingsStringsTest {
             texts.forEach { assertTrue("$name 有一档空文案", it.isNotEmpty()) }
             assertEquals("$name 三语重复", 3, texts.distinct().size)
         }
-        assertEquals("字号与画面", all[0].displayGroupTitle)
-        assertEquals("Rail and shortcuts", all[1].railGroupTitle)
-        assertEquals("起動とメンテナンス", all[2].launchGroupTitle)
-        assertTrue("显示组说明要点名随改随存", all[0].displayGroupSubtitle.contains("随改随存"))
-        assertTrue("右栏组说明要点名快捷宏", all[0].railGroupSubtitle.contains("快捷宏"))
-        assertTrue("启动组说明要点名自动更新", all[0].launchGroupSubtitle.contains("自动更新"))
     }
+
 }

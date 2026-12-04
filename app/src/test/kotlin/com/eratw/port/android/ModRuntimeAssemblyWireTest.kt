@@ -616,12 +616,13 @@ class ModRuntimeAssemblyWireTest {
 
     @Test
     fun `内置资产manifest开态在生产构造缝真装FamilyMod`() {
+        assumeBuiltinCarriers()
         val root = tempGameRoot()
         // RT2-M91 机械适配：注册表现在登记两只载体（family + memory），ModContextImpl 构造期
         // require packageId 在声明快照内（core ModContextImpl.kt:98）⇒ 生产「全部随包 manifest
         // 都已投递」的形状 = 每个 in-registry 载体的 manifest 都得在游戏根，测试缝照抄这个形状。
         for (packageId in ModCarrierRegistry.providers(noMarkersRoot()).map { it.first }) {
-            val manifest = File("src/main/assets/mods/rt2/$packageId.manifest")
+            val manifest = File("src/main/assets-samples/mods/rt2/$packageId.manifest")
             assertTrue(
                 "内置 RT2 manifest 缺席（先跑 generateBuiltinRt2Manifest）：${manifest.path}",
                 manifest.isFile,

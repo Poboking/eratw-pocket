@@ -128,12 +128,14 @@ class ModSwitchCallSiteAnchorTest {
 
     @Test
     fun `启停标记读取与装配消费分登记`() {
-        // 设置页读数：扫描器单路（ModManageModel.kt:141）+ dex 载体的运行期复核（ModDexCarrierSource.kt:231）。
+        // 设置页读数：扫描器单路（ModManageModel.kt:141）+ dex 载体的运行期复核（ModDexCarrierSource.kt:231）
+        // + 发布页写入前的复核（SettingsActivity.kt:2669，随市场发布链新增）。
         assertRegistry(
             subject = "ModEnablement.isDisabled",
             expected = mapOf(
                 "ModDexCarrierSource.kt" to 1,
                 "ModManageModel.kt" to 1,
+                "SettingsActivity.kt" to 1,
             ),
             actual = callSites("ModEnablement.isDisabled("),
         )

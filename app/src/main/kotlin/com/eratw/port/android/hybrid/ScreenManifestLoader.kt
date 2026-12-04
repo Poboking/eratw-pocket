@@ -73,12 +73,40 @@ object ScreenManifestLoader {
             try {
                 loaded[source.packageId] = loadOne(rt2Dir, source, loaded, logSink)
             } catch (rejectedSource: ManifestRejected) {
-                val reason = rejectedSource.message.orEmpty()
-                rejected[source.packageId] = reason
-                logSink("mod.render pkg=" + source.packageId + " fail-closed: " + reason)
+                reject(rejected, source.packageId, rejectedSource.message.orEmpty(), logSink)
+            } catch (expectedFault: Exception) {
+                // 闸门之外的意外（日志面故障、摘要实现抛错等）同样只连坐本包：
+                // 整条装配链不许被一个坏包带崩（类 KDoc 的「不上抛」契约）。命名按 detekt
+                // 「预期内异常」约定（TooGenericExceptionCaught 的 allowedExceptionNameRegex）。
+                // Error 不放行在这里吞：OOM / StackOverflowError 仍交给崩溃处理面。
+                reject(
+                    rejected,
+                    source.packageId,
+                    "装载期意外异常：" + (expectedFault.message ?: expectedFault.javaClass.simpleName),
+                    logSink,
+                )
             }
         }
         return ScreenManifestLoadResult(loaded, rejected)
+    }
+
+    /**
+     * 收一个拒载包：拒因入库 + 日志面上报。日志面自身抛错也不许把装配链带崩
+     * （它只是取证面，不是判据面），因此这里单独兜一层 `Exception`。
+     */
+    private fun reject(
+        rejected: MutableMap<String, String>,
+        packageId: String,
+        reason: String,
+        logSink: (String) -> Unit,
+    ) {
+        rejected[packageId] = reason
+        try {
+            logSink("mod.render pkg=" + packageId + " fail-closed: " + reason)
+        } catch (expectedLogFault: Exception) {
+            // 日志面故障只丢这一条取证行；拒载结论已经落在 rejected 里。
+            // 空 catch 合法：变量名按 detekt「预期内异常」约定（EmptyCatchBlock 的 allowedExceptionNameRegex）。
+        }
     }
 
     /**

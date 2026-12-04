@@ -36,8 +36,14 @@ class ModCompatTableGeneratedTest {
         val python = pythonExecutable()
         val script = File(repoRoot, "devtools/gen_abi_compat.py")
         assertTrue("生成器不在预期位置：${script.absolutePath}", script.isFile)
-        val process = ProcessBuilder(python, script.absolutePath, "--root", repoRoot.absolutePath, "--check")
-            .directory(repoRoot)
+        val asset = File(repoRoot, "app/src/main/assets/${ModCompatTable.ASSET_NAME}")
+        // 分仓布局：真源读取走同级 Kotera 根，输出仍钉本仓资产（--out 显式给）。
+        val process = ProcessBuilder(
+            python, script.absolutePath,
+            "--root", engineRoot(repoRoot).absolutePath,
+            "--out", asset.absolutePath,
+            "--check",
+        ).directory(repoRoot)
             .redirectErrorStream(true)
             .start()
         val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -124,20 +130,33 @@ class ModCompatTableGeneratedTest {
     // ---- 夹具 ----
 
     /**
-     * 仓库根：从测试工作目录逐级上溯，找同时含 `devtools/gen_abi_compat.py` 与 `mod-api/.../ModApi.kt`
-     * 的目录。测试工作目录在 gradle 下是 `app/`、在 IDE 里可能是别处，所以不写死相对层级。
+     * 本仓根：从测试工作目录逐级上溯，找同时含 `devtools/gen_abi_compat.py` 与
+     * `app/src/main/assets/` 的目录。公开仓是分仓布局，引擎真源 `mod-api/` 在同级 Kotera，
+     * 单仓检出时才在本仓根内（见 [engineRoot]）。
      */
     private fun repoRoot(): File {
         var dir: File? = File("").absoluteFile
         while (dir != null) {
             if (File(dir, "devtools/gen_abi_compat.py").isFile &&
-                File(dir, "mod-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt").isFile
+                File(dir, "app/src/main/assets").isDirectory
             ) {
                 return dir
             }
             dir = dir.parentFile
         }
-        error("找不到仓库根（上溯无 devtools/gen_abi_compat.py + mod-api/.../ModApi.kt）：cwd=${File("").absolutePath}")
+        error("找不到本仓根（上溯无 devtools/gen_abi_compat.py + app/src/main/assets）：cwd=${File("").absolutePath}")
+    }
+
+    /** 生成器读的 ModApi 真源所在根：单仓 = 本仓根；分仓 = 同级的 Kotera。 */
+    private fun engineRoot(repoRoot: File): File {
+        val self = File(repoRoot, "mod-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt")
+        if (self.isFile) return repoRoot
+        val sibling = File(repoRoot.parentFile, "Kotera")
+        assertTrue(
+            "找不到引擎真源：单仓应在 ${self.absolutePath}，分仓应在 ${sibling.absolutePath}",
+            File(sibling, "mod-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt").isFile,
+        )
+        return sibling
     }
 
     /** 真资产文本：与 [ModCompatTableTest] 同源文件，路径仍经 [repoRoot] 解析（不依赖 cwd 层级）。 */

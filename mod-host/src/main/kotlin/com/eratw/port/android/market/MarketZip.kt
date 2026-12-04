@@ -30,6 +30,18 @@ import java.util.zip.Inflater
  */
 object MarketZip {
 
+    /**
+     * 条目布局口径。
+     *
+     * - [MARKET_CONTAINER]（缺省）= 市场容器：zip 根只许 `pack.json` 与 `files/` 之下（安装链用，
+     *   口径不能松：落点布局、清单对账都建立在这条上）。
+     * - [FREEFORM] = 发布侧收玩家手上的 zip：社区口上包就是一层 ERB 目录装着若干 .ERB、也常见外面再套一层
+     *   玩家命名目录。这里只保留**安全闸**（穿越 / 盘符 / 冒号 / 反斜杠 / 空段 / 深度 / 炸弹 /
+     *   加密 / 压缩法），不再要求顶层必须是 `files/`——否则玩家的口上包在解包第一步就被判
+     *   「不在合同内」，发布面板永远拿不到文件。内容根由 [PublishZipPaths] 再规划一次。
+     */
+    enum class Layout { MARKET_CONTAINER, FREEFORM }
+
     /** 解压拒绝（带 [MarketRejectCodes] 封闭码）。IOException 子类：调用方按 IO 失败兜底也能接住。 */
     class Reject(val code: String, detail: String) : IOException(detail)
 
@@ -123,6 +135,9 @@ object MarketZip {
     /** 内容子目录前缀（其余顶层一律拒，CONTRACT §2.2）。 */
     private const val CONTENT_PREFIX = MarketContract.CONTENT_DIR + "/"
 
+    /** 目录条目的尾字节（`/`，与编码无关，故直接按原始字节判）。 */
+    private const val SLASH_BYTE: Byte = 0x2F
+
     /** 拒绝点统一出口：整个文件只此一处 throw（detekt ThrowsCount 口径，集中可读）。 */
     private fun reject(code: String, detail: String): Nothing = throw Reject(code, detail)
 
@@ -151,15 +166,35 @@ object MarketZip {
      * 全部闸先于第一个字节的写出；任一闸拒 = [Reject]，[outDir] 里可能留下半截
      * （调用方在 finally 里整棵清掉，照 service.ts installFromIndex 的 finally 口径）。
      */
-    fun extract(zipFile: File, outDir: File): ExtractResult {
+    fun extract(zipFile: File, outDir: File, layout: Layout = Layout.MARKET_CONTAINER): ExtractResult {
         if (zipFile.length() > MarketContract.MAX_ZIP_BYTES) {
             reject(MarketRejectCodes.ZIP_TOO_BIG, "容器 ${zipFile.length()} 字节超过上限 ${MarketContract.MAX_ZIP_BYTES}")
         }
         val zip = zipFile.readBytes()
-        val entries = CentralDirs.parse(zip)
-        val charset = NameCharsets.probe(entries.map { it.nameBytes })
-        EntryGate.checkAll(entries, charset)
-        return Extractor.run(zip, entries, charset, outDir)
+        val all = CentralDirs.parse(zip)
+        val charset = NameCharsets.probe(all.map { it.nameBytes })
+        val entries = filesOnly(all, charset)
+        EntryGate.checkAll(entries, charset, layout)
+        return Extractor(zip, layout, outDir).run(entries, charset)
+    }
+
+    /**
+     * 目录条目不是文件：零长目录条目直接跳过（Windows 资源管理器、macOS Archive Utility、
+     * `zip -r` 都会写 `files/`、`ERB/` 这种显式目录项，据此拒会把正常包全毙掉）；
+     * 名以 `/` 结尾却声明了内容的条目是畸形件，照旧拒。过滤后一个文件都不剩也拒。
+     */
+    private fun filesOnly(all: List<CentralEntry>, charset: Charset): List<CentralEntry> {
+        all.firstOrNull { it.isPayloadDirectory }?.let {
+            reject(
+                MarketRejectCodes.EXTRACT_FAILED,
+                "目录条目 ${it.decoded(charset).take(ERROR_NAME_MAX)} 声明了 ${it.size} 字节内容",
+            )
+        }
+        val files = all.filterNot { it.isDirectory }
+        if (files.isEmpty()) {
+            reject(MarketRejectCodes.PATH_INVALID, "容器里没有任何文件条目（只有目录条目）")
+        }
+        return files
     }
 
     /** 中央目录的一个原始条目（字段从原始字节惰性取——名节未解码，探测在收齐后统一做一次）。 */
@@ -177,6 +212,15 @@ object MarketZip {
 
         /** 按探测择优的 charset 解出条目名。 */
         fun decoded(charset: Charset): String = String(nameBytes, charset)
+
+        /** 目录条目（名以 `/` 结尾且不承载内容）。 */
+        val isDirectory: Boolean get() = nameBytes.isNotEmpty() && nameBytes.last() == SLASH_BYTE && size == 0L
+
+        /** 畸形目录条目：名以 `/` 结尾却声明了内容。 */
+        val isPayloadDirectory: Boolean get() = nameBytes.isNotEmpty() && nameBytes.last() == SLASH_BYTE && size != 0L
+
+        /** 尺寸藏在数据描述符里（本地头两段为 0，真值另记在中央目录）。 */
+        val hasDataDescriptor: Boolean get() = flags and FLAG_DATA_DESCRIPTOR != 0
     }
 
     /** EOCD 定位 + 中央目录解析（照 archive_guard.rs `central_directory` 的最小字段面）。 */
@@ -254,7 +298,7 @@ object MarketZip {
     /** 预扫闸（零 inflate）：路径/类型/标志/限额全部在这里拒。 */
     private object EntryGate {
 
-        fun checkAll(entries: List<CentralEntry>, charset: Charset) {
+        fun checkAll(entries: List<CentralEntry>, charset: Charset, layout: Layout) {
             if (entries.size > MarketContract.MAX_FILE_ENTRIES) {
                 reject(
                     MarketRejectCodes.TOO_MANY_ENTRIES,
@@ -264,9 +308,9 @@ object MarketZip {
             var totalDeclared = 0L
             val seen = HashSet<String>()
             for (entry in entries) {
-                checkType(entry)
+                checkType(entry, layout)
                 val name = entry.decoded(charset)
-                pathProblem(name)?.let { reject(it.first, "${it.second}（条目 ${name.take(ERROR_NAME_MAX)}）") }
+                pathProblem(name, layout)?.let { reject(it.first, "${it.second}（条目 ${name.take(ERROR_NAME_MAX)}）") }
                 if (entry.size > MarketContract.MAX_UNPACKED_BYTES) {
                     reject(
                         MarketRejectCodes.UNPACKED_TOO_BIG,
@@ -287,12 +331,14 @@ object MarketZip {
         }
 
         /** 类型/标志/压缩法闸（archive_guard.rs:676 `entry_type_problem` + :536-562 逐条）。 */
-        private fun checkType(entry: CentralEntry) {
+        private fun checkType(entry: CentralEntry, layout: Layout) {
             val mode = ((entry.externalAttrs shr SHIFT_B2).toInt() and UNIX_MODE_FMT)
             if (entry.flags and FLAG_ENCRYPTED != 0 || entry.flags and FLAG_STRONG_ENCRYPTION != 0) {
                 reject(MarketRejectCodes.EXTRACT_FAILED, "条目加密，解包器不接受")
             }
-            if (entry.flags and FLAG_DATA_DESCRIPTOR != 0) {
+            // 数据描述符：发布侧宽松档（FREEFORM）放行——真尺寸在中央目录里是齐的，落盘只需按中央
+            // 目录长度定位数据区，有界膨胀仍成立；安装档维持严格语义（本地头与中央目录必须互指）。
+            if (entry.hasDataDescriptor && layout == Layout.MARKET_CONTAINER) {
                 reject(MarketRejectCodes.EXTRACT_FAILED, "条目用数据描述符携带尺寸（头里两个尺寸为 0），有界膨胀无从谈起")
             }
             if (entry.method != METHOD_STORE && entry.method != METHOD_DEFLATE) {
@@ -307,10 +353,16 @@ object MarketZip {
          * 条目名问题（null = 放行）。码序照 archive_guard.rs:430 `entry_path_problem`：
          * NUL 先于形态判定（它不是路径段问题，是根本无法成为文件名）。
          * 返回 (码, 人话)；穿越族给 PATH_TRAVERSAL，形状族给 PATH_INVALID。
+         * 顶层合同（只许 `pack.json` 与 `files/` 之下）只对 [Layout.MARKET_CONTAINER] 生效：
+         * 发布侧的玩家口上包本来就长成 `ERB/…`，内容根由 [PublishZipPaths] 另行规划。
          */
-        fun pathProblem(name: String): Pair<String, String>? = when {
+        fun pathProblem(name: String, layout: Layout = Layout.MARKET_CONTAINER): Pair<String, String>? = when {
             name.contains('\u0000') -> MarketRejectCodes.PATH_INVALID to "条目名含 NUL，无法成为文件名"
-            else -> traversalProblem(name) ?: shapeProblem(name) ?: topLevelProblem(name)
+            else -> traversalProblem(name) ?: shapeProblem(name) ?: if (layout == Layout.MARKET_CONTAINER) {
+                topLevelProblem(name)
+            } else {
+                null
+            }
         }
 
         /** 穿越/误指向族（CONTRACT §2.2 判据：上跳/绝对/盘符/反斜杠 = PATH_TRAVERSAL）。 */
@@ -351,17 +403,28 @@ object MarketZip {
     /** 盘符形态的最短长度（`X:`）。 */
     private const val DRIVE_PREFIX_LEN = 2
 
-    /** 解压执行（预扫全过后才碰数据区；逐文件在飞闸在这里）。 */
-    private object Extractor {
+    /**
+     * 解压执行（预扫全过后才碰数据区；逐文件在飞闸在这里）。
+     *
+     * 装成类而不是无状态的 object：解压期要带三个上下文（字节、落点、形态档），
+     * 逐条传形参只会让 `writeOne` 越阈（detekt LongParameterList），也把「哪一档怎么核」
+     * 散到每个调用点。
+     */
+    private class Extractor(
+        private val zip: ByteArray,
+        private val layout: Layout,
+        private val outDir: File,
+    ) {
 
-        fun run(zip: ByteArray, entries: List<CentralEntry>, charset: Charset, outDir: File): ExtractResult {
-            var total = 0L
+        private var total = 0L
+
+        fun run(entries: List<CentralEntry>, charset: Charset): ExtractResult {
             val facts = ArrayList<EntryFacts>(entries.size)
             for (entry in entries) {
                 val name = entry.decoded(charset)
                 val out = File(outDir, name)
                 out.parentFile?.mkdirs()
-                val written = writeOne(zip, entry, name, out, total)
+                val written = writeOne(entry, name, out)
                 total += written
                 facts += EntryFacts(name, written)
             }
@@ -369,12 +432,14 @@ object MarketZip {
         }
 
         /** 单条目落盘：声明量与实际量对不上 = 容器撒谎（UNPACKED_TOO_BIG / EXTRACT_FAILED）。 */
-        private fun writeOne(zip: ByteArray, entry: CentralEntry, name: String, out: File, cumulative: Long): Long {
-            val header = LocalHeader.at(zip, entry, name)
+        private fun writeOne(entry: CentralEntry, name: String, out: File): Long {
+            // 宽松档里的数据描述符条目：本地头两段尺寸按规范写 0，不能拿来互指。
+            val verifySizes = layout == Layout.MARKET_CONTAINER || !entry.hasDataDescriptor
+            val header = LocalHeader.at(zip, entry, name, verifySizes)
             if (header.dataEnd > zip.size) {
                 reject(MarketRejectCodes.EXTRACT_FAILED, "条目 $name 的数据区越界（容器截断或谎报尺寸）")
             }
-            if (entry.size > MarketContract.MAX_UNPACKED_BYTES - cumulative) {
+            if (entry.size > MarketContract.MAX_UNPACKED_BYTES - total) {
                 reject(
                     MarketRejectCodes.UNPACKED_TOO_BIG,
                     "条目 $name 声明 ${entry.size} 字节，累计将超过解压上限 ${MarketContract.MAX_UNPACKED_BYTES}",
@@ -386,7 +451,7 @@ object MarketZip {
                 }
                 zip.copyOfRange(header.dataStart, header.dataStart + entry.size.toInt())
             } else {
-                inflate(zip, header.dataStart, entry.compressedSize.toInt(), entry.size, name)
+                inflate(header.dataStart, entry.compressedSize.toInt(), entry.size, name)
             }
             out.writeBytes(bytes)
             return bytes.size.toLong()
@@ -396,7 +461,7 @@ object MarketZip {
          * 有界 deflate：只喂声明的那一段压缩字节、只收声明以内的输出；
          * 流提前耗尽（谎报大尺寸）或产出超出声明（炸弹）都当场拒。
          */
-        private fun inflate(zip: ByteArray, dataStart: Int, dataLen: Int, declared: Long, name: String): ByteArray {
+        private fun inflate(dataStart: Int, dataLen: Int, declared: Long, name: String): ByteArray {
             val inflater = Inflater(true)
             inflater.setInput(zip, dataStart, dataLen)
             try {
@@ -446,7 +511,7 @@ object MarketZip {
         /** 本地头互指核（archive_guard.rs `local_matches_central`：名区/法/尺寸与中央目录一致）。 */
         private class LocalHeader private constructor(val dataStart: Int, val dataEnd: Int) {
             companion object {
-                fun at(zip: ByteArray, entry: CentralEntry, name: String): LocalHeader {
+                fun at(zip: ByteArray, entry: CentralEntry, name: String, verifySizes: Boolean = true): LocalHeader {
                     if (entry.localOffset > zip.size) {
                         reject(MarketRejectCodes.EXTRACT_FAILED, "条目 $name 本地头偏移越界")
                     }
@@ -456,8 +521,9 @@ object MarketZip {
                     }
                     val nameLen = le16(zip, at + LOC_NAME_LEN_AT)
                     val extraLen = le16(zip, at + LOC_EXTRA_LEN_AT)
-                    if (entry.compressedSize != le32(zip, at + LOC_COMPRESSED_AT) ||
-                        entry.size != le32(zip, at + LOC_SIZE_AT)
+                    if (verifySizes &&
+                        (entry.compressedSize != le32(zip, at + LOC_COMPRESSED_AT) ||
+                            entry.size != le32(zip, at + LOC_SIZE_AT))
                     ) {
                         reject(MarketRejectCodes.EXTRACT_FAILED, "本地头与中央目录尺寸不互指")
                     }

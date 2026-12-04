@@ -34,11 +34,10 @@ class MarketPublishCopyShapeTest {
         "fieldSummary" to MarketPublishCopy::fieldSummary,
         "fieldSourceUrl" to MarketPublishCopy::fieldSourceUrl,
         "kindLabel" to MarketPublishCopy::kindLabel,
-        "kindKojo" to MarketPublishCopy::kindKojo,
-        "kindDict" to MarketPublishCopy::kindDict,
-        "kindTemplate" to MarketPublishCopy::kindTemplate,
-        "kindMod" to MarketPublishCopy::kindMod,
         "kindHint" to MarketPublishCopy::kindHint,
+        "sectionFiles" to MarketPublishCopy::sectionFiles,
+        "sectionBasics" to MarketPublishCopy::sectionBasics,
+        "prefillNoteFormat" to MarketPublishCopy::prefillNoteFormat,
         "hintId" to MarketPublishCopy::hintId,
         "hintVersion" to MarketPublishCopy::hintVersion,
         "versionBumpedFormat" to MarketPublishCopy::versionBumpedFormat,
@@ -48,6 +47,7 @@ class MarketPublishCopyShapeTest {
         "filesChosenFormat" to MarketPublishCopy::filesChosenFormat,
         "filesMoreFormat" to MarketPublishCopy::filesMoreFormat,
         "noFiles" to MarketPublishCopy::noFiles,
+        "readingFiles" to MarketPublishCopy::readingFiles,
         "submit" to MarketPublishCopy::submit,
         "uploading" to MarketPublishCopy::uploading,
         "uploadingFormat" to MarketPublishCopy::uploadingFormat,
@@ -100,6 +100,8 @@ class MarketPublishCopyShapeTest {
 
     @Test
     fun `三档键数一致且与清单对账`() {
+        // 2026-12-04 RAW-KIND：kind 名四键 + 说明四键移除（类型卡只写契约原始值），80→72、79→71。
+        // 2026-12-04 PUBLISH-READ：+readingFiles（选完文件的读取期），72→73、71→72。
         CopyShapeGate.assertKeyCount("MarketPublishCopy", copies, keys, expectedPerCopy = 73)
         assertEquals("键清单要覆盖全部文案（72 条）", 72, keys.size)
     }

@@ -48,7 +48,7 @@ import java.security.MessageDigest
  * 1. 覆写生效（Mod 版本内容上屏 + base 返回值不再可达）；
  * 2. CALL SUPER 回 base（报红已修复复绿，见下「报红与修复」节）；
  * 3. 新增函数可调（纯加性 hasOverrides=false ⇒ 会话 dispatch null 直调快路径）；
- * 4. 随包真资产过链（`assets/mods/rt2` 真文件 + artifact-sha256 对账 + 开/关态对照）；
+ * 4. 随包真资产过链（`assets-samples/mods/rt2` 真文件 + artifact-sha256 对账 + 开/关态对照）；
  * 5. 关态/空表旁路（enabled=false ⇒ assemble null ⇒ 会话行为逐位同 base）；
  * 6. modChain × 显式 functionDispatch 构造期互斥（GameSession.kt:826-828）；
  * 7. modChain × 非空 patchLoad 构造期互斥（GameSession.kt:823-825）；
@@ -238,9 +238,9 @@ class ModChainAssemblySessionEndToEndTest {
     /** 仓库真实资产目录：候选按 Gradle 测试工作目录的三种落位逐个试（照 ModChainAssetPairTest）。 */
     private fun repoAssetDir(): File {
         val candidates = listOf(
-            File("src/main/assets/mods/rt2"),
-            File("../app/src/main/assets/mods/rt2"),
-            File("../../app/src/main/assets/mods/rt2"),
+            File("src/main/assets-samples/mods/rt2"),
+            File("../app/src/main/assets-samples/mods/rt2"),
+            File("../../app/src/main/assets-samples/mods/rt2"),
         )
         return candidates.firstOrNull { it.isDirectory }
             ?: error("找不到仓库 rt2 资产目录（试了 ${candidates.joinToString { it.path }}）")

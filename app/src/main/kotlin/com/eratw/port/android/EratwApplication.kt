@@ -100,7 +100,7 @@ class EratwApplication : Application() {
             .onFailure { Log.w(MEMORY_TIER_TAG, "内存档位读数打不出（游戏照常起）", it) }
         // 只记日志、绝不抛：这里抛一次就是「装了哨兵反而开不了机」，本波不许出这种事故。
         runCatching {
-            EratwStrictMode.install(StrictModeGuard.policyFor(BuildConfig.DEBUG))
+            EratwStrictMode.install(StrictModeGuard.policyForCurrentBuild())
         }.onFailure { Log.w(StrictModeGuard.LOG_TAG, "StrictMode 装载失败（游戏照常起）", it) }
         // OOM-C 波：Android 17 的 OOM / 内存异常自动堆转储。官方要求每次启动都注册回调
         // （上次崩溃采到的配置在本次注册时投递），故装配点必须是进程入口而不是某个界面。
@@ -240,7 +240,7 @@ internal object EratwStrictMode {
             Log.w(StrictModeGuard.LOG_TAG, StrictModeGuard.rejectionMessage(where))
             return body()
         }
-        if (!StrictModeGuard.policyFor(BuildConfig.DEBUG).installs) return body()
+        if (!StrictModeGuard.policyForCurrentBuild().installs) return body()
         if (Looper.myLooper() != Looper.getMainLooper()) {
             Log.i(
                 StrictModeGuard.LOG_TAG,

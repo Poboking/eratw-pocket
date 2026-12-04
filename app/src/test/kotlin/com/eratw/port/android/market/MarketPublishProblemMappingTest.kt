@@ -93,6 +93,8 @@ class MarketPublishProblemMappingTest {
         val generic = copy.fill(copy.problemGeneric, "读侧原话")
         val readCodes = listOf(
             "read-failed", "file-too-big", "multi-zip", "mixed-zip", "total-too-big", "zip-no-content",
+            // 解包期的容器畸形（截断 / 加密 / 压缩法不认识）：发布面板解 zip 时会原样透传这个码。
+            "extract-failed",
         )
         for (code in readCodes) {
             val text = failedText(copy, code, listOf("文件.erB", "16 MiB"), "读侧原话")

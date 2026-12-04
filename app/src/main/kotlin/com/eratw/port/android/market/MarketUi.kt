@@ -1,10 +1,14 @@
 package com.eratw.port.android.market
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,7 +16,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -27,6 +37,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.eratw.port.android.ModImportCopy
 import com.eratw.port.android.modImportFailureTitle
@@ -42,12 +56,15 @@ import com.eratw.port.android.ui.design.ShellDisclosureHeader
 import com.eratw.port.android.ui.design.ShellEdgeFades
 import com.eratw.port.android.ui.design.ShellField
 import com.eratw.port.android.ui.design.ShellFilterChip
+import com.eratw.port.android.ui.design.ShellGlyph
 import com.eratw.port.android.ui.design.ShellGroupHeader
 import com.eratw.port.android.ui.design.ShellListBadge
 import com.eratw.port.android.ui.design.ShellListRow
 import com.eratw.port.android.ui.design.ShellMotion
 import com.eratw.port.android.ui.design.ShellProgress
+import com.eratw.port.android.ui.design.ShellShape
 import com.eratw.port.android.ui.design.ShellSkeletonRow
+import com.eratw.port.android.ui.design.ShellStatusDot
 import com.eratw.port.android.ui.design.ShellSideFades
 import com.eratw.port.android.ui.design.ShellSpace
 import com.eratw.port.android.ui.design.ShellType
@@ -67,6 +84,11 @@ internal data class MarketChromeActions(
     val onPull: () -> Unit,
     val onFilterKind: (String?) -> Unit,
     val onInstall: (MarketViewModel.MarketRow) -> Unit,
+    /**
+     * 资源包安装的取消键（只置宿主的取消标志，收口事件仍走安装线程那条唯一出口）。
+     * 普通包的安装链 `MarketService.install` 没有取消探针，行卡据此不摆这颗钮。
+     */
+    val onCancelInstall: () -> Unit,
     /** 已装行的「装进游戏」（CONTRACT-MKM-W3-UI2：桥按钮动作链在宿主，装无确认门）。 */
     val onBridgeImport: (MarketViewModel.MarketInstalledRow) -> Unit,
     val onUninstallRequest: (MarketViewModel.MarketInstalledRow) -> Unit,
@@ -91,6 +113,12 @@ internal data class MarketChromeActions(
     val onToggleFavorite: (MarketViewModel.MarketRow) -> Unit,
     /** 收藏过滤档 toggle（纯显示面，零 IO）。 */
     val onFavoritesOnly: (Boolean) -> Unit,
+    /** 浏览档搜索词（纯显示面，零 IO；状态机里重建分组）。 */
+    val onBrowseQueryChange: (String) -> Unit,
+    /** 浏览档排序键（纯显示面，零 IO）。 */
+    val onBrowseSort: (MarketViewModel.MarketBrowseSort) -> Unit,
+    /** 「已下载」过滤档（纯显示面，零 IO）。 */
+    val onDownloadedOnly: (Boolean) -> Unit,
     /**
      * 「全部更新」（C3）：批量更新所有 `UpdateCheckState.Updatable` 行。
      *
@@ -99,65 +127,20 @@ internal data class MarketChromeActions(
      * 断**，收口发 [MarketViewModel.MarketUiEvent.UpdateBatchFinished]。
      */
     val onUpdateAll: (() -> Unit)? = null,
-    /**
-     * 「发布到市场」（作者面一键上传）。null = 宿主未接线 ⇒ 入口不出现（不演死按钮）。
-     *
-     * 与安装链无交集：发布不占 `installingKey` 互斥，上传过程中照样能拉列表、装卸包。
-     */
-    val onPublish: (() -> Unit)? = null,
 )
 
+/**
+ * 覆盖层内的横向发丝线（抬头 / 分段条 / 底栏）：比卡片描边亮一档、比正文弱三档。
+ * WORKSHOP-1 起 shell 在 `WorkshopPage`，本件保留给页面级分区使用。
+ */
 @Composable
-internal fun MarketChrome(
-    state: MarketViewModel.MarketUiState,
-    copy: MarketCopy,
-    actions: MarketChromeActions,
-    serviceReady: Boolean,
-) {
-    EratwDialogCard(
-        onDismissRequest = actions.onDismiss,
-        dismissOnClickOutside = false,
-        maxWidth = MARKET_CARD_MAX_WIDTH,
-        maxHeight = MARKET_CARD_MAX_HEIGHT,
-        scrollable = false,
-        immersive = false,
-    ) {
-        EratwText(text = copy.cardTitle, tone = EratwTextTone.HEADLINE)
-        EratwText(text = copy.subtitle, tone = EratwTextTone.NOTE)
-        MarketRowParts.MarketNoteLine(state = state)
-        MarketUpdateBar(state = state, copy = copy, actions = actions)
-        if (!serviceReady) {
-            // 服务未装配的诚实态（market-source.ts NO_SERVICE_VIEW :144-149：一句实话，不是空输入框假装能用）
-            EratwText(text = copy.serviceMissing, tone = EratwTextTone.NOTE, colorOverride = EratwInk.amber())
-            Spacer(Modifier.height(8.dp))
-            EratwButtonRow { EratwGhostButton(text = copy.closeButton, onClick = actions.onDismiss) }
-            return@EratwDialogCard
-        }
-        // 页头收边：标题块与筛选/列表之间原来只是一段空白，三行文字直接压到 chips 带上，
-        // 读不出「上面是这张卡的抬头」。一条发丝线把抬头与名单分开，不动排版只定层级。
-        Spacer(Modifier.height(10.dp))
-        MarketHairline()
-        Spacer(Modifier.height(10.dp))
-        MarketFilterChips(state = state, copy = copy, actions = actions)
-        Spacer(Modifier.height(ShellSpace.CardGap))
-        MarketScrollArea(state = state, copy = copy, actions = actions, modifier = Modifier.weight(1f))
-        Spacer(Modifier.height(10.dp))
-        // 页脚收边：底栏是固定区（拉取 / 关闭），不该和滚动内容糊在同一片黑里。
-        MarketHairline()
-        Spacer(Modifier.height(10.dp))
-        MarketFooter(state = state, copy = copy, actions = actions)
-    }
-    MarketUninstallDialog(state = state, copy = copy, actions = actions)
+internal fun MarketHairline() {
+    HorizontalDivider(color = EratwInk.hairline(), thickness = ShellSpace.Hairline)
 }
 
-/** 覆盖层内的横向发丝线（抬头 / 底栏各一条）：比卡片描边亮一档、比正文弱三档。 */
+/** 过滤 chips（全部 + 四 kind + 已下载档 + 收藏档；gameId 只作徽章展示不过滤，契约 §0 裁定 7）。 */
 @Composable
-private fun MarketHairline() {    HorizontalDivider(color = EratwInk.hairline(), thickness = ShellSpace.Hairline)
-}
-
-/** 过滤 chips（全部 + 收藏档 + 四 kind；gameId 只作徽章展示不过滤，契约 §0 裁定 7）。 */
-@Composable
-private fun MarketFilterChips(
+internal fun MarketFilterChips(
     state: MarketViewModel.MarketUiState,
     copy: MarketCopy,
     actions: MarketChromeActions,
@@ -180,133 +163,244 @@ private fun MarketFilterChips(
             )
             for (kind in MarketContract.KINDS) {
                 MarketRowParts.MarketChip(
-                    text = MarketOptimistic.kindLabel(copy, kind),
+                    text = MarketOptimistic.kindLabel(kind),
                     selected = state.filterKind == kind,
                     onClick = { actions.onFilterKind(kind) },
                 )
             }
-            // 收藏档（CONTRACT-MKM-STATS-UI §1 D2）：与 kind 维度可叠加的独立 toggle，
-            // 空收藏集整档不摆（空集下过滤恒空组，摆出来只会让玩家看到一屏空白）。
+            // 独立过滤维度（WORKSHOP-1）：已下载 / 收藏。与 kind 档可叠加，中间一道竖发丝
+            // 交代「换了一组维度」，不是同一组里的邻居。已下载档不随数据出现/消失：它永远
+            // 有语义（空库时点了看到空态，正好回答「我一共下了几个」）。
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 2.dp)
+                    .width(1.dp)
+                    .height(MARKET_CHIP_RULE_HEIGHT)
+                    .background(EratwInk.border()),
+            )
+            MarketRowParts.MarketChip(
+                text = copy.filterDownloaded,
+                selected = state.downloadedOnly,
+                onClick = { actions.onDownloadedOnly(!state.downloadedOnly) },
+                glyph = ShellGlyph.DOWNLOAD,
+            )
+            // 收藏档：空收藏集整档不摆（空集下过滤恒空组，摆出来只会让玩家看到一屏空白）。
             if (state.favorites.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 2.dp)
-                        .width(1.dp)
-                        .height(MARKET_CHIP_RULE_HEIGHT)
-                        .background(EratwInk.border()),
-                )
                 MarketRowParts.MarketChip(
                     text = copy.filterFavorites,
                     selected = state.favoritesOnly,
                     onClick = { actions.onFavoritesOnly(!state.favoritesOnly) },
+                    glyph = ShellGlyph.STAR,
                 )
             }
         }
         ShellSideFades(
             start = chipScroll.canScrollBackward,
             end = chipScroll.canScrollForward,
-            color = EratwInk.raised(),
+            color = EratwInk.background(),
         )
     }
 }
 
-/** 覆盖层的中段（索引区 + 已装区 + 端点行）共用一根滚动轴，超出封顶高度自己滚。 */
+/**
+ * 浏览档正文（WORKSHOP-1）：三态显式句 + 两类剔除告示 + **虚拟化分组列表**。
+ *
+ * 旧实现把索引 / 已装 / 端点塞进同一根 `verticalScroll`，每组 `for` 全量组合；索引一多，
+ * 首帧就把所有行都建一遍。现在浏览档独占一根 `LazyColumn`（分组头 + 行），滚动位置与
+ * 边缘渐隐都在这一层；已装与端点搬去「我的库」档，页面的信息架构不再是一条无限长带。
+ */
 @Composable
-private fun MarketScrollArea(
+internal fun MarketBrowseBody(
     state: MarketViewModel.MarketUiState,
     copy: MarketCopy,
     actions: MarketChromeActions,
     modifier: Modifier = Modifier,
 ) {
-    val scrollState = rememberScrollState()
-    Box(modifier = modifier) {
-        Column(modifier = Modifier.fillMaxSize().verticalScroll(scrollState)) {
-            MarketIndexSection(state = state, copy = copy, actions = actions)
-            Spacer(Modifier.height(MARKET_SECTION_GAP))
-            MarketInstalledSection(state = state, copy = copy, actions = actions)
-            Spacer(Modifier.height(MARKET_SECTION_GAP))
-            MarketEndpointSection(state = state, copy = copy, actions = actions)
+    val snap = state.snapshot
+    if (snap == null) {
+        // 首读本机列表：一句实话 + 三行呼吸占位（与设置页首扫同一档）。
+        Column(modifier = modifier.fillMaxWidth()) {
+            EratwText(text = copy.indexLoading, tone = EratwTextTone.NOTE)
+            Spacer(Modifier.height(ShellSpace.CardGap))
+            ShellSkeletonRow(lines = MARKET_SKELETON_LINES)
         }
-        // 名单滚到上下边界时，行卡会在半高状态被硬裁断（读成「切了一刀」）；两条渐隐把
-        // 「还有内容」讲成淡出。底色取卡面色而不是页面黑底，否则会在卡上糊出一条亮带。
+    } else {
+        when (val idx = snap.index) {
+            is MarketIndexState.Invalid -> MarketBrowseMessage(
+                text = copy.fill(copy.statusInvalidFormat, idx.problem),
+                amber = true,
+            )
+            MarketIndexState.Absent -> MarketBrowseMessage(text = copy.statusAbsent)
+            is MarketIndexState.Ok -> if (idx.index.packs.isEmpty()) {
+                MarketBrowseMessage(text = copy.statusNoPacks)
+            } else {
+                MarketBrowseList(idx = idx, state = state, copy = copy, actions = actions, modifier = modifier)
+            }
+        }
+    }
+}
+
+/** 浏览档的单句态（版本不足 / 索引缺席 / 空索引）：一句实话，不摆假列表。 */
+@Composable
+private fun MarketBrowseMessage(text: String, amber: Boolean = false) {
+    EratwText(
+        text = text,
+        tone = EratwTextTone.NOTE,
+        colorOverride = if (amber) EratwInk.amber() else null,
+    )
+}
+
+/** 有索引时的正文：同步事实 + 两类剔除告示 + 虚拟化分组列表。 */
+@Composable
+private fun MarketBrowseList(
+    idx: MarketIndexState.Ok,
+    state: MarketViewModel.MarketUiState,
+    copy: MarketCopy,
+    actions: MarketChromeActions,
+    modifier: Modifier,
+) {
+    val listState = rememberLazyListState()
+    Column(modifier = modifier.fillMaxWidth()) {
+        EratwText(text = MarketPhrases.syncTimePhrase(copy, idx), tone = EratwTextTone.MUTED)
+        MarketBrowseNotice { MarketPhrases.droppedNotice(copy, idx.index.dropped) }
+        MarketBrowseNotice { MarketPhrases.coverIgnoredNotice(copy, idx.index.coverIgnored) }
+        if (state.groups.isEmpty()) {
+            WorkshopFilterEmpty(state = state, copy = copy, actions = actions)
+        } else {
+            Spacer(Modifier.height(ShellSpace.CardGap))
+            MarketBrowseRows(listState, state, copy, actions)
+        }
+    }
+}
+
+/** 剔除告示（两类同形）：[phrase] 为空时整行不出，不占垂直空间。 */
+@Composable
+private fun MarketBrowseNotice(phrase: () -> String) {
+    val text = phrase()
+    if (text.isNotEmpty()) {
+        EratwText(text = text, tone = EratwTextTone.NOTE, colorOverride = EratwInk.amber())
+    }
+}
+
+/**
+ * 分组行列表：分组头 + 行卡，虚拟化滚动与边缘渐隐都在这一层。
+ *
+ * 换排序 / 换过滤时行会重新排位，`animateItem` 让「谁挪到了哪」读得出来（同一条记录平移过去，
+ * 而不是整屏瞬间重排）；淡入淡出只用一档 [ShellMotion.content]，不在滚动路径上做长动画。
+ * 时长受系统「移除动画」偏好约束，关掉动效时直接落到新顺序。
+ */
+@Composable
+private fun ColumnScope.MarketBrowseRows(
+    listState: LazyListState,
+    state: MarketViewModel.MarketUiState,
+    copy: MarketCopy,
+    actions: MarketChromeActions,
+) {
+    Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 12.dp),
+        ) {
+            state.groups.forEach { group ->
+                item(key = "group:${group.kind}") {
+                    Column(
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = ShellMotion.content(),
+                            placementSpec = ShellMotion.content(),
+                            fadeOutSpec = ShellMotion.content(),
+                        ),
+                    ) {
+                        ShellGroupHeader(
+                            title = group.label,
+                            subtitle = MarketReadouts.groupCountPhrase(copy, group.rows.size),
+                            accent = EratwInk.zoneWorkshop(),
+                        )
+                        Spacer(Modifier.height(ShellSpace.CardGap))
+                    }
+                }
+                items(
+                    items = group.rows,
+                    key = { row -> "row:${MarketViewModel.indexRowKey(row.entry)}" },
+                ) { row ->
+                    Column(
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = ShellMotion.content(),
+                            placementSpec = ShellMotion.content(),
+                            fadeOutSpec = ShellMotion.content(),
+                        ),
+                    ) {
+                        MarketRowParts.MarketPackRow(
+                            row = row,
+                            state = state,
+                            copy = copy,
+                            actions = actions,
+                        )
+                        Spacer(Modifier.height(ShellSpace.CardGap))
+                    }
+                }
+            }
+        }
         ShellEdgeFades(
-            top = scrollState.canScrollBackward,
-            bottom = scrollState.canScrollForward,
-            color = EratwInk.raised(),
+            top = listState.canScrollBackward,
+            bottom = listState.canScrollForward,
+            color = EratwInk.background(),
         )
     }
 }
 
-/** 索引区：三态显式句（market-view.ts resolveStatus :267-276）+ 出声的两类剔除告示 + 分组列表。 */
+/** 过滤后为空的那句话：有搜索词报搜索词，没有就报索引本身没包（恢复面在 [WorkshopFilterEmpty]）。 */
+internal fun emptyFilterText(state: MarketViewModel.MarketUiState, copy: MarketCopy): String =
+    state.browseQuery.trim().takeIf { it.isNotEmpty() }
+        ?.let { copy.fill(copy.workshopEmptySearchFormat, it) }
+        ?: copy.statusNoPacks
+
+/**
+ * 「我的库」档正文（WORKSHOP-1）：已装区独占主滚动，源地址收在底部一条可展开的披露行。
+ * 两段共用一根 `verticalScroll`：已装行本身是短列表（按包去重），不需要再套一层虚拟化；
+ * 源地址是低频高级项，展开才出正文，默认不抢已装名单的视线。
+ *
+ * 启用 / 卸载的回执（成功、被写闸挡下、失败）也落在这里：玩家是在这一档按的钮，反馈必须
+ * 在同一档看得见，而不是只写在「浏览」档的那一行状态句里。
+ */
 @Composable
-private fun MarketIndexSection(
+internal fun MarketLibraryBody(
     state: MarketViewModel.MarketUiState,
     copy: MarketCopy,
     actions: MarketChromeActions,
+    modifier: Modifier = Modifier,
+    onBrowse: (() -> Unit)? = null,
 ) {
-    val snap = state.snapshot
-    if (snap == null) {
-        // 首读本机列表：一句实话 + 三行呼吸占位。原来只有一句 11sp 小字，卡体空一片，
-        // 看不出「正在读」而像「什么都没有」；占位与设置页首扫同一档（ShellSkeletonRow）。
-        EratwText(text = copy.indexLoading, tone = EratwTextTone.NOTE)
-        Spacer(Modifier.height(ShellSpace.CardGap))
-        ShellSkeletonRow(lines = MARKET_SKELETON_LINES)
-        return
-    }
-    when (val idx = snap.index) {
-        is MarketIndexState.Invalid ->
-            EratwText(
-                text = copy.fill(copy.statusInvalidFormat, idx.problem),
-                tone = EratwTextTone.NOTE,
-                colorOverride = EratwInk.amber(),
-            )
-        MarketIndexState.Absent -> EratwText(text = copy.statusAbsent, tone = EratwTextTone.NOTE)
-        is MarketIndexState.Ok -> {
-            EratwText(text = MarketPhrases.syncTimePhrase(copy, idx), tone = EratwTextTone.MUTED)
-            if (idx.index.packs.isEmpty()) {
-                EratwText(text = copy.statusNoPacks, tone = EratwTextTone.NOTE)
-                return
-            }
-            MarketPhrases.droppedNotice(copy, idx.index.dropped).takeIf { it.isNotEmpty() }?.let {
-                EratwText(text = it, tone = EratwTextTone.NOTE, colorOverride = EratwInk.amber())
-            }
-            MarketPhrases.coverIgnoredNotice(copy, idx.index.coverIgnored).takeIf { it.isNotEmpty() }?.let {
-                EratwText(text = it, tone = EratwTextTone.NOTE, colorOverride = EratwInk.amber())
-            }
-            for (group in state.groups) {
-                MarketGroupSection(group = group, state = state, copy = copy, actions = actions)
-            }
-        }
+    val scrollState = rememberScrollState()
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .verticalScroll(scrollState),
+    ) {
+        MarketRowParts.MarketNoteLine(state = state)
+        MarketInstalledSection(state = state, copy = copy, actions = actions, onBrowse = onBrowse)
+        Spacer(Modifier.height(20.dp))
+        MarketHairline()
+        Spacer(Modifier.height(12.dp))
+        MarketEndpointSection(state = state, copy = copy, actions = actions)
     }
 }
 
-@Composable
-private fun MarketGroupSection(
-    group: MarketViewModel.MarketGroup,
-    state: MarketViewModel.MarketUiState,
-    copy: MarketCopy,
-    actions: MarketChromeActions,
-) {
-    ShellGroupHeader(
-        title = group.label,
-        subtitle = MarketReadouts.groupCountPhrase(copy, group.rows.size),
-        accent = EratwInk.accent(),
-    )
-    Spacer(Modifier.height(ShellSpace.CardGap))
-    for (row in group.rows) {
-        MarketRowParts.MarketPackRow(row = row, state = state, copy = copy, actions = actions)
-        Spacer(Modifier.height(ShellSpace.CardGap))
-    }
-}
-
-/** 已装管理区（契约 §2 mkm-ui 判据 3：列表 + 占用读数 + 空态两句 + 卸载确认）。 */
+/** 已装管理区（契约 §2 mkm-ui 判据 3：列表 + 占用读数 + 待启用计数 + 空态两句）。 */
 @Composable
 private fun MarketInstalledSection(
     state: MarketViewModel.MarketUiState,
     copy: MarketCopy,
     actions: MarketChromeActions,
+    onBrowse: (() -> Unit)?,
 ) {
-    val snap = state.snapshot ?: return
+    val snap = state.snapshot
+    if (snap == null) {
+        EratwText(text = copy.indexLoading, tone = EratwTextTone.NOTE)
+        Spacer(Modifier.height(ShellSpace.CardGap))
+        ShellSkeletonRow(lines = MARKET_SKELETON_LINES)
+        return
+    }
     // 手动清扫入口（CONTRACT-MKM-W5-GC 余项 D3）：只在宿主接线后出现（onSweep = null 不演
     // 死按钮），库里没包不摆（空库没得清；孤儿目录的清扫由开设置页的启动触发兜底）。
     // 与装/更新/卸/桥共用 installingKey 一把单飞闸（服务端同一把 mutationLock）。
@@ -322,20 +416,34 @@ private fun MarketInstalledSection(
     } else {
         null
     }
-    // 标题统一走共享分组头（与上方各 kind 分组同一副骨），清扫动作挂标题行右端 —— 它属于「已装」
-    // 这一组。计数与行集同源（CONTRACT-MKM-W4-UI3 裁定 2：按包去重后一行 = 一个包）；占用读数
-    // 仍取快照全量字节 —— 被去重隐藏的旧版本目录还在盘上（W5 库内 GC 挂账），是多少就报多少。
+    // 待启用 = 库里有这份、游戏侧还没生效（gameEffective != true：null = 台账无记录）。
+    // 它不是错误，是该给的下一步；读数放在计数行，玩家一眼知道「还有几件没接上」。
+    val pending = state.installedRows.count { it.gameEffective != true }
+    val countText = buildString {
+        append(copy.fill(copy.installedCountFormat, state.installedRows.size, snap.installedBytes))
+        if (pending > 0) {
+            append(" · ")
+            append(copy.fill(copy.workshopPendingFormat, pending))
+        }
+    }
+    // 标题统一走共享分组头（与浏览档各 kind 分组同一副骨），清扫动作挂标题行右端。
+    // 计数与行集同源（按包去重后一行 = 一个包）；占用读数仍取快照全量字节。
     ShellGroupHeader(
         title = copy.installedTitle,
-        subtitle = MarketReadouts.installedCountPhrase(copy, state.installedRows.size, snap.installedBytes),
-        accent = EratwInk.accent(),
+        subtitle = countText,
+        accent = EratwInk.zoneWorkshop(),
         trailing = sweepSlot,
     )
     Spacer(Modifier.height(ShellSpace.CardGap))
     if (snap.installed.isEmpty()) {
-        // 空态两句：主句说为什么空着，副句说这一步怎么做（market-view.ts INSTALLED_EMPTY :546-549）
+        // 空态两句：主句说为什么空着，副句说这一步怎么做；有「浏览」接线时再给一步可点的去处
+        // （M3：空态要说清下一步，而不是只把玩家留在空白里）。
         EratwText(text = copy.installedEmptyTitle, tone = EratwTextTone.NOTE)
         EratwText(text = copy.installedEmptyHint, tone = EratwTextTone.MUTED)
+        if (onBrowse != null) {
+            Spacer(Modifier.height(8.dp))
+            EratwGhostButton(text = copy.workshopLibraryEmptyAction, onClick = onBrowse)
+        }
         return
     }
     for (row in state.installedRows) {
@@ -401,26 +509,9 @@ private fun MarketEndpointSection(
     }
 }
 
-@Composable
-private fun MarketFooter(
-    state: MarketViewModel.MarketUiState,
-    copy: MarketCopy,
-    actions: MarketChromeActions,
-) {
-    EratwButtonRow {
-        EratwFilledButton(text = copy.pullButton, onClick = actions.onPull, enabled = !state.busy)
-        // 作者面入口：只在宿主接好线时出现（与清理旧版本 / 全部更新同一条纪律）。
-        actions.onPublish?.let { publish ->
-            EratwGhostButton(text = copy.publishButton, onClick = publish, enabled = !state.busy)
-        }
-        Spacer(Modifier.weight(1f))
-        EratwGhostButton(text = copy.closeButton, onClick = actions.onDismiss)
-    }
-}
-
 /** 卸载确认弹窗：一次确认门（actions.ts runUninstall :237-254——未确认前一个字节都不动、连服务都不叫）。 */
 @Composable
-private fun MarketUninstallDialog(
+internal fun MarketUninstallDialog(
     state: MarketViewModel.MarketUiState,
     copy: MarketCopy,
     actions: MarketChromeActions,
@@ -454,7 +545,7 @@ private fun MarketUninstallDialog(
  * 行级小组件（行卡片 / 徽章 / chips / 进度条）：与分区级组件分一组，摆位与判定照旧全在
  * 状态与话术函数里，这里只渲染。
  */
-private object MarketRowParts {
+internal object MarketRowParts {
 
     /** 内联状态行那一句（market-view.ts 的 mk-note 口径：一切正常不该有废话，空串不占行）。 */
     @Composable
@@ -469,14 +560,21 @@ private object MarketRowParts {
 
     /** 过滤 chip：选中档亮底亮边，未选中档发丝边（骨架在 `ui/design/ShellFilterChip`）。 */
     @Composable
-    fun MarketChip(text: String, selected: Boolean, onClick: () -> Unit) {
-        ShellFilterChip(text = text, selected = selected, onClick = onClick)
+    fun MarketChip(
+        text: String,
+        selected: Boolean,
+        onClick: () -> Unit,
+        glyph: ShellGlyph? = null,
+    ) {
+        ShellFilterChip(text = text, selected = selected, onClick = onClick, glyph = glyph)
     }
 
     /**
-     * 包功能卡（CONTRACT-MKM-STATS-UI §2 UI 打磨）：名 / kind·gameId 徽章 / 元信息行 /
-     * **统计行**（下载量 + 收藏 toggle）/ 行动作与进度。摆位与判定照旧全在状态与话术函数里，
-     * 这里只渲染；安装/更新/展开行为零改动（MARKM 既有判据不碰）。
+     * 包行（WORKSHOP-1 紧凑化）：56×56 封面缩略 + 三行文字（名字 / 作者·版本·体积 /
+     * 下载量·收藏）+ 行尾一颗主行动。点击整行展开详情的行为不变，判定仍全在状态与话术里。
+     *
+     * 行尾动作补齐了「下载 → 启用」的下一步：已下载且游戏侧未生效时给「启用」（桥），
+     * 已生效时只留一句「已启用」——不再让玩家为了一颗按钮跑去「我的库」找同一条。
      */
     @Composable
     fun MarketPackRow(
@@ -487,23 +585,112 @@ private object MarketRowParts {
     ) {
         val key = MarketViewModel.indexRowKey(row.entry)
         var expanded by remember(key) { mutableStateOf(false) }
+        val pending = state.installedRows.firstOrNull {
+            it.rec.kind == row.entry.kind && it.rec.id == row.entry.id && it.gameEffective != true
+        }
         ShellListRow(onClick = { expanded = !expanded }) {
-            MarketCoverBox(row = row)
-            MarketRowHeader(row = row, copy = copy)
-            Spacer(Modifier.height(3.dp))
-            EratwText(
-                text = copy.fill(
-                    copy.rowMetaFormat,
-                    row.entry.author,
-                    row.entry.version,
-                    MarketReadouts.formatBytes(row.entry.zipBytes),
-                ),
-                tone = EratwTextTone.NOTE,
-            )
-            MarketStatsLine(row = row, state = state, copy = copy, actions = actions)
-            MarketRowActionArea(row = row, state = state, copy = copy, actions = actions)
-            // 详情是行级的二级内容：展开/收起走与设置页行级展开同一档节奏（rowEnter/Exit），
-            // 不再整块瞬移；容器仍是 ShellVisibility，正文永远一列，不会像第十三批那样叠放。
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MarketCoverBox(row = row)
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = row.entry.name,
+                            color = EratwInk.text(),
+                            // 行标题加重一档：一屏十几行里「包名」必须是第一读级，
+                            // 与作者 / 体积那行弱读数拉开层级（M3：列表主文本 titleSmall 档）。
+                            style = ShellType.Body.copy(fontWeight = FontWeight.Medium),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        MarketBadge(text = MarketOptimistic.kindLabel(row.entry.kind))
+                        row.entry.gameId?.let { gid ->
+                            Spacer(Modifier.width(4.dp))
+                            MarketBadge(text = gid)
+                        }
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = copy.fill(
+                            copy.rowMetaFormat,
+                            row.entry.author,
+                            row.entry.version,
+                            MarketReadouts.formatBytes(row.entry.zipBytes),
+                        ),
+                        color = EratwInk.textMuted(),
+                        style = ShellType.Label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = MarketReadouts.downloadCountPhrase(
+                                copy,
+                                MarketStatsUi.downloadsFor(state.stats, row.entry.zipUrl),
+                            ),
+                            color = EratwInk.textDim(),
+                            style = ShellType.Label,
+                        )
+                        if (!row.appOk) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = copy.fill(copy.minAppVersionFormat, row.entry.minAppVersion),
+                                color = EratwInk.amber(),
+                                style = ShellType.Label,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        val favorited =
+                            MarketContract.favoriteKey(row.entry.kind, row.entry.id) in state.favorites
+                        TextButton(
+                            onClick = { actions.onToggleFavorite(row) },
+                            modifier = Modifier.heightIn(min = ShellSpace.RowMinHeight),
+                            contentPadding = ShellButton.CompactPadding,
+                            colors = ShellButton.text(
+                                if (favorited) EratwInk.accent() else EratwInk.textDim(),
+                            ),
+                        ) {
+                            Text(
+                                text = if (favorited) copy.favoriteAdded else copy.favoriteAdd,
+                                style = ShellType.Label,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                MarketRowPrimaryAction(
+                    row = row,
+                    state = state,
+                    copy = copy,
+                    actions = actions,
+                    pending = pending,
+                )
+            }
+            if (state.installingKey == key) {
+                Spacer(Modifier.height(6.dp))
+                MarketProgressBar(progress = state.progress)
+                // 取消只对资源包生效：普通包的安装链没有取消探针，不摆一颗点了没用的钮。
+                // 词面复用市场域既有的取消字（同表三语，不新增文案键）。
+                if (MarketResourceInstallUi.isResource(row.entry)) {
+                    Spacer(Modifier.height(6.dp))
+                    EratwGhostButton(
+                        text = copy.uninstallConfirmCancel,
+                        onClick = actions.onCancelInstall,
+                    )
+                }
+            }
+            // 更新事实（可更新到 X / 已安装 …）只在本机装过时才有内容；一行小字，不另开一块。
+            if (row.appOk) {
+                MarketPhrases.updatePhrase(copy, row).takeIf { it.isNotEmpty() }?.let {
+                    Spacer(Modifier.height(2.dp))
+                    Text(text = it, color = EratwInk.textMuted(), style = ShellType.Label, maxLines = 1)
+                }
+            }
             ShellVisibility(
                 visible = expanded,
                 enter = ShellMotion.rowEnter(),
@@ -516,94 +703,54 @@ private object MarketRowParts {
     }
 
     /**
-     * 统计行（CONTRACT-MKM-STATS-UI §1 D1/D2）：下载量短语（无数据 = 「—」，不编假数）+
-     * 收藏 toggle（文字态钮，不占安装互斥——纯本地操作）。统计行在元信息下、动作上，
-     * 阅读序 = 是什么 → 多少人在用 → 我要不要收藏 → 装不装。
+     * 行尾主行动：装 / 更新 / 启用 / 已启用四态单选。
+     *
+     * [pending] = 同一 `(kind,id)` 在库里且游戏侧没生效的那条；它只在「已下载且最新」时
+     * 才被用到（[MarketViewModel.MarketRow.installed]），此时主行动从「无」变成「启用」。
+     * 忙态（别的行在装）按既有单飞闸禁用，不演假可点。
      */
     @Composable
-    private fun MarketStatsLine(
+    private fun MarketRowPrimaryAction(
         row: MarketViewModel.MarketRow,
         state: MarketViewModel.MarketUiState,
         copy: MarketCopy,
         actions: MarketChromeActions,
+        pending: MarketViewModel.MarketInstalledRow?,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val downloads = MarketStatsUi.downloadsFor(state.stats, row.entry.zipUrl)
-            EratwText(
-                text = MarketReadouts.downloadCountPhrase(copy, downloads),
-                tone = EratwTextTone.MUTED,
-            )
-            Spacer(Modifier.weight(1f))
-            val favorited = MarketContract.favoriteKey(row.entry.kind, row.entry.id) in state.favorites
-            // 收藏是纯本地的次行动（不动包、不走网络）：原来它是描边钮，和下方「安装」的实心钮
-            // 抢同一层的重量，一行里出现两颗框钮像并排的两个主动作。现在降成文本钮 ——
-            // 有框的只留主行动；已收藏靠「字换 + 字色转 accent」两个信号，不只靠颜色。
-            TextButton(
-                onClick = { actions.onToggleFavorite(row) },
-                modifier = Modifier.heightIn(min = ShellSpace.RowMinHeight),
-                contentPadding = ShellButton.CompactPadding,
-                colors = ShellButton.text(if (favorited) EratwInk.accent() else EratwInk.textDim()),
-            ) {
-                Text(
-                    text = if (favorited) copy.favoriteAdded else copy.favoriteAdd,
-                    style = ShellType.Label,
-                )
-            }
-        }
-    }
-
-    /** 行头：包名 + kind 徽章 + gameId 徽章（gameId 只作徽章展示，契约 §0 裁定 7）。 */
-    @Composable
-    private fun MarketRowHeader(row: MarketViewModel.MarketRow, copy: MarketCopy) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            EratwText(text = row.entry.name, tone = EratwTextTone.BODY, modifier = Modifier.weight(1f))
-            MarketBadge(text = MarketOptimistic.kindLabel(copy, row.entry.kind))
-            row.entry.gameId?.let { gid ->
-                Spacer(Modifier.width(4.dp))
-                MarketBadge(text = gid)
-            }
-        }
-    }
-
-    /** 行的动作区：提示行 / 进度条 / 行动按钮（none 行不放按钮，market-view.ts :471-476）。 */
-    @Composable
-    private fun MarketRowActionArea(
-        row: MarketViewModel.MarketRow,
-        state: MarketViewModel.MarketUiState,
-        copy: MarketCopy,
-        actions: MarketChromeActions,
-    ) {
-        val key = MarketViewModel.indexRowKey(row.entry)
-        val installingThis = state.installingKey == key
-        // 提示行：版本闸不过时是那句要求（amber），装过/可更新/本机更新时是更新事实（:451-468）
-        val phrase = if (row.appOk) MarketPhrases.updatePhrase(copy, row) else {
-            copy.fill(copy.minAppVersionFormat, row.entry.minAppVersion)
-        }
-        if (phrase.isNotEmpty()) {
-            EratwText(
-                text = phrase,
-                tone = EratwTextTone.NOTE,
-                colorOverride = if (row.appOk) null else EratwInk.amber(),
-            )
-        }
-        if (installingThis) {
-            Spacer(Modifier.height(MARKET_FIELD_GAP))
-            MarketProgressBar(progress = state.progress)
-        }
-        val actionText = when (row.action) {
-            MarketViewModel.MarketRowAction.INSTALL -> copy.actionInstall
-            MarketViewModel.MarketRowAction.UPDATE -> copy.actionUpdate
-            MarketViewModel.MarketRowAction.NONE -> null
-        }
-        // 正在装的那一行不再摆按钮：进度带下面跟一颗「安装」灰钮，既点不动又读成「尚未开始」；
-        // 忙态本身已由进度带与禁用态交代（别的行的按钮仍禁用，那是另一件事）。
-        if (actionText != null && !installingThis) {
-            Spacer(Modifier.height(MARKET_FIELD_GAP))
-            EratwFilledButton(
-                text = actionText,
+        val installingThis = state.installingKey == MarketViewModel.indexRowKey(row.entry)
+        when {
+            installingThis -> Unit
+            row.action != MarketViewModel.MarketRowAction.NONE -> EratwFilledButton(
+                // 资源包这一键是「下载并导入游戏」，不是普通包的「下载」——按 kind 分流，
+                // 文案全在 [MarketResourceInstallUi] 取，Card 不自己拼字。
+                text = if (MarketResourceInstallUi.isResource(row.entry)) {
+                    MarketResourceInstallUi.installButton(copy, row.action)
+                } else {
+                    when (row.action) {
+                        MarketViewModel.MarketRowAction.INSTALL -> copy.actionInstall
+                        MarketViewModel.MarketRowAction.UPDATE -> copy.actionUpdate
+                        MarketViewModel.MarketRowAction.NONE -> copy.actionInstall
+                    }
+                },
                 onClick = { actions.onInstall(row) },
                 enabled = state.installingKey == null,
             )
+            row.installed && pending != null -> EratwFilledButton(
+                text = copy.bridgeInstallButton,
+                onClick = { actions.onBridgeImport(pending) },
+                enabled = MarketBridgeUi.bridgeImportEnabled(state),
+            )
+            row.installed -> Text(
+                // 资源包没有游戏侧开关台账，落「已导入游戏」而不是「已启用」（那是口上/Mod 包的状态）。
+                text = if (MarketResourceInstallUi.isResource(row.entry)) {
+                    copy.resourceImported
+                } else {
+                    copy.workshopGameActive
+                },
+                color = EratwInk.accent(),
+                style = ShellType.Label,
+            )
+            else -> Unit
         }
     }
 
@@ -644,7 +791,13 @@ private object MarketRowParts {
         }
     }
 
-    /** 已装卡：名 / 作者 / 版本 / 占用 / 来源 / 摘要前 8 位 / 卸载按钮。 */
+    /**
+     * 已装卡（WORKSHOP-1）：名 + 状态点 / 元信息 / 来源与摘要前缀 / 一行动作。
+     *
+     * 三档状态不再都折成一句灰字：true = 已生效（绿）、false = 台账有旧版（琥珀）、
+     * null = 库里有但从未接进游戏（暗）。只有「没生效」的两档才给主按钮「启用」——
+     * 已生效那份给一颗「重新启用」只会让玩家以为状态坏了。
+     */
     @Composable
     fun MarketInstalledCard(
         row: MarketViewModel.MarketInstalledRow,
@@ -652,46 +805,82 @@ private object MarketRowParts {
         copy: MarketCopy,
         actions: MarketChromeActions,
     ) {
+        val live = row.gameEffective
+        // 桥的忙态占的是这一行的行键（SettingsActivity.marketBridgeImport 传 row.key），
+        // 所以进度条能钉在被按的那张卡上：编译 / 落盘没有字节可读，用不确定带而不是假百分比。
+        val enabling = state.installingKey == row.key
         ShellListRow {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                EratwText(text = row.rec.name, tone = EratwTextTone.BODY, modifier = Modifier.weight(1f))
+                Text(
+                    text = row.rec.name,
+                    color = EratwInk.text(),
+                    style = ShellType.Body,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
                 MarketBadge(text = row.kindLabel)
+                Spacer(Modifier.width(8.dp))
+                ShellStatusDot(
+                    text = when (live) {
+                        true -> copy.installedGameEffective
+                        false -> copy.installedGameNotEffective
+                        null -> copy.workshopGamePending
+                    },
+                    tone = when (live) {
+                        true -> EratwInk.accent()
+                        false -> EratwInk.amber()
+                        null -> EratwInk.textDim()
+                    },
+                    modifier = Modifier.widthIn(max = 148.dp),
+                )
             }
-            EratwText(
+            Spacer(Modifier.height(3.dp))
+            Text(
                 text = copy.fill(
                     copy.rowMetaFormat,
                     row.rec.author,
                     row.rec.version,
                     MarketReadouts.formatBytes(row.rec.bytes),
                 ),
-                tone = EratwTextTone.NOTE,
+                color = EratwInk.textMuted(),
+                style = ShellType.Label,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            // C3 双状态：左半边「库内已装」= 这张卡本身（已装区），右半边「游戏内生效」= 台账
-            // 末条 + mods/rt2 产物在盘。null（台账无该包记录）= 不显示，宁可不说话也不编状态。
-            row.gameEffective?.let { live ->
-                EratwText(
-                    text = if (live) copy.installedGameEffective else copy.installedGameNotEffective,
-                    tone = EratwTextTone.MUTED,
-                )
-            }
-            // 来源与摘要前缀并成一行：两行 11sp 灰字上下叠会让每张已装卡多出一截，而它们
-            // 都是「这条记录是从哪来的」——同一件事拆两行只是变长，不是变清楚。
+            Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                EratwText(text = row.sourceLabel, tone = EratwTextTone.MUTED, modifier = Modifier.weight(1f))
+                Text(
+                    text = row.sourceLabel,
+                    color = EratwInk.textDim(),
+                    style = ShellType.Label,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
                 row.digestPrefix?.let {
-                    EratwText(text = copy.fill(copy.installedDigestFormat, it), tone = EratwTextTone.MUTED)
+                    Text(
+                        text = copy.fill(copy.installedDigestFormat, it),
+                        color = EratwInk.textDim(),
+                        style = ShellType.Label,
+                        maxLines = 1,
+                    )
                 }
             }
             Spacer(Modifier.height(MARKET_FIELD_GAP))
-            // 装进游戏 + 卸载同行：两颗键共用 installingKey 一把单飞闸（market-panel.ts:279-283——
-            // 漏了互斥会把成功演成失败；判据单源在 MarketBridgeUi.bridgeImportEnabled）。
-            // 装无确认门（W3-UI2 裁定 4）：桥的旧版清理随导入自动做，不弹框。
+            if (enabling) {
+                ShellProgress(accent = EratwInk.accent(), progress = null)
+                Spacer(Modifier.height(MARKET_FIELD_GAP))
+            }
+            // 启用 + 卸载同行：两颗键共用 installingKey 一把单飞闸（桥的旧版清理随导入自动做，
+            // 不弹框）。已生效时只留卸载 —— 没有下一步可走，不摆一颗点不动的灰钮。
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                EratwFilledButton(
-                    text = copy.bridgeInstallButton,
-                    onClick = { actions.onBridgeImport(row) },
-                    enabled = MarketBridgeUi.bridgeImportEnabled(state),
-                )
+                if (live != true) {
+                    EratwFilledButton(
+                        text = copy.bridgeInstallButton,
+                        onClick = { actions.onBridgeImport(row) },
+                        enabled = MarketBridgeUi.bridgeImportEnabled(state),
+                    )
+                }
                 Spacer(Modifier.weight(1f))
                 EratwGhostButton(
                     text = copy.uninstallConfirmOk,
@@ -800,44 +989,54 @@ internal object MarketCover {
 }
 
 /**
- * E1 封面位（MarketPackRow 内的第一块，放文件级不挤进 MarketRowParts 的函数数阈值）。
+ * E1 封面缩略位（WORKSHOP-1：52dp 满宽容 → 56×56 圆角方图）。
  *
- * 2026-11-30 真接线：判据仍是 [MarketCover.decision]（只放行 http(s)），通过后交
- * [MarketCoverImage] **真取字节 → 解码 → 上 `Image`**；取不到 / 解码失败 / 加载中都回落到
- * 同一块占位框（不闪、不跳、不上错误文案）。绝不把空串 / file:// / 相对路径交给图片层
- * （那是崩溃与 FileUriExposed 的入口）。
- *
- * 占位用卡面色，不写死第二种底色（与 ShellEdgeFade「只能靠墙纸色渐变」同口径）。
+ * 判据仍是 [MarketCover.decision]（只放行 http(s)）；占位不写第二种底色：面 = 铜金分区色
+ * 12% 洗底，字 = 包名首字（中文取第一个字、英文取首字母）。首字占位比一整条灰带更像
+ * 「这本书的封面」，也让同一屏十几行有可扫的锚点。
  */
 @Composable
-private fun MarketCoverBox(row: MarketViewModel.MarketRow) {
+private fun MarketCoverBox(
+    row: MarketViewModel.MarketRow,
+    size: Dp = MARKET_COVER_SIZE,
+) {
     val decision = MarketCover.decision(row.entry.coverUrl)
+    val initial = row.entry.name.trim().take(1).ifEmpty { "·" }
     val placeholder: @Composable () -> Unit = {
         Box(
-            Modifier
-                .fillMaxWidth()
-                .height(MARKET_COVER_HEIGHT)
-                .background(EratwInk.raised()),
+            modifier = Modifier
+                .size(size)
+                .clip(ShellShape.Inset)
+                .background(EratwInk.zoneWorkshop().copy(alpha = 0.14f))
+                // 发丝描边给占位一块「封面」的边界：没有它，淡铜方块在深色底上读成
+                // 一坨没对齐的底色，首字像浮在行里。
+                .border(BorderStroke(1.dp, EratwInk.zoneWorkshop().copy(alpha = 0.32f)), ShellShape.Inset),
             contentAlignment = Alignment.Center,
         ) {
-            EratwText(text = row.entry.name, tone = EratwTextTone.MUTED)
+            Text(
+                text = initial,
+                color = EratwInk.zoneWorkshop(),
+                style = ShellType.Figure,
+                maxLines = 1,
+            )
         }
     }
     when (decision) {
         // E1：可取的 http(s) ⇒ 真取图；失败时 MarketCoverImage 自己回落到 placeholder。
-        is MarketCover.Decision.Render ->
-            MarketCoverImage(url = decision.url, height = MARKET_COVER_HEIGHT, fallback = placeholder)
+        is MarketCover.Decision.Render -> MarketCoverImage(
+            url = decision.url,
+            height = size,
+            fallback = placeholder,
+            modifier = Modifier.size(size).clip(ShellShape.Inset),
+        )
         MarketCover.Decision.Placeholder -> placeholder()
     }
-    Spacer(Modifier.height(MARKET_FIELD_GAP))
 }
 
-/** E1 封面框高度：一行卡里的一小块缩略位，不抢名字的视觉重量。 */
-private val MARKET_COVER_HEIGHT = 52.dp
+/** 封面缩略边长：56dp = 行内两行文字的自然高度，不把行撑成卡片。 */
+private val MARKET_COVER_SIZE = 56.dp
 
-/** 覆盖层卡片封顶（照 ModImportChrome 的 680/620 一档）。 */
-private val MARKET_CARD_MAX_WIDTH = 680.dp
-private val MARKET_CARD_MAX_HEIGHT = 620.dp
+/** 确认弹窗封顶：窄屏也留得下两颗按钮。 */
 private val MARKET_CONFIRM_MAX_WIDTH = 420.dp
 private val MARKET_CONFIRM_MAX_HEIGHT = 320.dp
 
@@ -846,9 +1045,6 @@ private val MARKET_CHIP_GAP = 6.dp
 
 /** 收藏档与 kind 档之间的竖发丝高度：比片矮一半，读成「分隔」而不是「另一枚片」。 */
 private val MARKET_CHIP_RULE_HEIGHT = 18.dp
-
-/** 三个分区（索引 / 已装 / 端点）之间的留白：比行间距大一档，隔开「另一件事」。 */
-private val MARKET_SECTION_GAP = 14.dp
 
 /** 行内元素间距（元信息 → 统计 → 动作 → 进度）：同一张卡里的节奏值。 */
 private val MARKET_FIELD_GAP = 8.dp

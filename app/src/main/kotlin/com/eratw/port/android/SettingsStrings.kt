@@ -846,11 +846,23 @@ class SettingsStrings private constructor(
         en = "Mods & assets",
         ja = "Mod と素材",
     )
+    // 2026-12-04 UI 收口：工坊迁到独立标签页、技术诊断收进档内「高级」披露组，组说明只点
+    // 玩家真正要做的两件主业（管 Mod / 导素材口上），不再罗列低频技术项。
     val modGroupSubtitle: String = tr(
-        zh = "已装 Mod 的启停、卸载与诊断，以及素材包、口上补丁与 Mod 市场的入口",
-        en = "Enable, uninstall and diagnose installed mods, plus entries for asset packs, " +
-            "script patches and the mod market",
-        ja = "導入済み Mod の有効化・削除・診断と、素材パック・口上パッチ・Mod マーケットの入口",
+        zh = "已装 Mod 的启停与卸载、素材包与口上补丁的导入",
+        en = "Enable and uninstall installed mods, import asset packs and script patches",
+        ja = "導入済み Mod の有効化・削除、素材パックと口上パッチの取り込み",
+    )
+    /** Mod 档底部「高级与技术诊断」披露组标题（默认收起，反馈问题时才展开）。 */
+    val modAdvancedTitle: String = tr(
+        zh = "高级与技术诊断",
+        en = "Advanced & diagnostics",
+        ja = "詳細・技術診断",
+    )
+    val modAdvancedHint: String = tr(
+        zh = "运行读数、诊断导出、代码包与加载顺序——反馈问题时再展开",
+        en = "Runtime readouts, diagnostic export, code packs and load order — expand when reporting issues",
+        ja = "実行状況・診断エクスポート・コードパック・読み込み順——問題報告時に展開",
     )
     val resourcePackTitle: String = tr(
         zh = "导入素材压缩包（可选）",
@@ -1602,6 +1614,11 @@ class SettingsStrings private constructor(
         en = "Mods",
         ja = "Mod",
     )
+    val zoneWorkshopTab: String = tr(
+        zh = "工坊",
+        en = "Workshop",
+        ja = "工房",
+    )
     val zoneAboutTab: String = tr(
         zh = "关于",
         en = "About",
@@ -2246,24 +2263,29 @@ class SettingsStrings private constructor(
     // 一次性完成，所以文案必须写清「改完重开一局」，与总闸 / 装载优先级同口径。
     // -----------------------------------------------------------------
 
-    /** 「已安装的 Mod」列表卡标题。 */
+    /** 「已安装的 Mod」列表卡标题（含扩展插件：代码包与 ERB 包同列，来源标签区分）。 */
     val modManageTitle: String = tr(
-        zh = "已安装的 Mod",
-        en = "Installed mods",
-        ja = "インストール済み Mod",
+        zh = "已安装的 Mod 与扩展插件",
+        en = "Installed mods & extensions",
+        ja = "インストール済み Mod と拡張プラグイン",
     )
 
-    /** 列表说明：逐个开关的语义 + 重开一局生效。 */
+    /** 列表说明：逐个开关的语义 + 重开一局生效 + 扩展插件的来源纪律。 */
     val modManageHint: String = tr(
         zh = "逐个开关：停用 = 下次启动不装载这个 Mod，存档里的 Mod 数据保留，随时能再启用。" +
-            "点条目展开详情，导入包可以在这里卸载。改完要重开一局才生效。",
+            "点条目展开详情，导入包可以在这里卸载。改完要重开一局才生效。" +
+            "含设备端可执行代码的「扩展插件」只由开发组或受信任作者提供，安装前请确认来源。",
         en = "Toggle each mod: off means it is not loaded on the next launch. Its Mod data " +
             "stays in your saves, so you can turn it back on any time. Tap an entry for " +
-            "details; imported packs can be uninstalled here. Restart the game to apply.",
+            "details; imported packs can be uninstalled here. Restart the game to apply. " +
+            "Extensions that carry executable code are provided only by the port team or " +
+            "trusted authors — check the source before installing.",
         ja = "Mod ごとにオン・オフできます。オフにすると次回起動時に読み込まれません。" +
             "セーブの Mod データは残るので、いつでも戻せます。" +
             "項目をタップすると詳細が開き、インポートしたパックはここで削除できます。" +
-            "変更はゲーム再起動後に反映されます。",
+            "変更はゲーム再起動後に反映されます。" +
+            "実行コードを含む「拡張プラグイン」は移植開発チームまたは信頼された作者のみが提供します。" +
+            "導入前に提供元を確認してください。",
     )
 
     /**

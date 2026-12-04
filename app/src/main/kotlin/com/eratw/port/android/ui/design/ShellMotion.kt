@@ -66,6 +66,15 @@ object ShellMotion {
     /** 呼吸/闪烁提示（▼「还有下文」、像素屏脉冲）。 */
     const val PULSE_MILLIS = 620
 
+    /** 氛围光晕的呼吸周期（抬头一团光慢慢明暗，二游深空页的底噪，不做快闪）。 */
+    const val GLOW_BREATH_MILLIS = 2400
+
+    /** 列表行入场错位步长：每行晚 45ms 起步，一屏十行读成「瀑布铺开」而不是一帧全出。 */
+    const val STAGGER_STEP_MILLIS = 45
+
+    /** 行入场的位移与淡入时长（比换档稍长：入场是「第一次看见」，值得交代空间）。 */
+    const val STAGGER_ENTER_MILLIS = 260
+
     /** 浮条进出（输入条从底部上滑、收起）：进比出略长，离场不拖。 */
     const val PANEL_IN_MILLIS = 140
     const val PANEL_OUT_MILLIS = 120
@@ -188,4 +197,36 @@ object ShellMotion {
 
     /** 呼吸/闪烁规格（线性回环，不做缓动起伏）。 */
     val Pulse: TweenSpec<Float> = tween(durationMillis = PULSE_MILLIS, easing = LinearEasing)
+
+    /** 氛围光呼吸规格（缓入缓出：明暗两端要停得住，线性三角波会眨眼）。 */
+    val GlowBreath: TweenSpec<Float> = tween(durationMillis = GLOW_BREATH_MILLIS, easing = Standard)
+
+    /**
+     * 列表行入场（错位淡入 + 短距上浮）：`index` 只在前几行累加，超过 [STAGGER_CAP] 不再
+     * 加延迟——滚到第 30 行才入场就是卡顿，入场叙事只在首屏成立。
+     */
+    fun staggerEnter(index: Int): EnterTransition {
+        val delay = index.coerceAtMost(STAGGER_CAP) * STAGGER_STEP_MILLIS
+        val fade = fadeIn(
+            animationSpec = tween(
+                durationMillis = STAGGER_ENTER_MILLIS,
+                delayMillis = delay,
+                easing = Emphasized,
+            ),
+        )
+        val slide = slideInVertically(
+            animationSpec = tween(
+                durationMillis = STAGGER_ENTER_MILLIS,
+                delayMillis = delay,
+                easing = Emphasized,
+            ),
+        ) { it / STAGGER_SLIDE_DIVISOR }
+        return fade + slide
+    }
+
+    /** 错位步数的上限（超过就是滚动区，不再演入场）。 */
+    private const val STAGGER_CAP = 6
+
+    /** 行入场的上浮距离除数：行高的 1/8，够读出「落进来」，不做整行滑入。 */
+    private const val STAGGER_SLIDE_DIVISOR = 8
 }

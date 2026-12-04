@@ -84,6 +84,7 @@ internal object UiColors {
     val ZonePort: Color = EratwInk.zonePort()
     val ZoneEngine: Color = EratwInk.zoneEngine()
     val ZoneMod: Color = EratwInk.zoneMod()
+    val ZoneWorkshop: Color = EratwInk.zoneWorkshop()
     val ZoneAbout: Color = EratwInk.zoneAbout()
 }
 

@@ -244,6 +244,7 @@ class ModManageScannerTest {
 
     @Test
     fun `依赖是内置载体不算缺 名单走 ModRegistry 单源`() {
+        assumeBuiltinCarriers()
         val root = tempGameRoot("rt2-scan-carrier")
         try {
             val rt2 = rt2Of(root)

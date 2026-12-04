@@ -115,8 +115,9 @@ class ErrorReportVmStackTest {
     fun 采集器反射要读的core字段名仍在原地() {
         // 崩溃路径全靠反射取这三个字段；改名在桌面上不会炸（采集降级成一行说明），
         // 只会让报告永远读不到调用栈 —— 所以把名字钉在这里。
-        val table = com.eratw.port.core.proc.ProcessRuntime::class.java.getDeclaredField("table")
-        assertEquals(com.eratw.port.core.proc.FunctionTable::class.java, table.type)
+        // table 是委托属性，编译后只有 getter、没有 backing field；读 getter 等价于读同源视图。
+        val table = com.eratw.port.core.proc.ProcessRuntime::class.java.getDeclaredMethod("getTable")
+        assertEquals(com.eratw.port.core.proc.FunctionTable::class.java, table.returnType)
         com.eratw.port.core.proc.ProcessRuntime::class.java.getDeclaredField("vm")
         val vm = com.eratw.port.core.code.VirtualMachine::class.java
         assertEquals(IntArray::class.java, vm.getDeclaredField("funcStack").type)

@@ -101,9 +101,9 @@ object MarketDraftCheck {
     /** 元数据形态闸（顺序与 Worker 侧 `manifestProblem` 一致，作者看到的第一条问题就相同）。 */
     private fun draftProblem(d: MarketPackBuilder.Draft): MarketPackBuilder.DraftProblem? =
         when {
-            d.kind !in MarketContract.KINDS -> MarketPackBuilder.DraftProblem(
+            d.kind !in MarketContract.PUBLISH_KINDS -> MarketPackBuilder.DraftProblem(
                 MarketRejectCodes.KIND_INVALID,
-                "kind 必须是 ${MarketContract.KINDS.joinToString(" / ")} 之一",
+                "kind 必须是 ${MarketContract.PUBLISH_KINDS.joinToString(" / ")} 之一",
                 MarketPackBuilder.DraftProblem.Reason.KIND,
                 MarketPackBuilder.DraftProblem.Field.KIND,
             )

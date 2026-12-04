@@ -114,6 +114,35 @@ fun requireDir(label: String, path: String): File {
 }
 
 val skipBundledAssets = providers.gradleProperty("eratwSkipAssets").isPresent
+
+// ===========================================================================
+// HIMERA-H2：内置 MOD 默认不随包（2026-12-03 主人令）
+//
+// 「内置 MOD」是两样东西，一起管：
+//   ① 盘上资产 `src/main/assets-samples/mods/rt2/`（7 份 manifest + demo 的 .erbm，8 件）；
+//      解包器会把它投到游戏根 `mods/rt2`，冷启即注册；
+//   ② Kotlin 载体 `:mod-family` / `:mod-memory` / `:mod-livingworld`，经 `:mod-registry`
+//      生成的 `ModRegistry.carriers` 编译进 dex 并装配。
+// 缺省**两样都不进包**：assets-samples 不挂进 assets、`:mod-registry` 生成空表、样例模块
+// 连依赖都不挂。要随包（开发档 / 需要内置 mod 的调试）显式给 `-PhimeraSamples=1`，
+// 此时行为与改造前逐字节一致。
+//
+// 跑 app 的载体相关单测与 modgen 资产对账也要带 `-PhimeraSamples=1`：那些用例以内置载体
+// 为输入，缺省档的 `ModRegistry.carriers` 是空表（这是「默认不进包」的直接后果，不是缺陷）。
+// ===========================================================================
+val himeraSamples: Boolean =
+    when (val raw = providers.gradleProperty("himeraSamples").orNull?.trim()?.lowercase()) {
+        null, "", "0", "false", "off", "no" -> false
+        "1", "true", "on", "yes" -> true
+        else -> throw GradleException("-PhimeraSamples 只认 1/0（true/false），实际给的是「$raw」")
+    }
+
+if (himeraSamples) {
+    // AGP 只认 `src/main/assets`；`assets-samples` 不是默认目录，不加 srcDir 就永远不进包 ——
+    // 这是「解耦」在构建面唯一需要的动作。
+    android.sourceSets.getByName("main").assets.srcDir("src/main/assets-samples")
+}
+
 // SHELL-PROFILE：第三方移植目标的独立身份与版本线。无 `-P` 时三值逐字回落 eraTW 现值
 // （包名 com.eratw.port.android / 0.2.47 / 23），保证 eraTW 出包路径零变化。
 // 第三方包必须换 applicationId：否则 versionCode 从 1 起算会低于已装的 eraTW 而装不上，
@@ -136,10 +165,23 @@ val requireComplete = providers.gradleProperty("eratwRequireComplete").isPresent
 // （GameAssetInstaller 对缺失的 `bad/` 目录是容忍的：assets.listDir 返回空表即跳过）。
 val skipBadFrames = providers.gradleProperty("eratwSkipBadFrames").isPresent
 
-// NativePlugin 装配层：逗号分隔的插件 id（当前只登记 ai-chat），缺省空 = 全部插件禁载，
-// 与改前 DisabledErbPatchCatalog 的出厂行为逐字节一致。erbcc 编译产物必须用同一个
-// -PeratwNativePlugins 值重编，否则启用档的脚本根本没进 .erbc。
-val nativePluginsRaw = providers.gradleProperty("eratwNativePlugins").orElse("").get().trim()
+// NativePlugin 装配层：逗号分隔的插件 id。
+// **缺省 = 账本派生**（`specs/native-plugins.enabled.txt`，由 devtools/gen_native_plugins.py
+// 从 native-plugins.input.yaml 的 `enabled` 生成）。Gradle 配置期读不到 core-vm 的 Kotlin
+// 常量，但能读这份行式投影 —— 于是 app / erbcc / 出包脚本三处读的是同一账本，
+// 不存在「账本加插件、app 忘同步」这类静默失效（PLUGIN-ENABLE-1）。
+// 显式 -PeratwNativePlugins=none = 不注册任何适配器（CALLSHARP 未注册名走官方缺插件形态）。
+// 禁载与装配已解耦：插件的禁载由账本 enabled=false 派生，本侧不掺和。
+val enabledIdsFile = rootProject.file("specs/native-plugins.enabled.txt")
+require(enabledIdsFile.isFile) {
+    "缺少 $enabledIdsFile（NativePlugin 账本投影）：先跑 python devtools/gen_native_plugins.py"
+}
+val ledgerEnabledIds = enabledIdsFile.readLines()
+    .map { it.trim() }
+    .filter { it.isNotEmpty() && !it.startsWith("#") }
+    .joinToString(",")
+val nativePluginsRaw = providers.gradleProperty("eratwNativePlugins").orElse(ledgerEnabledIds).get().trim()
+
 
 val gameRootProp = providers.gradleProperty("eratwGameRoot").orNull
 val gameRootEnv = providers.environmentVariable("ERATW_GAMEDIR").orNull
@@ -514,6 +556,7 @@ android {
         // NativePluginAssembly.parseEnabledIds 统一解析（none/off/0/false = 空表）。
         val nativePluginsLiteral = nativePluginsRaw.replace("\\", "\\\\").replace("\"", "\\\"")
         buildConfigField("String", "eratwNativePlugins", "\"$nativePluginsLiteral\"")
+
 
         // M10-CLOUD 取证装置（androidTest）需要；uiautomator 只能取 2.3.0——2.4.0 的 minSdk 是 23，
         // 会在 manifest 合并处挡住本工程的 minSdk 21（runner/core 1.7.0 与 monitor 1.8.0 都是 minSdk 21）。
@@ -904,9 +947,16 @@ tasks.register("stageErbcAssets") {
 // 放行等于把闸关掉，比不放闸更糟。
 // ---------------------------------------------------------------------------
 
-val abiCompatRepoRoot = rootProject.projectDir
+// 公开仓是分仓布局：ModApi.kt 真源在同级的 Kotera（CI 里 checkout 到 ../Kotera），
+// 单仓检出时才在本仓根。生成器只读真源、资产仍写本仓，故 --root 指向引擎根、--out 单独给。
+val abiCompatModApiRel = "mod-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt"
+val abiCompatRepoRoot = if (rootProject.file(abiCompatModApiRel).isFile) {
+    rootProject.projectDir
+} else {
+    rootProject.projectDir.parentFile.resolve("Kotera")
+}
 val abiCompatGenerator = rootProject.file("devtools/gen_abi_compat.py")
-val abiCompatModApiSource = rootProject.file("mod-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt")
+val abiCompatModApiSource = File(abiCompatRepoRoot, abiCompatModApiRel)
 val abiCompatAssetFile = file("src/main/assets/mod-api-abi-compat.tsv")
 
 // python 解析链：-PeratwPython → ERATW_PYTHON → PATH 上的 python/python3。

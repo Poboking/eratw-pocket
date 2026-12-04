@@ -740,6 +740,13 @@ class CanvasConsoleView @JvmOverloads constructor(
     private var drawFailureReported = false
 
     /**
+     * 连续失败帧数（成功一帧即归零）。连续失败到
+     * [DRAW_FAILURE_REBUILD_SURFACE_AFTER] 时把保留面整张丢弃，让下一帧无条件重建 ——
+     * 只作废增量签名不够，坏的可能正是保留面本身（位图被外部 recycle、Canvas 状态损坏）。
+     */
+    private var consecutiveDrawFailures = 0
+
+    /**
      * 宿主注入的「是否在等待任意键」读数 —— 逐帧诊断包（[FrameTrace]）里 `awaitingAnyKey` 那一列。
      *
      * null = 未接线（该列恒 false）。**只在诊断包开启时被调用**，关闭时一次都不会被触达，
@@ -835,8 +842,13 @@ class CanvasConsoleView @JvmOverloads constructor(
      * `Long`（16 B/次，命中缓存也照分配）。2026-11-07 真机报告 `5783b90` 的崩溃栈顶正是
      * `metricOf` → `Long.valueOf` —— 堆已贴顶时，这一下就是主线程倒下的最后一环。
      * [LongSparseArray] 的键是原生 `long[]`（二分查找、不装箱），换掉后**命中路径**零分配。
+     *
+     * 两层都有上限：字体桶数与单桶字形数。`SETFONT` 的字体名**来自脚本**（可以是任意字符串），
+     * 码位集合同样不受控；没有上限时，长会话里每条新字体名都会常驻一个桶、每颗新字形都会
+     * 常驻一条度量（`LongSparseArray` 还会按 1.5 倍扩容），是 R06 的漏点。超限时整表作废
+     * ——度量是可重算的纯缓存，宁可多测一轮也不让缓存无界长。
      */
-    private val metricsByFont = HashMap<String, LongSparseArray<GlyphMetric>>(4)
+    private val metricsByFont = HashMap<String, LongSparseArray<GlyphMetric>>(MAX_GLYPH_METRIC_FONTS)
 
     /** 上一次命中的字体桶（同一行/相邻行通常连续命中，避免每字形一次外层查表）。 */
     private var lastFontName: String? = null
@@ -1590,6 +1602,73 @@ class CanvasConsoleView @JvmOverloads constructor(
     }
 
     /**
+     * 诊断探针（只在 .diag 包里被读）：把一次点击的换算过程原样吐成一行字符串，
+     * 交给 EventJournal 落盘。命不中时一读就知道断在哪一环 —— div 表为空（覆盖块
+     * 根本没建）、div 矩形与视觉位置不符（版面换算偏）、还是格换算算错行。
+     */
+    fun debugHitProbe(x: Float, y: Float, acceptance: ButtonAcceptance): String {
+        val console = feed?.screen ?: screen ?: return "noscreen"
+        val cx = clientX(x).toInt()
+        val cy = clientY(y).toInt()
+        val cell = cellAt(console, x, y)
+        val clickVal = cell?.let { console.click(it.first, it.second, acceptance) }
+        // 命中表读数：总数、被点行的条数、最近一条（值@行,列区间）、可见行数。
+        // 「点了没反应」要么是表里没这条，要么是行列换算偏了 —— 这两个读数分得开。
+        val rowHit = cell?.first ?: -1
+        val colHit = cell?.second ?: -1
+        val allTargets = console.buttons.all()
+        return "c=" + cx + "," + cy +
+            " pt=" + paddingTop +
+            " ch=" + contentHeightPx() + " clh=" + clientHeightPx() +
+            " lh=" + metrics.lineHeight +
+            debugDivProbe(console, cx, cy) +
+            debugCellProbe(cell, clickVal, allTargets) +
+            " vr=" + console.visibleRows().size
+    }
+
+    /** [debugHitProbe] 的 div 命中表半段：div 值 / 表条数 / 被点像素附近最近条目。 */
+    private fun debugDivProbe(console: ConsoleScreen, cx: Int, cy: Int): String {
+        val div = console.divHitAt(cx, cy)
+        val targets = console.divTargets()
+        val near = targets.firstOrNull {
+            cx >= it.xPx && cx < it.xPx + it.widthPx && cy >= it.yPx && cy < it.yPx + it.heightPx
+        }
+        return " div=" + (div?.value?.toString() ?: "-") +
+            " divN=" + targets.size +
+            " near=" + (near?.let {
+                it.value.toString() + "@" + it.xPx.toInt() + "," + it.yPx.toInt() +
+                    "w" + it.widthPx.toInt() + "h" + it.heightPx.toInt()
+            } ?: "-")
+    }
+
+    /** [debugHitProbe] 的格子命中半段：行列、点击值、命中表读数与最近行条目。 */
+    private fun debugCellProbe(
+        cell: Pair<Int, Int>?,
+        clickVal: String?,
+        allTargets: List<HitTarget>,
+    ): String {
+        val rowHit = cell?.first ?: -1
+        val colHit = cell?.second ?: -1
+        val rowTargets = allTargets.count { it.row == rowHit }
+        val nearTarget = allTargets.minByOrNull {
+            kotlin.math.abs(it.row - rowHit) * PROBE_NEAR_ROW_WEIGHT +
+                kotlin.math.abs((it.colStart + it.colEnd) / 2 - colHit)
+        }
+        return " cell=" + (cell?.let { it.first.toString() + ":" + it.second } ?: "-") +
+            " click=" + (clickVal ?: "-") +
+            " nT=" + allTargets.size + " rT=" + rowTargets +
+            " vt=" + (nearTarget?.let {
+                it.value.toString() + "@" + it.row + "," + it.colStart + "-" + it.colEnd
+            } ?: "-")
+    }
+
+    /**
+     * 当刻 div 子行按钮表条数（诊断面）：`-1` = 还没有屏，`0` = 命中表空。
+     * 与 [debugHitProbe] 同源，供帧发布点名时戳「弹窗在屏上、命中表却是空的」。
+     */
+    fun divTargetCount(): Int = (feed?.screen ?: screen)?.divTargets()?.size ?: -1
+
+    /**
      * 键入提交路的贴底半边：PC 上任何非原语/宏/翻页键在提交前都无条件
      * `Value = Maximum` 并强刷（`MainWindow.cs:1402-1406`，回车提交在 `:1407-1414`）。
      * 手机的「输入条提交按钮 / 输入法回车」没有 WinForms 的 KeyDown 可挂，
@@ -1807,7 +1886,15 @@ class CanvasConsoleView @JvmOverloads constructor(
      * 现在两种读数都走 [contentLeftPx] / [halfCellPx] 单一权威；未接线时 inset = 0，
      * 读数与旧算式逐值相同，接线时手势列号的偏移同时得到修正（修 bug 不是改语义）。
      */
-    fun columnAt(x: Float): Int = kotlin.math.floor((x - contentLeftPx()) / halfCellPx).toInt()
+    fun columnAt(x: Float): Int {
+        val col = kotlin.math.floor((x - contentLeftPx()) / halfCellPx).toInt()
+        // 右侧夹到最后一列：触摸落在右留白/滚动条或坐标异常时，floor→toInt 会得到
+        // Integer.MAX_VALUE，向下游（双击列距差值 `downCol - lastTapCol`）传会整型溢出，
+        // 把「不在同一处」误判成双击。左侧保持可为负（右对齐行的列起点本来就是负，
+        // 口径见 `AndroidInputAdapter` 类文档的「不夹取」理由）。
+        val last = windowColumns() - 1
+        return if (last >= 0 && col > last) last else col
+    }
     fun clientY(viewY: Float): Int = (viewY - paddingTop).roundToInt()
 
     /**
@@ -2206,6 +2293,15 @@ class CanvasConsoleView @JvmOverloads constructor(
         invalidate()
     }
 
+    /**
+     * 当前挂着的图形层（退出清场据此核对「仍是自己那一代」，不越代摘掉新会话的桥）。
+     *
+     * 代际计数器回答不了「投递清场后才跑起来的同一会话 attach」：那种 attach 会推进代际，
+     * 让更早投递的清场误判成旧代而空转，死会话的桥反而留在视图上。图形层实例是天然归属
+     * 凭据 —— 每个会话由 `GameHost.installGraphics` 新建，绝不跨会话复用。
+     */
+    fun attachedGraphicsLayer(): GraphicsLayer? = graphicsLayer
+
     /** 摘掉图形通路（会话关闭 / 读档重建时用）。 */
     fun detachGraphics() {
         graphicsLayer = null
@@ -2294,11 +2390,13 @@ class CanvasConsoleView @JvmOverloads constructor(
      *   首帧重新解码字体（首屏可感）。
      * - [baselines]（≤4 项）：族名 → 基线偏移，与 `paint.textSize` 绑定。[applyMetrics]
      *   改字号时已整表作废，**不需要**会话销毁再清一遍。
-     * - [metricsByFont]（≤4 桶）：字形度量，键含字号；同样由 [applyMetrics] 整表作废。
-     *   清空等于下一局把每个字形重新量一遍（全屏数千字形），是明确的性能倒退。
+     * - [metricsByFont]（≤[MAX_GLYPH_METRIC_FONTS] 桶 × 每桶 ≤[MAX_GLYPH_METRICS_PER_FONT]
+     *   条）：字形度量，键含字号；同样由 [applyMetrics] 整表作废，并有显式条数上限
+     *   （超限整表/整桶作废，见 [bucketFor] 与 [metricOf]）。清空等于下一局把每个字形
+     *   重新量一遍（全屏数千字形），是明确的性能倒退。
      *
      * 三者键都是**字体族名/字号**，不含任何会话状态；留着不会钉住 `GameSession`、
-     * `ConsoleScreen` 或任何位图。残余量级：4 + 4 + 4 个空表头（`metricsByFont` 的桶
+     * `ConsoleScreen` 或任何位图。残余量级：4 + 4 + 8 个空表头（`metricsByFont` 的桶
      * 上限由字号变化次数决定，但每次 [applyMetrics] 都整表丢弃，稳态 ≤ 当次字号的桶）。
      */
     fun releaseSession() {
@@ -2418,6 +2516,8 @@ class CanvasConsoleView @JvmOverloads constructor(
             surfaceHeight = 0
             backing = null
             backingCanvas = null
+            // 深收是「现在就把 native 交出去」：解除 OOM 后的重试退避，下一帧立刻可重试。
+            backingRetryNotBeforeNs = 0L
             bakeGuard.invalidate()
             // 深度收口连保留面一起丢：行顶/行高表同批作废（浅收只清位图，几何仍有效）。
             invalidateGridMetrics()
@@ -2825,6 +2925,15 @@ class CanvasConsoleView @JvmOverloads constructor(
     private var backingCanvas: Canvas? = null
 
     /**
+     * 背景烘焙面分配失败后的**重试退避**截止时刻（`System.nanoTime()`）。
+     *
+     * 原实现失败后每帧重试：分配 OOM → `releaseMemoryCaches` → 下一帧再分配再清缓存，
+     * 背景不在时还会形成「每帧清一次缓存」的抖动（R16）。退避一个短窗口，既不自愈中断，
+     * 也不再每帧付一次失败成本。
+     */
+    private var backingRetryNotBeforeNs = 0L
+
+    /**
      * 背景烘焙的脏判定（纯逻辑在 [BackgroundBakeGuard]）：内容变化（层换代 / 帧换代）
      * 或尺寸变化才重烘，对齐 C# 的三条重烘触发（Add/Clear/Remove 后各一次 BakeBackground，
      * `EmueraConsole.cs:907`/`:914`/`:921`）加每帧的 ValidateBackground 尺寸闸（`:923-936`）。
@@ -2877,6 +2986,17 @@ class CanvasConsoleView @JvmOverloads constructor(
      */
     @Volatile
     var slowFrameNotify: ((ms: Long) -> Unit)? = null
+
+    /**
+     * 诊断档专用：div 命中表落成读数（`behind` 块数、`front` 块数、命中子行数）。
+     * 只在签名变化时回调一次 —— 用来区分「弹窗在屏上但命中表空」（`hits=0`）与
+     * 「命中矩形和画的位置不一致」（`hits>0` 却点不中）。开在 [MainActivity] 侧，
+     * 正常包不接，回调恒为 null（零成本）。
+     */
+    var divFrameNotify: ((behind: Int, front: Int, hits: Int) -> Unit)? = null
+
+    /** [divFrameNotify] 的去重签名（-1 = 还没落过）。 */
+    private var lastDivNotifySig: Int = -1
 
     /**
      * 挂/摘逐帧诊断的**接收端**（DevTools `frames on|off` 与设置页开关共用同一个环）。
@@ -3036,7 +3156,12 @@ class CanvasConsoleView @JvmOverloads constructor(
      * （`:923-936`）」在绘制侧的合并形态。烘焙坐标以内容区左上为原点，
      * 贴图时统一加回 content 原点，与逐层直画的落点逐像素同位。
      */
-    private fun repaintBacking(width: Int, height: Int, layers: List<GraphicsLayer.BgPlacement>, source: ImageFrameSource) {
+    private fun repaintBacking(
+        width: Int,
+        height: Int,
+        layers: List<GraphicsLayer.BgPlacement>,
+        source: ImageFrameSource,
+    ): Boolean {
         dbgRepaintCount++
         var bmp = backing
         if (bmp == null || bmp.width != width || bmp.height != height) {
@@ -3044,43 +3169,76 @@ class CanvasConsoleView @JvmOverloads constructor(
                 Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             } catch (t: OutOfMemoryError) {
                 // 烘焙面分配不下：这一帧按「没有 bakedBackground」处理，背景不贴（口径同
-                // `EmueraConsole.cs:924-927` 的 null 分支 —— 下一帧 [drawBackgrounds] 的
-                // `backing == null` 自愈条件会再试一次，见其 KDoc）。
-                // 同 [ensureScreenSurface]：native 面不做 Java 头寸预检，只兜住 + 先收自有缓存。
-                // 兜不住的话这是一条 `SETBGIMAGE` 就能崩掉 UI 线的路（Error 不被 onDraw 的
-                // `catch (t: RuntimeException)` 拦下）。
+                // `EmueraConsole.cs:924-927` 的 null 分支）。同 [ensureScreenSurface]：native
+                // 面不做 Java 头寸预检，只兜住 + 先收自有缓存；兜不住的话这是一条
+                // `SETBGIMAGE` 就能崩掉 UI 线的路（Error 不被 onDraw 的 `catch (RuntimeException)` 拦下）。
+                // 重试由 [drawBackgrounds] 的 `backing == null` 分支在退避窗口后发起（见其 KDoc）。
                 android.util.Log.w(TAG, "背景烘焙面 ${width}x$height native 分配不下：这一帧不铺背景", t)
                 backing = null
                 backingCanvas = null
+                backingRetryNotBeforeNs = System.nanoTime() + BACKING_RETRY_BACKOFF_NS
                 releaseMemoryCaches(deep = false)
-                return
+                null
             }
-            backing = bmp
-            backingCanvas = Canvas(bmp)
+            if (bmp != null) {
+                // 先造 Canvas 再落字段：万一 Canvas(...) 抛出（位图被外部回收等），
+                // backing 仍为 null ⇒ 下一帧会重新分配重试，不会停在「有位图、无 Canvas」的死态。
+                val canvas = Canvas(bmp)
+                backing = bmp
+                backingCanvas = canvas
+                backingRetryNotBeforeNs = 0L
+            }
         }
-        val bc = backingCanvas ?: return
-        // 0 = Color.TRANSPARENT：透清对齐 `:941` 的 Clear(Color.Transparent)
-        bmp.eraseColor(0)
-        for (placement in layers) {
-            val frame = source.frame(placement.resource) ?: continue
-            val bitmap = frame.handle as? Bitmap ?: continue
+        val bc = bmp?.let { backingCanvas }
+        if (bc != null && bmp != null) {
+            // 0 = Color.TRANSPARENT：透清对齐 `:941` 的 Clear(Color.Transparent)
+            bmp.eraseColor(0)
+            for (placement in layers) drawBackingLayer(bc, placement, source, width, height)
+            paint.alpha = OPAQUE_ALPHA
+        }
+        return bc != null
+    }
+
+    /**
+     * 单层背景落进烘焙面（[repaintBacking] 的循环体）。
+     *
+     * 帧缺失 / 句柄不是位图 / 源尺寸非正 / 源矩形夹空，都只是「这一层没像素可画」，
+     * 不是错误；抽出后主函数只剩分配与退避，复杂度留在这一处可读的分支里。
+     */
+    private fun drawBackingLayer(
+        bc: Canvas,
+        placement: GraphicsLayer.BgPlacement,
+        source: ImageFrameSource,
+        width: Int,
+        height: Int,
+    ) {
+        val frame = source.frame(placement.resource)
+        val bitmap = frame?.handle as? Bitmap
+        if (frame != null && bitmap != null) {
             val bw = (if (frame.srcW > 0) frame.srcW else bitmap.width).toFloat()
             val bh = (if (frame.srcH > 0) frame.srcH else bitmap.height).toFloat()
-            if (bw <= 0f || bh <= 0f) continue
-            // 摆位与源矩形都是纯算式（判据与 C# 行号见 GraphicGeometry）
-            val box = GraphicGeometry.coverBox(width.toFloat(), height.toFloat(), bw, bh)
-            // 上屏必须用夹过的源矩形：`Canvas.drawBitmap` 的 src 越界/空会抛 IllegalArgumentException
-            // （GDI+ 只是看不见），一条坏 SPRITECREATE 就会把整帧绘制打死。夹空 = 这一层没像素可画。
-            val src = GraphicGeometry.sourceRectClipped(
-                frame.srcX, frame.srcY, frame.srcW, frame.srcH, bitmap.width, bitmap.height,
-            ) ?: continue
-            paint.alpha = placement.opacity.coerceIn(0, 255)
-            srcRect.set(src[0], src[1], src[2], src[3])
-            val x = box[0]
-            dstRect.set(x, 0f, x + box[2], box[3])
-            bc.drawBitmap(bitmap, srcRect, dstRect, paint)
+            if (bw > 0f && bh > 0f) {
+                // 摆位与源矩形都是纯算式（判据与 C# 行号见 GraphicGeometry）
+                val box = GraphicGeometry.coverBox(width.toFloat(), height.toFloat(), bw, bh)
+                // 上屏必须用夹过的源矩形：`Canvas.drawBitmap` 的 src 越界/空会抛 IllegalArgumentException
+                // （GDI+ 只是看不见），一条坏 SPRITECREATE 就会把整帧绘制打死。夹空 = 这一层没像素可画。
+                val src = GraphicGeometry.sourceRectClipped(
+                    frame.srcX, frame.srcY, frame.srcW, frame.srcH, bitmap.width, bitmap.height,
+                )
+                if (src != null) {
+                    // 解构代替 [0]/[2]/[3] 下标：矩形四个分量的顺序由 GraphicGeometry 的约定给出，
+                    // 这里只按名取用，避免把「第 3 个分量是右边」这种约定散成魔法下标。
+                    // 两个数组的分量约定见 GraphicGeometry：src = [左, 上, 右, 下]，
+                    // box = [左, 上, 宽, 高]（第二分量恒 0 = 顶对齐）。第四分量取 `last()`。
+                    val (srcLeft, srcTop, srcRight) = src
+                    val (boxLeft, boxTop, boxWidth) = box
+                    paint.alpha = placement.opacity.coerceIn(0, OPAQUE_ALPHA)
+                    srcRect.set(srcLeft, srcTop, srcRight, src.last())
+                    dstRect.set(boxLeft, boxTop, boxLeft + boxWidth, box.last())
+                    bc.drawBitmap(bitmap, srcRect, dstRect, paint)
+                }
+            }
         }
-        paint.alpha = 255
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -3091,6 +3249,7 @@ class CanvasConsoleView @JvmOverloads constructor(
         // 见 `ImageFrameSource.cacheRebuilds` 的 KDoc）：前后各读一次计数，变了就再排一帧。
         // 行位图缓存不用清 —— [rowSignature] 已把位图身份算进签名，下一帧签名变了自然重烤。
         val rebuildsBefore = frameSource?.cacheRebuilds ?: 0L
+        var frameFailed = false
         try {
             // 动画重绘：`SETANIMETIMER` 非 0 时，画这一帧的同时把下一帧排上（原版定时器
             // 到点只做 window.Refresh，EmueraConsole.cs:959-965）。0 = 关，退回既有的
@@ -3115,8 +3274,11 @@ class CanvasConsoleView @JvmOverloads constructor(
             // 无 feed 的兜底路径同源：先读一次判定，再决定画不画。
             if (!baseDrawSuppressed()) drawScreen(canvas, screen ?: return)
         } catch (t: RuntimeException) {
+            frameFailed = true
             onDrawFailed(t)
         } finally {
+            // 成功一帧即清「连续失败」：重建保留面的步长只对真·连续失败生效。
+            if (!frameFailed) consecutiveDrawFailures = 0
             val frameNs = System.nanoTime() - frameStartNs
             dbgFrameDrawNanos += frameNs
             dbgFrameCount += 1L
@@ -3278,8 +3440,20 @@ class CanvasConsoleView @JvmOverloads constructor(
      */
     private fun onDrawFailed(t: RuntimeException) {
         drawFailureCount += 1L
+        consecutiveDrawFailures += 1
         // 先作废增量判定，再打日志：日志本身不该影响恢复动作的时序。
         planner.notifySurfaceLost()
+        // 背景烘焙面也可能停在「已擦净、只贴了半层」的状态；作废任务签名强制下帧重烘。
+        bakeGuard.invalidate()
+        if (consecutiveDrawFailures >= DRAW_FAILURE_REBUILD_SURFACE_AFTER) {
+            // 连续失败说明增量签名虽已作废、同一张保留面却仍在出错：丢弃整面，
+            // 下一帧 [ensureScreenSurface] 会新建位图 + 铺底 + 再作废一次 planner。
+            screenSurface = null
+            screenSurfaceCanvas = null
+            surfaceWidth = 0
+            surfaceHeight = 0
+            consecutiveDrawFailures = 0
+        }
         if (!drawFailureReported) {
             drawFailureReported = true
             android.util.Log.e(
@@ -3418,6 +3592,15 @@ class CanvasConsoleView @JvmOverloads constructor(
         // behind+front 拼接序的下标，`focusedDiv`/`pressedDiv`/`divTargets` 全由它出。
         // 空帧也要喂一次（命中表随之清空）；画布高与 [divOverlayFrame] 喂规划器的同值。
         console.updateDivOverlay(divOverlay, metrics, contentHeightPx())
+        // 诊断档：div 命中表落成读数（块数/子行数），只在签名变化时回调一次。
+        divFrameNotify?.let { notify ->
+            val sig = (divOverlay.behind.size shl DIV_SIG_SHL_BEHIND) xor
+                (divOverlay.front.size shl DIV_SIG_SHL_FRONT) xor console.divTargets().size
+            if (sig != lastDivNotifySig) {
+                lastDivNotifySig = sig
+                notify(divOverlay.behind.size, divOverlay.front.size, console.divTargets().size)
+            }
+        }
         // div 子行按钮的焦点/按下态（HTMLDIV-B2）：每帧只查一次，绘制循环里零分配。
         // 身份 = 命中层的 div 像素条目（`ConsoleDivPart.cs:137-172` 的 TestChildHitbox）；
         // [ButtonLayer.DivFocus.blockIndex] 是**本帧 `DivOverlayFrame.behind + front` 的
@@ -4124,8 +4307,11 @@ class CanvasConsoleView @JvmOverloads constructor(
                 releaseMemoryCaches(deep = false)
                 return null
             }
+            // 同 repaintBacking：先造 Canvas 再落字段，Canvas(...) 若抛也不会留下
+            // 「位图有效、Canvas 为 null」的不可恢复态（下一帧按 bmp==null 重建）。
+            val canvas = Canvas(bmp)
             screenSurface = bmp
-            screenSurfaceCanvas = Canvas(bmp)
+            screenSurfaceCanvas = canvas
             surfaceWidth = w
             surfaceHeight = h
             // 初铺就是当前整屏底色（SETBGCOLOR 活值；surface 重建时 planner 已 notifySurfaceLost
@@ -4330,11 +4516,15 @@ class CanvasConsoleView @JvmOverloads constructor(
         // 还没来得及作废）时不能只信 [bakeGuard] —— 原版 ValidateBackground 的 null 分支
         // （spec: `EmueraConsole.cs:924-927`）就是「没有 bakedBackground 就重建重烘」。
         // 少了这一条，脏判定一旦与位图生命周期脱节，背景就永久不贴（取不到位图就直接 return）。
+        if (backing == null && System.nanoTime() < backingRetryNotBeforeNs) return
         if (backing == null ||
             bakeGuard.needsRebake(w, h, backgrounds) { resource -> source.frame(resource) }
         ) {
-            repaintBacking(w, h, backgrounds, source)
-            bakeGuard.markBaked(w, h, backgrounds) { resource -> source.frame(resource) }
+            // 成功才记账：失败时位图是半成品/缺席，不能把签名标成已烘，否则下一帧判「没变」
+            // 就永远不重烘（R16）。失败路径已在 repaintBacking 内置退避。
+            if (repaintBacking(w, h, backgrounds, source)) {
+                bakeGuard.markBaked(w, h, backgrounds) { resource -> source.frame(resource) }
+            }
         }
         val bmp = backing ?: return
         // 1:1 整幅贴图（对齐 `:1816-1820` 的 DrawImage(bakedBackground, 0, 0)）
@@ -4778,6 +4968,8 @@ class CanvasConsoleView @JvmOverloads constructor(
             family,
             baselineOffsetOf(family),
         )
+        // 有界：单桶超过上限整桶作废（度量是纯缓存，重测一次比无界常驻便宜）。
+        if (bucket.size() >= MAX_GLYPH_METRICS_PER_FONT) bucket.clear()
         bucket.put(key, metric)
         return metric
     }
@@ -4879,7 +5071,17 @@ class CanvasConsoleView @JvmOverloads constructor(
     private fun bucketFor(fontName: String): LongSparseArray<GlyphMetric> {
         val cached = lastFontBucket
         if (cached != null && lastFontName == fontName) return cached
-        val bucket = metricsByFont.getOrPut(fontName) { LongSparseArray(1024) }
+        var bucket = metricsByFont[fontName]
+        if (bucket == null) {
+            // 字体名是脚本可控输入：桶数到顶时整表作废（含快路径指针），防止无界常驻。
+            if (metricsByFont.size >= MAX_GLYPH_METRIC_FONTS) {
+                metricsByFont.clear()
+                lastFontName = null
+                lastFontBucket = null
+            }
+            bucket = LongSparseArray(GLYPH_BUCKET_INITIAL_CAPACITY)
+            metricsByFont[fontName] = bucket
+        }
         lastFontName = fontName
         lastFontBucket = bucket
         return bucket
@@ -5284,6 +5486,15 @@ class CanvasConsoleView @JvmOverloads constructor(
         /** 绘制/取图的 logcat 标签（与既有 `EratwRender` 那批诊断行同源）。 */
         private const val TAG = "EratwRender"
 
+        /** [debugCellProbe] 最近行条目的行距权重：行差优先于列差一个量级。 */
+        private const val PROBE_NEAR_ROW_WEIGHT = 1000
+
+        /** div 命中表落成签名：behind 块数左移位（与 front/子行数错位防碰撞）。 */
+        private const val DIV_SIG_SHL_BEHIND = 20
+
+        /** div 命中表落成签名：front 块数左移位。 */
+        private const val DIV_SIG_SHL_FRONT = 10
+
         /**
          * 单帧墙钟的「慢帧」阈值（毫秒）：60 Hz 正常帧 < 16 ms，300 ms = 玩家已可感知的
          * 异常帧。公开给 app 层的 [com.eratw.port.android.SlowUiGate] 做同一常量源
@@ -5306,6 +5517,24 @@ class CanvasConsoleView @JvmOverloads constructor(
         private const val MAX_CONTENT_MARGIN_FRACTION = 0.5f
 
         /**
+         * 字形度量缓存的字体桶上限（[metricsByFont] 外层）。字体名来自脚本 `SETFONT`，
+         * 正常语料只有随包的四族；给到 8 留出余量，超限整表作废（纯缓存，可重算）。
+         */
+        private const val MAX_GLYPH_METRIC_FONTS = 8
+
+        /**
+         * 单字体桶的字形度量上限（[metricsByFont] 内层）。全屏约 3000 颗字形，8192 足够
+         * 覆盖正常游玩；超过说明码位集合异常（长会话/恶意脚本），整桶作废重测。
+         */
+        private const val MAX_GLYPH_METRICS_PER_FONT = 8192
+
+        /** 字体桶的初始容量：一屏常用字形量级，避免首屏反复扩容（不是硬上限）。 */
+        private const val GLYPH_BUCKET_INITIAL_CAPACITY = 1024
+
+        /** 完全不透明的 alpha（`Paint.alpha` / 层不透明度的 8 位上限，C# `/255f` 折算同源）。 */
+        private const val OPAQUE_ALPHA = 255
+
+        /**
          * div 边框色的回落值（`bcolor` 没写时原版取 `Config.ForeColor`，DrawBorder :94/:111
          * 的 colors == null 支）。`:render-canvas` 看不见 `:core-vm`（implementation 依赖），
          * 出厂值 192,192,192（ConfigData.cs:68）在此**独立成常量**，与 headless 的
@@ -5321,6 +5550,15 @@ class CanvasConsoleView @JvmOverloads constructor(
          * 把 logcat 冲掉（玩家发回来的日志才是下一次定位的依据）。
          */
         private const val DRAW_FAILURE_LOG_EVERY = 120L
+
+        /**
+         * 连续失败多少帧后强制丢弃整张保留面（[onDrawFailed]）。3 帧 ≈ 50 ms：
+         * 单帧偶发异常不值得重建位图，连续三帧仍失败基本可判定保留面本身已坏。
+         */
+        private const val DRAW_FAILURE_REBUILD_SURFACE_AFTER = 3
+
+        /** 背景烘焙面分配失败后的重试退避（1 秒）：既不中断自愈，也不每帧重试 + 清缓存。 */
+        private const val BACKING_RETRY_BACKOFF_NS = 1_000_000_000L
 
         /** 选项页边界字符（整行都是这些字符 ⇒ 视为分页分隔线）。 */
         private val OPTION_BOUNDARY_CHARS = "━─═=-_~*・…※―─".toSet()

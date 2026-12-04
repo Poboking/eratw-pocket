@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.widget.Toast
+import com.eratw.port.android.BuildConfig
 import com.eratw.port.android.ui.EratwShellDialog
 import com.eratw.port.core.update.UpdatePolicy
 import com.eratw.port.core.update.UpdateTelemetry
@@ -152,6 +153,9 @@ object UpdateUi {
      */
     fun scheduleStartupCheck(activity: Activity, gameRoot: File) {
         if (startupCheckDone) return
+        // 诊断包（eratwDiag，包名 .diag）永不自更新：它是取证现场，被升级成正式包
+        // 就把「按什么版本跑出来的事件」抹掉了；正式包由主人手动装。
+        if (BuildConfig.APPLICATION_ID.endsWith(".diag")) return
         if (!UpdateManager.channelEnabled(activity)) return
         if (!UpdatePolicy.isCheckDue(UpdateManager.lastCheckMillis(activity), System.currentTimeMillis())) {
             Log.i(TAG, "未到检查间隔，本次启动不查")

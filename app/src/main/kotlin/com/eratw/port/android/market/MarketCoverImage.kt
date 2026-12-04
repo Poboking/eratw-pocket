@@ -1,6 +1,7 @@
 package com.eratw.port.android.market
 
 import android.graphics.Bitmap
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import com.eratw.port.android.BitmapFactoryModUiImageDecoder
@@ -25,6 +27,7 @@ import com.eratw.port.android.looksLikeSupportedImageContainer
 import com.eratw.port.android.ui.EratwInk
 import com.eratw.port.android.ui.EratwText
 import com.eratw.port.android.ui.EratwTextTone
+import com.eratw.port.android.ui.design.ShellMotion
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
@@ -218,6 +221,10 @@ private val marketCoverCache: MarketCoverCache<Bitmap> = MarketCoverCache()
  *
  * 任何失败都调用 [fallback]（调用方摆原占位框），绝不把异常抛回 Compose。
  *
+ * 图上屏用一档淡入盖在占位框上：字节回来前玩家已经盯着首字占位，直接硬切会让整行「闪一下」；
+ * 占位留到图完全显出来才被覆盖（同一坐标，无位移）。时长走 [ShellMotion.content]，关掉系统
+ * 动画时直接落到终态，占位仍在（静态态不依赖动效也读得懂）。
+ *
  * @param url 已判可取的 http(s) 地址（[MarketCover.Decision.Render] 的 payload）
  * @param height 封面高度（调用方给，与卡内布局同源）
  * @param fallback 占位渲染（失败 / 加载中都走它）
@@ -227,6 +234,8 @@ internal fun MarketCoverImage(
     url: String,
     height: Dp,
     fallback: @Composable () -> Unit,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    contentScale: ContentScale = ContentScale.Crop,
 ) {
     var state by remember(url) {
         val cached = marketCoverCache.get(url)
@@ -248,17 +257,24 @@ internal fun MarketCoverImage(
             is MarketCoverDecode.Placeholder -> MarketCoverRenderState.Failed(decoded.reason)
         }
     }
-    when (val current = state) {
-        is MarketCoverRenderState.Ready -> Image(
-            bitmap = current.image.asImageBitmap(),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(height)
-                .background(EratwInk.raised()),
-        )
-        // 加载中 / 失败：同一块占位，不闪、不跳。
-        else -> fallback()
+    val ready = state as? MarketCoverRenderState.Ready
+    val imageAlpha by animateFloatAsState(
+        targetValue = if (ready != null) 1f else 0f,
+        animationSpec = ShellMotion.content(),
+        label = "market-cover-alpha",
+    )
+    Box(modifier = modifier.height(height)) {
+        fallback()
+        if (ready != null) {
+            Image(
+                bitmap = ready.image.asImageBitmap(),
+                contentDescription = null,
+                contentScale = contentScale,
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer { alpha = imageAlpha }
+                    .background(EratwInk.raised()),
+            )
+        }
     }
 }

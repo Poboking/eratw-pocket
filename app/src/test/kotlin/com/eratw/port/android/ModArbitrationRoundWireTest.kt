@@ -90,7 +90,7 @@ class ModArbitrationRoundWireTest {
      */
     private fun writeBuiltinManifests(root: Path) {
         for (packageId in ModCarrierRegistry.providers(noMarkersRoot()).map { it.first }) {
-            val manifest = File("src/main/assets/mods/rt2/$packageId.manifest")
+            val manifest = File("src/main/assets-samples/mods/rt2/$packageId.manifest")
             assertTrue(
                 "内置 RT2 manifest 缺席（先跑 generateBuiltinRt2Manifest）：${manifest.path}",
                 manifest.isFile,
@@ -290,6 +290,7 @@ class ModArbitrationRoundWireTest {
 
     @Test
     fun `判据2 decisionDriver宿主注入 外轮胜者handler期间嵌套轮同键吃RESERVATION_CONFLICT`() {
+        assumeBuiltinCarriers()
         val root = tempGameRoot()
         writeBuiltinManifests(root)
         val providers = ModCarrierRegistry.providers(noMarkersRoot())
@@ -329,6 +330,7 @@ class ModArbitrationRoundWireTest {
 
     @Test
     fun `判据3 生产真仲裁装配后仲裁参与不再降级且收口清缝`() {
+        assumeBuiltinCarriers()
         val root = tempGameRoot()
         writeBuiltinManifests(root)
         val providers = ModCarrierRegistry.providers(noMarkersRoot())

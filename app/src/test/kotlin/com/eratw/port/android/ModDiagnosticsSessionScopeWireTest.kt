@@ -52,8 +52,9 @@ class ModDiagnosticsSessionScopeWireTest {
         assertTrue("找不到 assembleSession 定义，哨兵失效：${candidatesOf("GameHost.kt")}", assembleAt >= 0)
         val resetAt = src.indexOf("ModManageDiagnostics.reset()")
         assertTrue("GameHost 里找不到会话归零调用（失败行会跨会话残留）", resetAt > assembleAt)
-        val chainAt = src.indexOf("ModChainAssembly.assembleWithCatalog(")
-        val attachAt = src.indexOf("ModRuntimeAssembly.attach(")
+        // 同名的链装配在会话装配函数之前另有调用点（热变更落拍），哨兵只关心本函数内的顺序。
+        val chainAt = src.indexOf("ModChainAssembly.assembleWithCatalog(", assembleAt)
+        val attachAt = src.indexOf("ModRuntimeAssembly.attach(", assembleAt)
         assertTrue("找不到链装配调用点，哨兵失效", chainAt > 0)
         assertTrue("找不到运行时 attach 调用点，哨兵失效", attachAt > 0)
         assertTrue(

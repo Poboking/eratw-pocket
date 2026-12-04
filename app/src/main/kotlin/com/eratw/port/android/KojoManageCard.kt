@@ -99,6 +99,8 @@ internal fun KojoManageCard(text: SettingsStrings) {
         style = DisclosureStyle(
             accent = LocalZoneAccent.current,
             badge = importedList?.size?.takeIf { it > 0 }?.toString(),
+            // 2026-12-04 UI 收口：与 Mod 档其它功能卡统一默认折叠，计数留在标题行。
+            initiallyExpanded = false,
         ),
     ) {
         KojoManageBody(

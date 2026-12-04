@@ -449,6 +449,53 @@ class MarketServiceImplTest {
     }
 
     @Test
+    fun `installed waits for in-flight install to release the mutation lock`() {
+        // 读路径也在锁内：MarketStore.verifiedRecords 的在位自愈会写回台账，若读线程
+        // 拿着旧快照与 install 的 upsertRecord 并发，会把刚写进去的记录整条抹掉。
+        // 判据用 latch 钉死时序，不依赖机器快慢。
+        val store = MarketStore(tmp.root)
+        val installEntered = CountDownLatch(1)
+        val releaseInstall = CountDownLatch(1)
+        val readEntered = CountDownLatch(1)
+        val readReturned = CountDownLatch(1)
+        val installer = object : MarketInstaller(store, verifier, MarketFetcher()) {
+            override fun installFromIndex(
+                entry: MarketIndexEntry,
+                onProgress: (Long, Long) -> Unit,
+                knownRefs: List<MarketPackRef>,
+            ): InstallOutcome {
+                installEntered.countDown()
+                assertTrue("放行信号必须在 5s 内到达", releaseInstall.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                return InstallOutcome.Ok(
+                    InstalledPack("kojo-pack", "demo", "1.0.0", "Demo", "author", "MIT", 0L, null, null, 0, 0),
+                )
+            }
+        }
+        val service = MarketServiceImpl(tmp.root, verifier, StubFetcher(), store, installer)
+        val installThread = Thread { service.install(indexEntry(), { _, _, _ -> }) }
+        installThread.start()
+        assertTrue("install 必须已持锁进入", installEntered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+
+        val readThread = Thread {
+            readEntered.countDown()
+            service.installed()
+            readReturned.countDown()
+        }
+        readThread.start()
+        assertTrue("读线程必须已进入调用", readEntered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        assertFalse(
+            "写持锁期间读不许返回（拔掉读侧锁这条会确定性地红）",
+            readReturned.await(300, java.util.concurrent.TimeUnit.MILLISECONDS),
+        )
+
+        releaseInstall.countDown()
+        assertTrue("放行后读必须返回", readReturned.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        installThread.join(5_000)
+        readThread.join(5_000)
+        assertFalse("两个线程都必须真结束", installThread.isAlive || readThread.isAlive)
+    }
+
+    @Test
     fun `install success sweeps superseded old versions under the lock`() {
         val store = seedInstalled(id = "demo", version = "1.0.0")
         val installer = CommittingInstaller(store, verifier, tmp.root)

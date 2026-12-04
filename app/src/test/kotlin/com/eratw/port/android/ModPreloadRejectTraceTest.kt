@@ -284,7 +284,8 @@ class ModPreloadRejectTraceTest {
                 host.contains("catch (e: ManifestFormatException)"),
         )
         val preloadAt = host.indexOf("ModPreloadTrace.csvLoadContextTraced(gameRoot, modLogSink)")
-        val chainAt = host.indexOf("ModChainAssembly.assembleWithCatalog(")
+        // 同名链装配在热变更落拍里另有一处调用；这里只钉会话装配函数内的那一次。
+        val chainAt = host.indexOf("ModChainAssembly.assembleWithCatalog(", maxOf(0, preloadAt))
         assertTrue("两段调用都必须存在：$preloadAt/$chainAt", preloadAt >= 0 && chainAt > preloadAt)
 
         val runtime = ModRuntimeSplitSourceFixtures.merged(::sourceOf)

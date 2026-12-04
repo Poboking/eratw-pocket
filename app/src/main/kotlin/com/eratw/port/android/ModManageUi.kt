@@ -106,8 +106,9 @@ internal fun ModManageCard(
         ModListSorter.sort(scan.mods, listUi.sortKey, listUi.descending)
     }
     val visibleMods = filterInstalledMods(sortedMods, filter.query, filter.sourceFilter)
-    // 折叠态默认展开（rememberSaveable 记住玩家选择）；收起后标题行仍带已装计数，随时能再打开。
-    var expanded by rememberSaveable { mutableStateOf(true) }
+    // 折叠态默认收起（2026-12-04 UI 收口：Mod 档所有功能卡统一默认折叠）；收起后标题行
+    // 仍带已装计数，玩家想看清单点一行就开；rememberSaveable 记住玩家选择。
+    var expanded by rememberSaveable { mutableStateOf(false) }
     SettingsCard {
         CollapsibleHeading(
             title = text.modManageTitle,

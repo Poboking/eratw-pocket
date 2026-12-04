@@ -25,7 +25,7 @@ import org.junit.Test
 class RoutelessAssetFingerprintTest {
 
     private fun assetDir(): File =
-        listOf("src/main/assets/mods/rt2", "app/src/main/assets/mods/rt2", "../app/src/main/assets/mods/rt2")
+        listOf("src/main/assets-samples/mods/rt2", "app/src/main/assets-samples/mods/rt2", "../app/src/main/assets-samples/mods/rt2")
             .map(::File)
             .first { it.isDirectory }
 
