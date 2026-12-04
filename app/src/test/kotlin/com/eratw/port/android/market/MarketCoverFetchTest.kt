@@ -186,7 +186,9 @@ class MarketCoverWiringTest {
         assertTrue("加载器必须在 IO 线程取字节", loader.contains("withContext(Dispatchers.IO)"))
         assertTrue(
             "成功支才上 Image（失败/加载中必须走 fallback）",
-            loader.contains("is MarketCoverRenderState.Ready -> Image("),
+            // 现行写法先把 state 转成 ready 可空值，再用 if 守卫只在 Ready 时出 Image。
+            "val ready = state as? MarketCoverRenderState.Ready" in loader &&
+                "if (ready != null) {" in loader,
         )
     }
 
