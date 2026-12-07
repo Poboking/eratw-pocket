@@ -212,7 +212,17 @@ ENV_ERBC_DIR = "ERATW_ERBC_DIR"
 # `ERATW_GAMEDIR` 缺省回落时现行根优先；`.tooling/env.sh` 的缺省导出仍指旧根（共享基建，
 # 不随换代改），所以「显式设了但指旧根」也要大声点出来 —— 否则出的是内部自洽的
 # 4.980 数据包，却按 4.981 的版本号发出去（体检全绿，无一处拦得住）。
-SPEC_CORPORA_YAML = Path(__file__).resolve().parent.parent / "specs" / "engine-profiles.yaml"
+def _specs_dir() -> Path:
+    """`specs/` 目录：单仓布局在本仓，公开双仓布局在同级引擎仓 `../Kotera/specs`。"""
+    repo = Path(__file__).resolve().parent.parent
+    local = repo / "specs"
+    sibling = repo.parent / "Kotera" / "specs"
+    if (local / "engine-profiles.yaml").is_file():
+        return local
+    return sibling if (sibling / "engine-profiles.yaml").is_file() else local
+
+
+SPEC_CORPORA_YAML = _specs_dir() / "engine-profiles.yaml"
 
 
 def load_corpora(path: str = "") -> dict:
@@ -335,17 +345,9 @@ def retired_corpus_problem(game_root: str) -> list:
 
 
 def eratw_root() -> str:
-    """按主机名解析共享根（AGENTS.md §1）；两机之外的输出直接判错，不猜路径。"""
-    host = os.environ.get("COMPUTERNAME") or os.environ.get("HOSTNAME") or ""
-    host = host.lower()
-    if host.startswith("haruki"):
-        root = "/nonexistent/work-root"
-    elif host.startswith("homejia"):
-        root = "/nonexistent/work-root"
-    else:
-        # 不是那两台机器也不一定不能出包：只在需要工具链时才用得上，交给调用方判断。
-        return ""
-    return root if os.path.isdir(root) else ""
+    """共享根解析：`ERATW_ROOT` 优先；未设置则不猜路径，交给调用方判断。"""
+    root = os.environ.get("ERATW_ROOT", "")
+    return root if root and os.path.isdir(root) else ""
 
 
 def toolchain_env() -> dict:

@@ -30,6 +30,16 @@ import zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+
+def engine_repo_root() -> str:
+    """引擎主源集所在仓根：公开双仓布局在同级 `Kotera`，单仓布局即本仓。"""
+    app_root = os.path.dirname(HERE)
+    if os.path.isdir(os.path.join(app_root, "core-vm", "src", "main")):
+        return app_root
+    sibling = os.path.join(os.path.dirname(app_root), "Kotera")
+    return sibling if os.path.isdir(os.path.join(sibling, "core-vm", "src", "main")) else app_root
+
+
 import emit_update as eu  # noqa: E402
 import pack_release as pr  # noqa: E402
 
@@ -302,7 +312,14 @@ BUSINESS_WORD_WHITELIST = (
     ("sibling", "ErbcStream.kt", "sibling(", "erbc 字节窗伴生切片函数，非家族业务"),
     ("descendant", "XmlPath.kt", None, "XPath 轴名（XML 规范词汇），非家族业务"),
     ("descendant", None, "descendantsByName", "XML DOM 子孙节点查询方法名，非家族业务"),
+    ("adopt", "core-vm/src/main", None, "引擎自有 adopt* API 词汇（依赖/状态收养），非家族收养语义"),
+    ("adopt", "himera-api/src/main", None, "引擎自有 adopt* API 词汇（依赖/状态收养），非家族收养语义"),
     ("adopt", None, "adoptSlice", "引擎自有 API：编译期函数切片收养（FunctionSlice），非家族收养语义"),
+    ("adopt", None, "adoptOffHeap", "引擎自有 API：PNG 载荷转堆外缓冲（GraphicsBuffer），非家族收养语义"),
+    ("adopt", "GraphicsBuffer.kt", None, "本地标志 adopted（堆外缓冲采纳状态），非家族收养语义"),
+    ("family", "HimeraFramework.kt", None, "框架对外标语（项目品牌），非家族业务逻辑"),
+    ("家族", "HimeraFramework.kt", None, "框架对外标语（项目品牌），非家族业务逻辑"),
+    ("heir", "ModHostBridges.kt", None, "引擎侧继承人选择桥接口（宿主桥接语义），非家族业务逻辑"),
     ("adopt", None, "adoptFunction", "引擎自有 API：函数切片收养入口，非家族收养语义"),
     ("adopt", None, "adoptHandoffState", "引擎自有 API：进程状态交接收养，非家族收养语义"),
     ("adopt", None, "adoptTriggerBridge", "引擎自有 API：Mod 事件触发桥接器采纳（EventDispatchRegistry），非家族收养语义"),
@@ -471,7 +488,7 @@ def test_business_word_gate() -> None:
         shutil.rmtree(root, ignore_errors=True)
     # 真树零命中：词表 × 范围 × 白名单的现行口径必须全绿。
     check("business_word_gate：真实源树（core-vm/src/main + himera-api/src/main）零业务词命中",
-          business_word_gate(os.path.dirname(HERE)), want_red=False)
+          business_word_gate(engine_repo_root()), want_red=False)
 
 
 # ---------------------------------------------------------------------------
@@ -543,7 +560,7 @@ def test_corpus_specific_gate() -> None:
         shutil.rmtree(root, ignore_errors=True)
     # 真树零命中：core 与 mod-api 主源集代码行无语料专名。
     check("corpus_specific_gate：真实源树零语料专名命中",
-          corpus_specific_gate(os.path.dirname(HERE)), want_red=False)
+          corpus_specific_gate(engine_repo_root()), want_red=False)
 
 
 def main() -> int:

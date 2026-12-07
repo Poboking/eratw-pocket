@@ -83,16 +83,25 @@ from update_drill_mock_mirror import (  # 同目录：本地 mock 镜像与两�
     InProcTransport,
     HttpTransport, MockMirror, serve, stop)
 
+def _engine_root() -> str:
+    """引擎源集所在仓根：公开双仓布局在同级 `Kotera`，单仓布局即本仓。"""
+    if os.path.isdir(os.path.join(ANDROID_ROOT, "core-vm", "src", "main")):
+        return ANDROID_ROOT
+    sibling = os.path.join(os.path.dirname(ANDROID_ROOT), "Kotera")
+    return sibling if os.path.isdir(os.path.join(sibling, "core-vm", "src", "main")) else ANDROID_ROOT
+
+
+ENGINE_ROOT = _engine_root()
 CORE_UPDATE = os.path.join(
-    ANDROID_ROOT, "core-vm", "src", "main", "kotlin", "com", "eratw", "port", "core", "update")
+    ENGINE_ROOT, "core-vm", "src", "main", "kotlin", "com", "eratw", "port", "core", "update")
 APP_ANDROID = os.path.join(
     ANDROID_ROOT, "app", "src", "main", "kotlin", "com", "eratw", "port", "android")
 PLATFORM_STORAGE = os.path.join(
     ANDROID_ROOT, "platform", "src", "main", "kotlin", "com", "eratw", "port", "platform", "storage")
 CORE_DIAG = os.path.join(
-    ANDROID_ROOT, "core-vm", "src", "main", "kotlin", "com", "eratw", "port", "core", "diag")
+    ENGINE_ROOT, "core-vm", "src", "main", "kotlin", "com", "eratw", "port", "core", "diag")
 TEST_UPDATE = os.path.join(
-    ANDROID_ROOT, "core-vm", "src", "test", "kotlin", "com", "eratw", "port", "core", "update")
+    ENGINE_ROOT, "core-vm", "src", "test", "kotlin", "com", "eratw", "port", "core", "update")
 
 DEFAULT_SIGN_KEY = os.path.join(
     os.environ.get("ERATW_ROOT", ""), "local.update-signing", "k1-private.pk8.pem")
@@ -3625,13 +3634,7 @@ def resolve_sign_key(explicit):
     """私钥只接路径：内容不进日志、不进任何产物。缺省找共享根里那把 k1。"""
     if explicit:
         return explicit
-    root = os.environ.get("ERATW_ROOT")
-    if not root:
-        case = {"haruki": "/nonexistent/work-root",
-                "homejia": "/nonexistent/work-root"}.get(
-                    ("haruki" if "haruki" in socket.gethostname().lower() else
-                     "homejia" if socket.gethostname().lower().startswith("homejia") else ""))
-        root = case or ""
+    root = os.environ.get("ERATW_ROOT") or ""
     candidate = os.path.join(root, "local.update-signing", "k1-private.pk8.pem") if root else ""
     return candidate if candidate and os.path.isfile(candidate) else ""
 

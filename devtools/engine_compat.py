@@ -48,9 +48,23 @@ class EngineConfigError(ValueError):
 
 
 def input_spec_path() -> str:
-    """手写引擎身份表的绝对路径（<repo>/specs/engine-profiles.input.yaml）。"""
-    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                        INPUT_SPEC_REL)
+    """手写引擎身份表的绝对路径。
+
+    公开双仓布局下 `specs/` 位于同级引擎仓 `../Kotera/specs/`；单仓布局仍在 `<repo>/specs/`。
+    优先读环境变量 `ERATW_ENGINE_SPEC`，便于打包/测试显式指定。
+    """
+    override = os.environ.get("ERATW_ENGINE_SPEC")
+    if override:
+        return override
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    candidates = [
+        os.path.join(repo, INPUT_SPEC_REL),
+        os.path.join(os.path.dirname(repo), "Kotera", INPUT_SPEC_REL),
+    ]
+    for path in candidates:
+        if os.path.isfile(path):
+            return path
+    return candidates[0]
 
 
 def load_targets(path: str = "") -> list:

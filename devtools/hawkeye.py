@@ -37,21 +37,10 @@ import xml.etree.ElementTree as ET
 from PIL import Image, ImageChops
 
 def _shared_root() -> str:
-    """共享根按主机名解析（AGENTS §1 同口径），环境变量 `ERATW_ROOT` 优先。
-
-    2026-10-30 在 开发机 A 机实测：这里原先写死 开发机 B 的盘符（D 盘那个共享根），
-    在 C: 机上 `os.makedirs` 直接 PermissionError 退出 —— 工具在另一台机上根本起不来。
-    """
-    import platform
-
+    """共享根解析：环境变量 `ERATW_ROOT` 优先，未设置时回落到占位根（不猜具体机器路径）。"""
     env = os.environ.get("ERATW_ROOT")
     if env and os.path.isdir(env):
         return env
-    host = platform.node().lower()
-    if host.startswith("haruki"):
-        return r"/nonexistent/work-root"
-    if host.startswith("homejia"):
-        return r"/nonexistent/work-root"
     return r"/nonexistent/work-root"
 
 

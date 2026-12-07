@@ -98,16 +98,11 @@ def extract_xmx(rest: list[str]) -> tuple[str, list[str]]:
 
 
 def eratw_root() -> str:
-    """与 AGENTS §1 / SKILL §1 同源的主机名解析（前缀通配，未知主机不猜）。"""
+    """共享根解析：`ERATW_ROOT` 优先；未设置则不猜路径，直接提示导出后重跑。"""
     env = os.environ.get("ERATW_ROOT")
     if env:
         return env
-    host = socket.gethostname()
-    if host.lower().startswith("haruki"):
-        return "/nonexistent/work-root"
-    if host.upper().startswith("开发机 B"):
-        return "/nonexistent/work-root"
-    sys.exit(f"未知主机 {host}：请设 ERATW_ROOT 环境变量后重跑")
+    sys.exit("未设置 ERATW_ROOT：请导出共享根路径后重跑")
 
 
 def resolve_java() -> str:
@@ -149,6 +144,11 @@ def active_corpus_dir_name() -> str:
     与脚本不符会让后续判据全变成「文件不存在」的空转。
     """
     spec = ANDROID_ROOT / "specs" / "engine-profiles.yaml"
+    if not spec.is_file():
+        # 公开双仓布局：`specs/` 在同级引擎仓。
+        sibling = ANDROID_ROOT.parent / "Kotera" / "specs" / "engine-profiles.yaml"
+        if sibling.is_file():
+            spec = sibling
     try:
         import yaml  # type: ignore
     except ImportError:
