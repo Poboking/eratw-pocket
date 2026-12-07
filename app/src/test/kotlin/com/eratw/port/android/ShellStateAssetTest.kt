@@ -176,15 +176,23 @@ class ShellStateAssetTest {
         // 20dp 内距的平铺列——三行标题直接压到 chips 带上，名单在筛选带下被硬裁断，端点编辑
         // 常驻在最低处像一张其他页面的设置卡。这条钉住那次打磨的结构件，防止改回「一列平铺」。
         val market = sourceOf("market/MarketUi.kt")
+        // 2026-12-05 WORKSHOP-PLAIN：浏览名单从 LazyColumn 虚拟化改为整页 verticalScroll
+        // （真机 weight+虚拟化路径整段不组合），滚动容器与边缘渐隐的挂载点随之迁到
+        // WorkshopPage 的浏览档；滚动状态由 ScrollState 派生（value/maxValue），
+        // 不再是 LazyListState 的 canScrollBackward/canScrollForward。语义不变：
+        // 名单滚动时两端渐隐仍必须在。
+        val workshop = sourceOf("market/WorkshopPage.kt")
         assertTrue(
             "市场抬头与底栏必须各有收边线（固定区与滚动区分得开）",
             Regex("MarketHairline\\(\\)").findAll(market).count() >= 2,
         )
-        assertTrue("市场名单必须挂边缘渐隐", market.contains("ShellEdgeFades("))
-        assertTrue("渐隐底色必须取卡面色（页面黑底会在卡上糊出亮带）", market.contains("color = EratwInk.raised()"))
+        assertTrue("市场名单必须挂边缘渐隐", workshop.contains("ShellEdgeFades("))
+        // 2026-12-04 工坊迁独立标签档：名单不再坐在一张大卡里，而是直接铺在页面底上 ⇒
+        // 渐隐取页面底色才糊得平；旧判据（卡面色 raised）是覆盖层「卡内名单」时代的口径。
+        assertTrue("渐隐底色必须取页面底色（名单现在直接铺在页底，取卡色会糊出一道暗带）", workshop.contains("color = EratwInk.background()"))
         assertTrue(
-            "渐隐要跟着滚动方向收放",
-            market.contains("scrollState.canScrollBackward") && market.contains("scrollState.canScrollForward"),
+            "渐隐要跟着滚动方向收放（verticalScroll 的 ScrollState 派生，钉语义不钉旧变量名）",
+            workshop.contains("scrollState.value > 0") && workshop.contains("scrollState.value < scrollState.maxValue"),
         )
         assertTrue("筛选档必须并成一条横向可滚的单排（自己一根轴）", market.contains("horizontalScroll(chipScroll)"))
         assertTrue("筛选带要有自己的滚动状态", market.contains("val chipScroll = rememberScrollState()"))
@@ -204,7 +212,9 @@ class ShellStateAssetTest {
             "行详情展开要走行级节奏，不许整块瞬移",
             market.contains("ShellMotion.rowEnter()") && market.contains("ShellMotion.rowExit()"),
         )
-        assertTrue("正在装的那一行不许再摆一颗禁用按钮", market.contains("actionText != null && !installingThis"))
+        // 行尾动作改 when 分流后（存量漂移，2026-12-04 同步）：正在装的行直接 `-> Unit` 不摆按钮，
+        // 语义与旧字面量 `actionText != null && !installingThis` 等价。
+        assertTrue("正在装的那一行不许再摆按钮", market.contains("installingThis -> Unit"))
     }
 
     /** 一处源码里 Material 进度条的**调用与 import** 条数（KDoc 里提到名字不算）。 */

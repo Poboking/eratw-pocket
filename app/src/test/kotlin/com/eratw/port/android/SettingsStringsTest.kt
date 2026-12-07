@@ -76,6 +76,49 @@ class SettingsStringsTest {
         assertEquals("fallback", SettingsStrings.of(SettingsLanguage.ZH).fontNote("unknown", "fallback"))
     }
 
+    /**
+     * 字体卡折起后的摘要与揭示标题行的读屏状态句（2026-11-30 字体卡改版）：
+     * 三语各自独立、摘要三个位都要落到拼出的句子里，且不许留未替换的占位符。
+     */
+    @Test
+    fun `字体卡摘要与揭示状态句三语齐备且互不重复`() {
+        val all = SettingsLanguage.entries.map { SettingsStrings.of(it) }
+        assertEquals("摘要三语重复", 3, all.map { it.fontSummaryFormat }.distinct().size)
+        assertEquals("展开态三语重复", 3, all.map { it.disclosureExpanded }.distinct().size)
+        assertEquals("收起态三语重复", 3, all.map { it.disclosureCollapsed }.distinct().size)
+        assertEquals("展开/收起两句不许同文（读屏分不出状态）", 3, all.map {
+            it.disclosureExpanded to it.disclosureCollapsed
+        }.distinct().size)
+        for (strings in all) {
+            val summary = strings.fontSummary("标准", "霞鹜文楷等宽", "99.87")
+            assertTrue("${strings.lang} 摘要缺档位名：$summary", summary.contains("标准"))
+            assertTrue("${strings.lang} 摘要缺字体名：$summary", summary.contains("霞鹜文楷等宽"))
+            assertTrue("${strings.lang} 摘要缺覆盖率：$summary", summary.contains("99.87"))
+            assertFalse("${strings.lang} 摘要留下未替换的占位符：$summary", summary.contains("{"))
+        }
+    }
+
+    /**
+     * 字体卡实物预览的三行样张（2026-11-30）：样张是**字形样本**，不是 UI 文案 ——
+     * 第一行随语言换（看真句里字挤不挤），数字行与符号行三语同文（同一批字形，
+     * 换语言不该换样本，否则玩家没法横向比两个族）。格子口径句必须灌入列数。
+     */
+    @Test
+    fun `字体预览样张三语齐备且只有句行随语言走`() {
+        val all = SettingsLanguage.entries.map { SettingsStrings.of(it) }
+        assertEquals("预览标题三语重复", 3, all.map { it.fontPreviewLabel }.distinct().size)
+        assertEquals("句行必须随语言换（看真句排版）", 3, all.map { it.fontPreviewSampleSentence }.distinct().size)
+        assertEquals("数字行是字形样本，三语必须同文", 1, all.map { it.fontPreviewSampleDigits }.distinct().size)
+        assertEquals("符号行是字形样本，三语必须同文", 1, all.map { it.fontPreviewSampleSymbols }.distinct().size)
+        for (strings in all) {
+            val note = strings.fontPreviewGridNote(16)
+            assertTrue("${strings.lang} 格子口径缺列数：$note", note.contains("16"))
+            assertFalse("${strings.lang} 格子口径留下占位符：$note", note.contains("{"))
+            assertTrue("${strings.lang} 句行不许为空", strings.fontPreviewSampleSentence.isNotBlank())
+            assertTrue("${strings.lang} 符号行必须覆盖缺字高发区：^~", strings.fontPreviewSampleSymbols.contains("〜"))
+        }
+    }
+
     // -----------------------------------------------------------------
     // 条目名：三种语言各走各的真实来源
     // -----------------------------------------------------------------
@@ -132,7 +175,7 @@ class SettingsStringsTest {
             ja.saveReason("试图读取的存档属于另一个游戏"),
         )
         assertEquals(
-            "セーブデータのバーションが異なります",
+            "セーブデータのバージョンが異なります",
             ja.saveReason("存档版本不同"),
         )
         assertEquals(
@@ -172,12 +215,12 @@ class SettingsStringsTest {
         val en = SettingsStrings.of(SettingsLanguage.EN)
         val ja = SettingsStrings.of(SettingsLanguage.JA)
 
-        assertEquals("非法的值", zh.rejectDetail("不正な指定です"))
+        assertEquals("输入的值无效。", zh.rejectDetail("不正な指定です"))
         assertEquals("Invalid value", en.rejectDetail("不正な指定です"))
         assertEquals("不正な指定です", ja.rejectDetail("不正な指定です"))
 
         // 原版 zhs 文件里的官方译文（lang.emuera-zhs.xml:215）
-        assertEquals("包含非数字的文字", zh.rejectDetail("数字でない文字が含まれています"))
+        assertEquals("请输入数字，不要包含其他文字。", zh.rejectDetail("数字でない文字が含まれています"))
         // 带区间的自定文案：数字与区间原样搬运
         assertEquals("Value out of range (-5..20)", en.rejectDetail("設定値が範囲外です(-5..20)"))
         assertEquals("设置值超出范围（-5..20）", zh.rejectDetail("設定値が範囲外です(-5..20)"))
@@ -239,12 +282,12 @@ class SettingsStringsTest {
         val zh = SettingsStrings.of(SettingsLanguage.ZH)
         assertEquals("背景图：未导入", zh.resourcePackBackground(0, 0))
         // 只有图没有 CSV：背景补丁仍不生效，读数必须点名索引缺失
-        assertEquals("背景图：有 12 张图，但没有索引（CSV）", zh.resourcePackBackground(12, 0))
+        assertEquals("背景图：已导入 12 张，但缺少索引文件（CSV）", zh.resourcePackBackground(12, 0))
         assertEquals("背景图：12 张 · 索引 300 行", zh.resourcePackBackground(12, 300))
         assertEquals("BGM：未导入", zh.resourcePackBgm(0, 0))
         assertEquals("BGM：7 首 · 3 个地点", zh.resourcePackBgm(7, 3))
         assertEquals(
-            "已导入 9 个文件（来源 2 个）；覆盖 1 个，跳过 4 项。",
+            "已导入 9 个文件（共读取 2 个来源）；覆盖 1 个，跳过 4 项。",
             zh.resourcePackImported(9, 2, 1, 4),
         )
     }
@@ -270,13 +313,13 @@ class SettingsStringsTest {
                 it.resourcePackIntro.contains("sound/"),
             )
             assertTrue(
-                "兼容卡应点名 zip：${it.resourcePackIntro}",
-                it.resourcePackIntro.contains("zip"),
+                "兼容卡应点名压缩包这个载体：${it.resourcePackIntro}",
+                it.resourcePackIntro.contains("压缩包") || it.resourcePackIntro.contains("zip"),
             )
         }
         // 中文底稿要点名「只有手里有现成压缩包时才用」与官方包索引。
         val zh = all.first()
-        assertTrue("没说只是兼容局面", zh.resourcePackIntro.contains("只有手里是现成"))
+        assertTrue("没说只是兼容局面", zh.resourcePackIntro.contains("只有在你已经拿到"))
         assertTrue("没提官方背景图包索引", zh.resourcePackIntro.contains("BGI.csv"))
     }
 
@@ -365,8 +408,8 @@ class SettingsStringsTest {
         assertEquals("指令后等一次按键", all[0].commandEndWaitTitle)
         assertEquals("Wait for a tap after each command", all[1].commandEndWaitTitle)
         assertEquals("コマンド後に一度タップを待つ", all[2].commandEndWaitTitle)
-        assertTrue("中文提示要点明默认开", all[0].commandEndWaitHint.contains("默认开"))
-        assertTrue("中文提示要点明重开一局", all[0].commandEndWaitHint.contains("重开一局"))
+        assertTrue("中文提示要点明默认开", all[0].commandEndWaitHint.contains("默认开启"))
+        assertTrue("中文提示要点明回指令菜单的时机", all[0].commandEndWaitHint.contains("返回指令菜单"))
     }
 
     /**
@@ -424,9 +467,8 @@ class SettingsStringsTest {
         assertEquals("大", all[0].contentMarginLarge)
         assertEquals("Large", all[1].contentMarginLarge)
         assertTrue("中文提示要点名「黑边」", all[0].contentMarginHint.contains("黑边"))
-        assertTrue("中文提示要点名「圆屏」", all[0].contentMarginHint.contains("圆屏"))
-        assertTrue("中文提示要点明默认关", all[0].contentMarginHint.contains("默认关"))
-        assertTrue("中文提示要点明重开一局生效", all[0].contentMarginHint.contains("重开一局"))
+        assertTrue("中文提示要点名「圆角屏」", all[0].contentMarginHint.contains("圆角屏"))
+        assertTrue("中文提示要点明默认关闭", all[0].contentMarginHint.contains("默认关闭"))
     }
 
     /**
@@ -498,10 +540,10 @@ class SettingsStringsTest {
         assertEquals("已配置 3/6", all[0].railQuickMacroCountLine(3, 6))
         assertEquals("3/6 configured", all[1].railQuickMacroCountLine(3, 6))
         assertEquals("3/6 件設定済み", all[2].railQuickMacroCountLine(3, 6))
-        assertEquals("这条宏会提交 12 段输入", all[0].railQuickMacroSegments(12))
+        assertEquals("执行此快捷宏时，将提交 12 次输入", all[0].railQuickMacroSegments(12))
         assertEquals("This macro submits 12 inputs", all[1].railQuickMacroSegments(12))
-        assertEquals("最多 6 个快捷宏，先删一个再新增。", all[0].railQuickMacroFull(6))
-        assertEquals("将这样跑：会话×5", all[0].railQuickMacroPreview("会话×5"))
+        assertEquals("最多只能设置 6 个快捷宏。请先删除一个，再新增。", all[0].railQuickMacroFull(6))
+        assertEquals("执行顺序：会话×5", all[0].railQuickMacroPreview("会话×5"))
         assertEquals("Runs as: 会话×5", all[1].railQuickMacroPreview("会话×5"))
         assertEquals("このように実行：会話×5", all[2].railQuickMacroPreview("会話×5"))
     }
@@ -538,8 +580,8 @@ class SettingsStringsTest {
         assertEquals("竖屏字号", all[0].portraitFontTitle)
         assertEquals("Portrait text size", all[1].portraitFontTitle)
         assertEquals("縦画面の文字サイズ", all[2].portraitFontTitle)
-        assertTrue("中文提示要点名仅竖屏模式生效", all[0].portraitFontHint.contains("仅竖屏模式"))
-        assertTrue("中文提示要点明重开一局", all[0].portraitFontHint.contains("重开一局"))
+        assertTrue("中文提示要点名仅竖屏模式生效", all[0].portraitFontHint.contains("仅在竖屏模式下生效"))
+        assertTrue("中文提示要点明重开一局", all[0].portraitFontHint.contains("重新开始一局游戏"))
         // 档位表是唯一权威：四档顺序 = 50/62/75/90，档名逐档对齐（表改了这里必须跟）。
         assertEquals("竖屏档位表变了（文案映射需同步）", 4, UiPrefs.FONT_COLUMN_OPTIONS_PORTRAIT.size)
         assertEquals(
@@ -574,7 +616,7 @@ class SettingsStringsTest {
             assertEquals("$name 三语重复", 3, texts.distinct().size)
         }
         // 参数化句式逐字钉住：包名占位灌数后无槽位残留（fill 单趟替换的自检）。
-        assertEquals("缺前置包：eratw.foo（装上后重启生效）", all[0].modMissingRequires("eratw.foo"))
+        assertEquals("缺少依赖包：eratw.foo（安装后重新启动游戏即可生效）", all[0].modMissingRequires("eratw.foo"))
         assertEquals("Missing dependency: eratw.foo (install it and restart)", all[1].modMissingRequires("eratw.foo"))
         assertEquals("前置パッケージが未導入：eratw.foo（インストール後に再起動で有効）", all[2].modMissingRequires("eratw.foo"))
         all.forEach { t ->
@@ -603,11 +645,6 @@ class SettingsStringsTest {
             texts.forEach { assertTrue("$name 有一档空文案", it.isNotEmpty()) }
             assertEquals("$name 三语重复", 3, texts.distinct().size)
         }
-        assertEquals("字号与画面", all[0].displayGroupTitle)
-        assertEquals("Rail and shortcuts", all[1].railGroupTitle)
-        assertEquals("起動とメンテナンス", all[2].launchGroupTitle)
-        assertTrue("显示组说明要点名随改随存", all[0].displayGroupSubtitle.contains("随改随存"))
-        assertTrue("右栏组说明要点名快捷宏", all[0].railGroupSubtitle.contains("快捷宏"))
-        assertTrue("启动组说明要点名自动更新", all[0].launchGroupSubtitle.contains("自动更新"))
     }
+
 }

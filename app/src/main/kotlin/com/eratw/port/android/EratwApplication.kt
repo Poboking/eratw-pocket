@@ -55,7 +55,7 @@ class EratwApplication : Application() {
         // runCatching 同本文件其余装配步的纪律：这里抛一次就是「装了兜底反而开不了机」。
         runCatching { CrashForensics.install(this) }
             .onFailure { Log.w(CRASH_FORENSICS_TAG, "崩溃取证装配失败（本次会话可能零取证）", it) }
-        // Wave 2A：Mod 领域日志门面（`:mod-host` 的 ModHostLog）挂到 logcat。领域代码下沉后
+        // Wave 2A：Mod 领域日志门面（`:himera-runtime` 的 ModHostLog）挂到 logcat。领域代码下沉后
         // 不认识 android.util.Log（铁律 4），「往哪儿写」只能由壳层在进程入口挂一次；不挂的
         // 形态是回落 JUL（System.err 口径，丢掉 tag / 级别 / 栈的原样形态）。装配失败照本文件
         // 其余步骤的纪律只记一行，不许变成「装了日志反而开不了机」。
@@ -100,7 +100,7 @@ class EratwApplication : Application() {
             .onFailure { Log.w(MEMORY_TIER_TAG, "内存档位读数打不出（游戏照常起）", it) }
         // 只记日志、绝不抛：这里抛一次就是「装了哨兵反而开不了机」，本波不许出这种事故。
         runCatching {
-            EratwStrictMode.install(StrictModeGuard.policyFor(BuildConfig.DEBUG))
+            EratwStrictMode.install(StrictModeGuard.policyForCurrentBuild())
         }.onFailure { Log.w(StrictModeGuard.LOG_TAG, "StrictMode 装载失败（游戏照常起）", it) }
         // OOM-C 波：Android 17 的 OOM / 内存异常自动堆转储。官方要求每次启动都注册回调
         // （上次崩溃采到的配置在本次注册时投递），故装配点必须是进程入口而不是某个界面。
@@ -240,7 +240,7 @@ internal object EratwStrictMode {
             Log.w(StrictModeGuard.LOG_TAG, StrictModeGuard.rejectionMessage(where))
             return body()
         }
-        if (!StrictModeGuard.policyFor(BuildConfig.DEBUG).installs) return body()
+        if (!StrictModeGuard.policyForCurrentBuild().installs) return body()
         if (Looper.myLooper() != Looper.getMainLooper()) {
             Log.i(
                 StrictModeGuard.LOG_TAG,

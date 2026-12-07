@@ -28,11 +28,16 @@ object AndroidGlyphMath {
     const val TYPEFACE_ITALIC = 2
     const val TYPEFACE_BOLD_ITALIC = 3
 
-    /** advance 到目标框：宽取 advance（非正给零），高取行高（AwtGlyphRaster.kt:97,110-118）。 */
+    /**
+     * advance 到目标框：宽取 advance（非正给零），高取行高（AwtGlyphRaster.kt:97,110-118）。
+     *
+     * 行高按 `>= 0` 夹取：负数会让 [bitmapFor] 的 `IntArray(负面积)` 抛
+     * NegativeArraySizeException（坏度量把整帧打死），这里先钉成零高。
+     */
     fun targetBox(advancePixels: Int, lineHeightPx: Int): GlyphBox =
         GlyphBox(
             widthPx = if (advancePixels > 0) advancePixels else 0,
-            heightPx = lineHeightPx,
+            heightPx = lineHeightPx.coerceAtLeast(0),
         )
 
     /** 空位图规则：框为空时给零长数组，不是 null，也不是一像素占位框。 */
@@ -40,10 +45,14 @@ object AndroidGlyphMath {
         IntArray(targetBox(advancePixels, lineHeightPx).pixelCount)
 
     /** 基线夹进行高盒：像素字体 ascent 可能超行高，夹住保证位图内不越界（AwtGlyphRaster.kt:110）。 */
-    fun clampBaseline(ascentPx: Int, lineHeightPx: Int): Int = ascentPx.coerceIn(0, lineHeightPx)
+    fun clampBaseline(ascentPx: Int, lineHeightPx: Int): Int =
+        ascentPx.coerceIn(0, lineHeightPx.coerceAtLeast(0))
 
-    /** 基线以下高度；与 clampBaseline 相加恒等于行高（GlyphRasterConformance 第 5 条同口径）。 */
-    fun descentPx(baselinePx: Int, lineHeightPx: Int): Int = lineHeightPx - baselinePx
+    /**
+     * 基线以下高度；与 [clampBaseline] 相加恒等于**非负**行高（负行高按 0 夹取，
+     * 与 [targetBox] / [clampBaseline] 同口径）。
+     */
+    fun descentPx(baselinePx: Int, lineHeightPx: Int): Int = lineHeightPx.coerceAtLeast(0) - baselinePx
 
     /** 手画线线宽：至少一像素，随行高按十六分之一给（AwtGlyphRaster.kt:189）。 */
     fun lineThickness(lineHeightPx: Int): Int = maxOf(1, lineHeightPx / 16)

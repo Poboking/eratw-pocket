@@ -56,7 +56,7 @@ class ModImportRequiresTest {
 
         val missing = requiresFailureMessage(meta, rt2, "kojo-self", ModImportCopy.ZH)
         assertTrue("缺依赖必须给出拒绝文案：$missing", missing != null && missing.contains("eratw.dep"))
-        assertTrue("必须说清没有落盘：$missing", missing!!.contains("没有落盘"))
+        assertTrue("必须说清没有落盘：$missing", missing!!.contains("没有保存任何文件"))
 
         File(rt2, "eratw.dep.manifest")
             .writeBytes(ManifestCodec.encode(ModuleDescriptor(packageId = "eratw.dep", version = "1.5")))
@@ -88,7 +88,7 @@ class ModImportRequiresTest {
         val lines = ModImportPreview.previewLines(ready, ModImportCopy.ZH)
         val line = lines.firstOrNull { it.contains("eratw.dep") }
             ?: throw AssertionError("预览必须点名缺失前置：$lines")
-        assertTrue("必须说清导入会被拒：$line", line.contains("导入会被拒绝"))
+        assertTrue("必须说清导入会被拒：$line", line.contains("才能导入"))
     }
 }
 

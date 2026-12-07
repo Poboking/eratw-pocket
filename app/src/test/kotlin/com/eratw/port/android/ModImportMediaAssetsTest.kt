@@ -240,7 +240,8 @@ class ModImportMediaAssetsLimitTest {
         )
 
         assertNull(plan.staged)
-        assertTrue("告警点名单文件上限：${plan.warnings.single()}", plan.warnings.single().contains("单文件上限"))
+        assertTrue("告警点名单文件上限：${plan.warnings.single()}",
+            plan.warnings.single().contains("单个媒体文件超过大小上限"))
         assertFalse("零落盘", File(tmp, "resources").exists())
     }
 
@@ -256,7 +257,8 @@ class ModImportMediaAssetsLimitTest {
         )
 
         assertNull(plan.staged)
-        assertTrue("告警点名图/文树累计上限：${plan.warnings.single()}", plan.warnings.single().contains("图/文资源总量超上限"))
+        assertTrue("告警点名图/文树累计上限：${plan.warnings.single()}",
+            plan.warnings.single().contains("图片和文本素材总大小超过上限"))
         assertFalse("零落盘", File(tmp, "resources").exists())
     }
 
@@ -272,7 +274,8 @@ class ModImportMediaAssetsLimitTest {
         )
 
         assertNull(plan.staged)
-        assertTrue("告警点名音频树累计上限：${plan.warnings.single()}", plan.warnings.single().contains("音频资源总量超上限"))
+        assertTrue("告警点名音频树累计上限：${plan.warnings.single()}",
+            plan.warnings.single().contains("音频素材总大小超过上限"))
         assertFalse("零落盘", File(tmp, "sound").exists())
     }
 
@@ -288,7 +291,8 @@ class ModImportMediaAssetsLimitTest {
         )
 
         assertNull(plan.staged)
-        assertTrue("告警点名两树合计上限：${plan.warnings.single()}", plan.warnings.single().contains("两树合计超上限"))
+        assertTrue("告警点名两树合计上限：${plan.warnings.single()}",
+            plan.warnings.single().contains("图片、文本和音频素材的总大小超过上限"))
         assertFalse("零落盘", File(tmp, "resources").exists())
         assertFalse("零落盘", File(tmp, "sound").exists())
     }

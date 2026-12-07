@@ -162,7 +162,7 @@ class ModManageSearchTest {
             )
         }
         assertEquals(
-            "没有匹配的 Mod。换个关键词，或把来源筛选切回「全部」。",
+            "没有找到符合条件的 Mod。请更换关键词，或将来源筛选改回「全部」。",
             SettingsStrings.of(SettingsLanguage.ZH).modManageFilterEmpty,
         )
     }

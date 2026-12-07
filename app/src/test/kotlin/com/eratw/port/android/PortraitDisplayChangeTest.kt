@@ -309,18 +309,39 @@ class PortraitDisplayChangeTest {
      * **新语义**：值 + 写点成对收进 data class —— 每颗开关一个 [SwitchUi]（`SettingsCardKit.kt`：
      * `checked` / `onChange`），右栏三件套 [ControlCardRailUi]、抓手 [ControlCardKnobUi]
      * （`SettingsActivity.kt` 内紧邻 `ControlCard`）。据此钉三件事：
-     * ①形参表恰好这 11 项；②**不许再出现扁平 `on*` 回调或裸 `Boolean` 形参**；
-     * ③开关的读写必须真走 `.checked` / `.onChange`（不许只把形参改个名字、体内还接扁平值）。
+     * ①形参表恰好这 15 项；②**不许再出现扁平 `on*` 回调或裸 `Boolean` 形参**；
+     * ③**每一颗开关**的读写都必须真走 `.checked` / `.onChange`（不许只把形参改个名字、
+     *   体内还接扁平值）。
+     *
+     * ## 第三次改钉的依据（ASYNC-C 设置面）
+     *
+     * 旧语义 12 项 / 9 颗开关；新语义 15 项 / 12 颗开关，新增 `asyncEngineEnabled` /
+     * `aiWaitBandAlwaysVisible` / `streamingLiveLineOnly` 三颗。三者都是真开关（SettingsActivity
+     * 内各有 `checked = …` / `onCheckedChange = …`），属异步引擎总闸与等待期提示面的功能增项。
+     *
+     * ## 第二次改钉的依据（2026-11-30，C3 全量收口）
+     *
+     * **旧语义**：形参表恰好 11 项（8 颗开关：screenFit / portraitMode / liveReflow / echoInput /
+     * commandEndWait / busyIndicator / hybridUiEnabled / modRuntime）。
+     * **新语义**：恰好 12 项（9 颗开关，新增 `narrTranslation`），且第③条从「抽查两颗开关」
+     * 收紧成「逐颗点名全部 9 颗开关都读两端」。
+     * **依据**：`738b7917d`（narr-family 批次 2c，NARR-1 玩家面开关）在同一张卡里新增
+     * `narrTranslation: SwitchUi`；它是真开关（`SettingsActivity.kt` 内 `checked = narrTranslation.checked,`
+     * / `onCheckedChange = narrTranslation.onChange,` 各一处），属功能增项而非形参漂移。
+     * 计数钉只是防「按开关数悄悄变长」的绊线，不许当语义保证用；因此本次不放松反面判据 ——
+     * 反而把「只抽查 2 颗」收紧为「9 颗逐颗都必须真读 `.checked` / `.onChange`」。
      */
     @Test
     fun `ControlCard 只收成组项 开关不许再扁平进形参`() {
         val settings = sourceOf("SettingsActivity.kt")
+        val switchParams = listOf(
+            "screenFit", "portraitMode", "liveReflow", "echoInput", "commandEndWait",
+            "busyIndicator", "asyncEngineEnabled", "aiWaitBandAlwaysVisible", "streamingLiveLineOnly",
+            "hybridUiEnabled", "narrTranslation", "modRuntime",
+        )
         assertEquals(
-            "ControlCard 形参表（text + 右栏组 + 8 颗开关组 + 抓手组）",
-            listOf(
-                "text", "rail", "screenFit", "portraitMode", "liveReflow", "echoInput",
-                "commandEndWait", "busyIndicator", "hybridUiEnabled", "modRuntime", "knob",
-            ),
+            "ControlCard 形参表（text + 右栏组 + 12 颗开关组 + 抓手组）",
+            listOf("text", "rail") + switchParams + listOf("knob"),
             paramsOf(settings, "ControlCard"),
         )
         val signature = signatureOf(settings, "ControlCard")
@@ -332,14 +353,17 @@ class PortraitDisplayChangeTest {
             "ControlCard 不许再收扁平写点（成组进 SwitchUi / ControlCardRailUi / KnobUi）",
             signature.contains(") -> Unit,"),
         )
-        // 成组不是改个名的空壳：开关行必须真的读 SwitchUi 的两端。
-        assertTrue(
-            "开关行必须读 SwitchUi 的两端（checked / onChange）",
-            settings.contains("checked = hybridUiEnabled.checked,") &&
-                settings.contains("onCheckedChange = hybridUiEnabled.onChange,") &&
-                settings.contains("checked = screenFit.checked,") &&
-                settings.contains("onCheckedChange = screenFit.onChange,"),
-        )
+        // 成组不是改个名的空壳：每一颗开关都必须真读 SwitchUi 的两端（逐颗点名，不放抽查）。
+        switchParams.forEach { name ->
+            assertTrue(
+                "开关 `$name` 必须读 SwitchUi 的 checked 端（体内接扁平值即红）",
+                settings.contains("checked = $name.checked,"),
+            )
+            assertTrue(
+                "开关 `$name` 必须读 SwitchUi 的 onChange 端（体内接扁平回调即红）",
+                settings.contains("onCheckedChange = $name.onChange,"),
+            )
+        }
         assertTrue(
             "SwitchUi 必须是「值 + 写点」两字段的值对象（唯一权威在卡片套件）",
             sourceOf("SettingsCardKit.kt").contains(

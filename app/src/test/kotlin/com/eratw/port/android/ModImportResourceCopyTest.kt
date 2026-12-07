@@ -44,7 +44,7 @@ class ModImportResourceCopyTest {
     @Test
     fun `资源行——三条时三语各自显示读数`() {
         val detail = detailOf(resourceEntryCount = 3)
-        assertEquals("资源 3 条", detail.resourceSummaryLine(ModImportCopy.ZH))
+        assertEquals("素材共 3 项", detail.resourceSummaryLine(ModImportCopy.ZH))
         assertEquals("3 resource files", detail.resourceSummaryLine(ModImportCopy.EN))
         assertEquals("リソース 3 件", detail.resourceSummaryLine(ModImportCopy.JA))
     }
@@ -60,7 +60,7 @@ class ModImportResourceCopyTest {
         val warnings = detail.resourceWarnings
         assertEquals("重挂要汇总成一条：$warnings", 1, warnings.size)
         val line = warnings[0]
-        assertTrue("要点名重挂条数：$line", line.contains("2 条"))
+        assertTrue("要点名重挂条数：$line", line.contains("2 项"))
         assertTrue("要点名来源目录名：$line", line.contains(MODULE_PACKAGE_ID))
         assertFalse("取证前缀不许混进玩家面：$line", line.contains("[mod.resources]"))
         assertTrue("结构化字段必须同时进上屏列表：${detail.parseWarnings}", line in detail.parseWarnings)

@@ -183,7 +183,7 @@ class ModImportAssetsTest {
         assertEquals("重挂要汇总成一条 WARN：$warnings", 1, warnings.size)
         assertTrue(
             "WARN 要点名条数与来源目录名：${warnings[0]}",
-            warnings[0].contains("2 条") && warnings[0].contains("eratw.demopack"),
+            warnings[0].contains("2 项") && warnings[0].contains("eratw.demopack"),
         )
         assertTrue("临时目录不得残留：${residueOf(tmp)}", residueOf(tmp).isEmpty())
     }
@@ -334,7 +334,7 @@ class ModImportAssetsTest {
         assertEquals("整面拒绝 ⇒ 零资源", 0, detail.resourceEntryCount)
         assertFalse("不得创建资源目录（连合法条目也不落）", assetDirOf(tmp, packageId).exists())
         val warnings = toolbarWarnings(detail)
-        assertTrue("要 WARN 点名上限：$warnings", warnings.any { it.contains("单文件上限") })
+        assertTrue("要 WARN 点名上限：$warnings", warnings.any { it.contains("超过大小上限") })
         assertTrue("临时目录不得残留", residueOf(tmp).isEmpty())
     }
 
@@ -360,7 +360,7 @@ class ModImportAssetsTest {
         assertEquals("整面拒绝 ⇒ 零资源", 0, detail.resourceEntryCount)
         assertFalse("不得创建资源目录", assetDirOf(tmp, packageId).exists())
         val warnings = toolbarWarnings(detail)
-        assertTrue("要 WARN 点名总量上限：$warnings", warnings.any { it.contains("资源总量超上限") })
+        assertTrue("要 WARN 点名总量上限：$warnings", warnings.any { it.contains("素材总大小超过上限") })
         assertTrue("临时目录不得残留", residueOf(tmp).isEmpty())
     }
 
@@ -465,17 +465,25 @@ class ModImportAssetsTest {
             "运行期资源目录后缀改了，导入期会落到读不到的目录：$source",
             text.contains("""ASSET_DIR_SUFFIX: String = ".assets""""),
         )
+        // 2026-11-30 改钉（规矩⑨）：EMBED v2（`018e1500a`）把读侧名字校验从 private 放宽成
+        // internal，好让 embedded 路由与同模块复用同一份实现。旧断言钉的是字面 `private`，
+        // 于是「校验还在、只是可见性变了」被判成「校验改了」。
+        // 新语义：函数必须仍存在于读侧且不得是 public（同模块复用可以，跨模块另开面不行）；
+        // 判据没有放松 —— 函数被删、被改名、或改成 public，仍然红。
         assertTrue(
-            "运行期名字校验改了，导入期会放行读侧拒收的名字：$source",
-            text.contains("private fun isValidResourceName(name: String): Boolean"),
+            "运行期名字校验改了或被公开成跨模块面，导入期会与读侧漂移：$source",
+            Regex("(private|internal) fun isValidResourceName\\(name: String\\): Boolean").containsMatchIn(text),
         )
+        // 同上一条：`018e1500a`（EMBED v2）同时把逐段校验放宽成 internal（embedded 路由复用同一份）。
+        // 判据不变：函数必须在、且不得成 public。
         assertTrue(
-            "运行期逐段校验改了，导入期会接受 .. 段/空段：$source",
-            text.contains("private fun isAllowedSegment(segment: String): Boolean"),
+            "运行期逐段校验改了或被公开成跨模块面，导入期会接受 .. 段/空段：$source",
+            Regex("(private|internal) fun isAllowedSegment\\(segment: String\\): Boolean").containsMatchIn(text),
         )
+        // 同前两条：`018e1500a`（EMBED v2）把单字符校验也放宽成 internal。判据不变。
         assertTrue(
-            "运行期单字符校验改了，导入期会放行控制字符/冒号：$source",
-            text.contains("private fun isAllowedNameChar(ch: Char): Boolean"),
+            "运行期单字符校验改了或被公开成跨模块面，导入期会放行控制字符/冒号：$source",
+            Regex("(private|internal) fun isAllowedNameChar\\(ch: Char\\): Boolean").containsMatchIn(text),
         )
     }
 

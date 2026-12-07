@@ -114,13 +114,13 @@ class UpdateChannelReadoutTest {
             )
         )
         val text = readout.allPlayerText()
-        assertTrue("要讲能不能查：$text", text.contains("更新地址有 2 条"))
+        assertTrue("要讲能不能查：$text", text.contains("已配置 2 个更新地址"))
         assertTrue(
             "要讲上次查到什么：$text",
-            text.contains("最近一次检查：2 小时前") && text.contains("检查已完成"),
+            text.contains("最近一次检查：2 小时前") && text.contains("检查完成"),
         )
         assertFalse("官方口吻不许再留口语「连上了」：$text", text.contains("连上了"))
-        assertTrue("要讲有没有东西等着应用：$text", text.contains("没有等着装的数据包"))
+        assertTrue("要讲有没有东西等着应用：$text", text.contains("没有等待安装的游戏数据"))
         assertEquals("三件事就是三行，不该再回成一坨", 3, readout.playerLines.size)
     }
 
@@ -132,7 +132,7 @@ class UpdateChannelReadoutTest {
         assertFalse("玩家面不许甩裸 URL：$text", text.contains("eratw-android.asia"))
         assertFalse("玩家面不许甩裸的本机版本号：$text", text.contains("12"))
         assertTrue("首选地址要留在取证层", readout.techLines.any { it.contains("https://eratw-android.asia/updates/") })
-        assertTrue("本机版本读数要留在取证层", readout.techLines.any { it.contains("整包版本 12") })
+        assertTrue("本机版本读数要留在取证层", readout.techLines.any { it.contains("应用版本：12") })
     }
 
     @Test
@@ -178,8 +178,8 @@ class UpdateChannelReadoutTest {
     fun `没配地址时把责任指向出包而不是玩家网络`() {
         val readout = UpdateChannelReadout.of(copy, snapshot(mirrorCount = 0, preferredMirror = ""))
         val text = readout.allPlayerText()
-        assertTrue("没配地址要指向出包侧：$text", text.contains("没有内置更新源"))
-        assertTrue("要明说不是玩家的网络：$text", text.contains("不是"))
+        assertTrue("没配地址要指向出包侧：$text", text.contains("没有配置更新地址"))
+        assertTrue("要明说不是玩家的网络：$text", text.contains("不是手机网络的问题"))
         assertFalse("没配地址时不该出现任何地址原文：$text", text.contains("http"))
     }
 
@@ -195,7 +195,7 @@ class UpdateChannelReadoutTest {
     fun `已核对可装的整包要有自己的一行且路径只进按钮不进正文`() {
         val withApk = UpdateChannelReadout.of(copy, snapshot(stagedApkPath = "/data/eratw-update/eratw-0.2.46.apk"))
         val text = withApk.allPlayerText()
-        assertTrue("要点出下载好了等安装：$text", text.contains("等待安装"))
+        assertTrue("要点出下载好了等安装：$text", text.contains("已经下好一份更新包"))
         assertEquals(
             "路径要透传给按钮（动作面从读数拿，随轮询刷新）",
             "/data/eratw-update/eratw-0.2.46.apk",
@@ -203,7 +203,7 @@ class UpdateChannelReadoutTest {
         )
         assertFalse("正文不许出现地址原文（玩家面措辞无地址）：$text", text.contains("/data/"))
         val without = UpdateChannelReadout.of(copy, snapshot())
-        assertFalse("没有待装包就不多这一行：${without.allPlayerText()}", without.allPlayerText().contains("等待安装"))
+        assertFalse("没有待装包就不多这一行：${without.allPlayerText()}", without.allPlayerText().contains("已经下好一份更新包"))
         assertEquals("没有登记时路径为空（按钮不出现）", "", without.stagedApkPath)
     }
 
@@ -233,17 +233,17 @@ class UpdateChannelReadoutTest {
                 nowMillis = 5L * 60_000L,
             )
         ).allPlayerText()
-        assertTrue("要讲出是连不上：$text", text.contains("均无法连接"))
-        assertTrue("要给下一步：网络恢复后自动重查：$text", text.contains("网络恢复后将自动重新检查"))
-        assertFalse("不许退化成「包里没配源」（处理人完全不同）：$text", text.contains("没有内置更新源"))
-        assertFalse("连不上不许说成检查已完成：$text", text.contains("检查已完成"))
+        assertTrue("要讲出是连不上：$text", text.contains("都无法连接"))
+        assertTrue("要给下一步：网络恢复后自动重查：$text", text.contains("网络恢复后会自动重试"))
+        assertFalse("不许退化成「没配更新地址」（处理人完全不同）：$text", text.contains("与手机网络无关"))
+        assertFalse("连不上不许说成检查完成：$text", text.contains("检查完成"))
     }
 
     @Test
     fun `从没查过时不许谎称查成功`() {
         val text = UpdateChannelReadout.of(copy, snapshot()).allPlayerText()
-        assertTrue("要明说还没查过：$text", text.contains("尚未执行检查"))
-        assertFalse(text.contains("检查已完成"))
+        assertTrue("要明说还没查过：$text", text.contains("还没有检查过更新"))
+        assertFalse(text.contains("检查完成"))
     }
 
     @Test
@@ -254,8 +254,8 @@ class UpdateChannelReadoutTest {
             snapshot(lastSuccessMillis = base, outcome = UpdateChannelReadout.OUTCOME_UNKNOWN, nowMillis = base + 3L * 60_000L)
         ).allPlayerText()
         assertTrue("时间照报：$text", text.contains("最近一次检查：3 分钟前"))
-        assertFalse("结果没记过就不许说检查已完成：$text", text.contains("检查已完成"))
-        assertTrue("要承认结果没有记录：$text", text.contains("未记录"))
+        assertFalse("结果没记过就不许说正常完成：$text", text.contains("更新地址可以正常访问"))
+        assertTrue("要承认结果没有记录：$text", text.contains("暂时没有记录"))
     }
 
     @Test
@@ -309,7 +309,7 @@ class UpdateChannelReadoutTest {
         assertTrue("已经是最新版也要看得见提醒：$withNotes", withNotes.contains("有 3 处内容"))
         val failed = UpdateUiText.checkFailedReport(copy, 2, listOf("a.example：连不上"), 1)
         assertTrue("连不上的报障也要带提醒数量：$failed", failed.contains("有 1 处内容"))
-        assertTrue(failed.contains("已配置 2 条"))
+        assertTrue(failed.contains("共配置了 2 个更新地址"))
     }
 
     @Test
@@ -356,7 +356,7 @@ class UpdateChannelReadoutTest {
         assertTrue("正文最多三行，实际 $body", body.size <= 3)
         assertTrue("长说明不许留在正文：$body", body.none { it.contains("补充说明") })
         assertTrue("体积这类必要读数还在：$body", body.any { it.contains("743 MiB") })
-        assertTrue("流量提示占最后一行：$body", body.last().contains("移动数据"))
+        assertTrue("流量提示占最后一行：$body", body.last().contains("手机流量"))
         val detail = UpdateUiText.offerDetailLines(copy, note, emptyList())
         assertTrue("展开层要装着那句说明", detail.any { it.contains("补充说明") })
     }
@@ -388,9 +388,9 @@ class UpdateChannelReadoutTest {
     fun `展开入口只在有内容时给得出并把提醒数量写在标签上`() {
         assertTrue(UpdateUiText.offerDetailLines(copy, "", emptyList()).isEmpty())
         assertEquals("查看说明", UpdateUiText.offerExpandLabel(copy, 0))
-        assertTrue(UpdateUiText.offerExpandLabel(copy, 2).contains("2 条提示"))
-        assertEquals("看技术细节", UpdateUiText.techDetailLabel(copy, false))
-        assertEquals("收起技术细节", UpdateUiText.techDetailLabel(copy, true))
+        assertTrue(UpdateUiText.offerExpandLabel(copy, 2).contains("条说明"))
+        assertEquals("查看技术信息", UpdateUiText.techDetailLabel(copy, false))
+        assertEquals("收起技术信息", UpdateUiText.techDetailLabel(copy, true))
     }
 
     // ------------------------------------------------------------------
@@ -409,7 +409,7 @@ class UpdateChannelReadoutTest {
 
     @Test
     fun `源码面不许出现第三种恢复提醒的说法`() {
-        val canonical = "可在设置页「启动」里恢复提醒"
+        val canonical = "之后想重新接收提醒，可以前往设置页的「启动」栏目恢复。"
         val offenders = updatePlayerTextSources().flatMap { file ->
             playerStringLiterals(file).filter { it.contains("可在") && it.contains("恢复") && !it.contains(canonical) }
                 .map { "${file.name}: $it" }
@@ -419,8 +419,8 @@ class UpdateChannelReadoutTest {
         // 单源这条纪律不变，只是从「UpdateUiText 的一条常量」变成「UpdateCopy.ZH 的一个键」：
         // 表里只许出现一次，判读层两处引用都从 copy 取。
         val table = File(appMainSourceDir(), "UpdateCopy.kt").readText()
-        assertTrue("恢复话术要收进三语表的中文那一组", table.contains("reminderRestorePhrase = \"想改主意$canonical\""))
-        assertEquals("词源只有一处（不许在别的语言组里复制中文原句）", 1, countOccurrences(table, "想改主意"))
+        assertTrue("恢复话术要收进三语表的中文那一组", table.contains("reminderRestorePhrase = \"$canonical\""))
+        assertEquals("词源只有一处（不许在别的语言组里复制中文原句）", 1, countOccurrences(table, canonical))
         val text = File(appMainSourceDir(), "UpdateUiText.kt").readText()
         assertEquals("两处引用（弹窗 Toast 与设置页小字）都从 copy 取", 2, countOccurrences(text, "copy.reminderRestorePhrase"))
     }
@@ -486,7 +486,7 @@ class UpdateChannelReadoutTest {
     fun `重复点击时给的那句话要说清只有一路在跑`() {
         val report = UpdateUiText.checkBusyReport(copy)
         assertTrue(report.contains(copy.checkingLabel))
-        assertTrue("要说「连点不会更快」：$report", report.contains("连点不会更快"))
+        assertTrue("要说「重复点击不会加快检查」：$report", report.contains("重复点击不会加快检查"))
     }
 
     @Test

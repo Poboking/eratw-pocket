@@ -210,7 +210,7 @@ class UiFaultTest {
         assertEquals(emptyList<String>(), failureScreenArtifactLines(FailureScreenKind.IN_GAME, "/files/erbc.v1"))
         val note = failureScreenNote(FailureScreenKind.IN_GAME, canBackToTitle = false)
         assertFalse("不许把玩家支去翻产物目录", note.contains("产物"))
-        assertTrue(note.contains("存档在盘上"))
+        assertTrue(note.contains("存档已保存在手机中"))
     }
 
     /** 装载两族的标题不变（这一局确实没起来，「启动失败」是实话）。 */
@@ -229,24 +229,27 @@ class UiFaultTest {
     fun `产物三行只在产物族给`() {
         val artifact = failureScreenArtifactLines(FailureScreenKind.ARTIFACT, "/root/erbc.v1")
         assertEquals(3, artifact.size)
-        assertEquals("产物根: /root/erbc.v1", artifact[0])
+        assertEquals("文件所在目录：/root/erbc.v1", artifact[0])
         assertEquals(
-            "随包 APK 正常不该走到这里：这一句就是原因（磁盘满 / assets 坏 / program 与 meta 不配对）。",
+            "正常安装的版本不应出现此问题。可能原因包括存储空间不足、应用资源损坏，或游戏数据不匹配。",
             artifact[1],
         )
         assertEquals(
-            "开发调试通道才需要 adb：tools/apkpack/push_game_data.ps1 -Dev 会把数据直推到上面那个目录。",
+            "只有开发调试时才需要使用 adb。开发者可通过调试脚本将游戏数据推送到上方目录。",
             artifact[2],
         )
         // 装载族只留路径一行，不带那句归因。
-        assertEquals(listOf("产物根: /root/erbc.v1"), failureScreenArtifactLines(FailureScreenKind.LOAD, "/root/erbc.v1"))
+        assertEquals(
+            listOf("文件所在目录：/root/erbc.v1"),
+            failureScreenArtifactLines(FailureScreenKind.LOAD, "/root/erbc.v1"),
+        )
     }
 
     /** 能回标题时那一句三族同形（两族此前已在册，此处不许因为分族而改动一字）。 */
     @Test
     fun `可回标题时说明句三族同形`() {
         val expected =
-            "「回到标题」在原会话上复位后重进标题（不清存档、不重新装载）；「重试」关闭当前会话并重新装载。"
+            "「回到标题」会在当前游戏会话中重置并返回标题画面，不会删除存档或重新装载游戏。「重试」会关闭当前会话，再重新装载游戏。"
         for (kind in FailureScreenKind.values()) {
             assertEquals(kind.name, expected, failureScreenNote(kind, canBackToTitle = true))
         }
@@ -255,7 +258,7 @@ class UiFaultTest {
     /** 装载族「检查产物目录」那句保持原样 —— 分族只收窄，不改动说得对的那一支。 */
     @Test
     fun `装载族不能回标题时仍提示产物目录`() {
-        val expected = "重试会关闭当前会话并重新装载；若反复失败请检查产物目录。"
+        val expected = "点击「重试」会关闭当前游戏并重新装载。如果反复失败，请检查游戏文件是否完整。"
         assertEquals(expected, failureScreenNote(FailureScreenKind.ARTIFACT, canBackToTitle = false))
         assertEquals(expected, failureScreenNote(FailureScreenKind.LOAD, canBackToTitle = false))
     }

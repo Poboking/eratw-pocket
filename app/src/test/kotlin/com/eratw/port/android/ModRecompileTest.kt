@@ -456,7 +456,7 @@ class ModRecompileTest {
         val result = ModRecompiler.recompileWith(controllerIn(tmp), mods, packageId)
         val failed = result as? RecompileResult.Failed
             ?: throw AssertionError("20 MiB 老包重编必须明确失败，实为 $result")
-        assertTrue("失败必须点名源面预算：${failed.message}", failed.message.contains("源面上限"))
+        assertTrue("失败必须点名源面预算：${failed.message}", failed.message.contains("源文件总大小"))
         assertTrue("失败必须带实测合计：${failed.message}", failed.message.contains("20.0"))
         assertArrayEquals(
             "旧 .erbm 必须逐字节不变",

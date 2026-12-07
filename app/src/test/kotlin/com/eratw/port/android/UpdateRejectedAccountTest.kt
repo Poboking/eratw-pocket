@@ -425,7 +425,7 @@ class UpdateRejectedAccountTest {
         )
         assertEquals("玩家面三行现状不许被挤歪", 3, readout.playerLines.size)
         val tech = readout.techLines.joinToString("\n")
-        assertTrue("被拒说明要在展开层：" + readout.techLines, tech.contains("被拒收"))
+        assertTrue("被拒说明要在展开层：" + readout.techLines, tech.contains("未通过校验"))
         assertTrue("被拒版本要带上：$tech", tech.contains("20260109"))
         assertTrue("改走的档位要带上：$tech", tech.contains(UpdateCopy.ZH.dataKindFileDelta))
     }
@@ -438,7 +438,7 @@ class UpdateRejectedAccountTest {
         )
         assertEquals(3, readout.playerLines.size)
         val tech = readout.techLines.joinToString("\n")
-        assertTrue("没有下一档要讲「暂不取」：$tech", tech.contains("暂不取数据包"))
+        assertTrue("没有下一档要讲「暂不取」：$tech", tech.contains("暂不下载新数据"))
         assertFalse("暂不取形态不许套改走档位的词：$tech", tech.contains(UpdateCopy.ZH.dataKindFull))
     }
 
@@ -450,7 +450,7 @@ class UpdateRejectedAccountTest {
         for ((lang, r) in listOf("ZH" to zh, "EN" to en, "JA" to ja)) {
             assertFalse(
                 "$lang：没挡板就不许有被拒行：" + r.techLines,
-                r.techLines.any { it.contains("被拒收") || it.contains("rejected") || it.contains("拒否") },
+                r.techLines.any { it.contains("未通过校验") || it.contains("rejected") || it.contains("拒否") },
             )
         }
         val zhWith = UpdateChannelReadout.of(
@@ -485,7 +485,7 @@ class UpdateRejectedAccountTest {
         assertEquals(3, readout.playerLines.size)
         val tech = readout.techLines.joinToString("\n")
         assertTrue("档位行要在：$tech", tech.contains(UpdateCopy.ZH.techDataArtifactLineFormat.substringBefore("{0}")))
-        assertTrue("挡板行要在：$tech", tech.contains("被拒收"))
+        assertTrue("挡板行要在：$tech", tech.contains("未通过校验"))
     }
 
     @Test

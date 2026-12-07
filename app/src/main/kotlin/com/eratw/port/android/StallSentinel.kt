@@ -478,13 +478,21 @@ class StallSentinel(
     }
 
     /**
-     * 线程体：睡一拍、判一次。**任何**异常都只让这一拍作废（最坏退化成「什么都没发生」）。
+     * 线程体：把主循环整体兜一层。**任何**异常都只让这一拍作废（最坏退化成「什么都没发生」）。
      *
-     * 循环外再包一层 `runCatching`：`tick` 自己已经不抛，这里兜的是时钟 lambda 与
-     * `Thread.sleep` 之外的意外；`Error`（OOM）也一样吞在本线程内——它不该把进程带下去，
-     * 更不该在崩溃处理器里再生成一份「哨兵崩了」的报告。
+     * 这一层兜的是「循环骨架本身」（`running` 读、`Thread.sleep` 的参数闸、时钟 lambda 之外的
+     * 意外）—— 也是本类「`Error`（OOM）也一样吞在本线程内」的兑现处：`tick` 内的
+     * `runCatching` 只护得住 `tick` 自己，护不到 `while` 与 `sleep`。哨兵是观测者，它自己炸掉
+     * 不该让进程少一条诊断线，更不该在崩溃处理器里再生成一份「哨兵崩了」的报告。
+     *
+     * 与 [pump] 拆开只为让 `break/continue` 留在普通函数里（放进 lambda 要非局部跳转）。
      */
     private fun loop() {
+        runCatching { pump() }
+    }
+
+    /** 哨兵主循环（生产只由 [loop] 调；单独的出口便于 `break` 收工）。 */
+    private fun pump() {
         while (running) {
             try {
                 Thread.sleep(sampleIntervalMs)

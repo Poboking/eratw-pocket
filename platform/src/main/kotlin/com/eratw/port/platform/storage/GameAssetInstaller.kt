@@ -459,10 +459,24 @@ class GameAssetInstaller(
      * 「读的那个人」和「写的那个人」共用一套只升不降的口径，见 CONTRACT-BOOTUNPACK。
      */
     private val diskDataVersion: Long = -1L,
+    /**
+     * 随包档是否把 `bad/` 的 BADAPPLE 帧解包到盘上；缺省 true（老调用点语义不变）。
+     *
+     * 引擎侧默认屏蔽 BADAPPLE（`UiPrefs.disableBadApple` 缺省 true），而 `bad/` 的 6,572 个
+     * 小 txt 占首启解包文件数的 63%（10,363 → 3,791）。调用方传的是**同一个布尔快照**
+     * （`GameHost.disableBadApple` → `LoadPipeline`）：屏蔽档不解包，省 6,572 次落盘 / 43 MiB；
+     * 解除屏蔽档照旧全量解包。判断只影响随包档的 [plan] 行走范围，不动 [DATA_DIRS]
+     * （它同时是差量删除范围，更新档/差量档缺省 true）。
+     */
+    private val includeBadFrames: Boolean = true,
 ) {
 
     /** 本轮要不要为落盘的文件算内容摘要（= 调用方给了合法的版本号）；见 [recordDataVersion]。 */
     private val wantsDigest: Boolean = recordDataVersion >= 0L
+
+    /** 随包档本轮要递归落盘的目录：屏蔽 BADAPPLE 时摘掉 `bad/`（见 [includeBadFrames]）。 */
+    private val installDataDirs: List<String> =
+        if (includeBadFrames) DATA_DIRS else DATA_DIRS.filterNot { it == BAD_FRAMES_DIR }
 
     /** 本轮是否为让位档：只有随包解包（非更新档）且盘上数据版本更高时才成立。 */
     private val defersToNewerDisk: Boolean =
@@ -1176,7 +1190,13 @@ class GameAssetInstaller(
             )
         }
 
-        for (dir in DATA_DIRS) walkTree(dir, steps, compressedStale)
+        for (dir in installDataDirs) {
+            // bad/ 帧是静态彩蛋内容：`txt` 进 alwaysCompress 后，若再跟着 program-sha 换代
+            // 走 compressedStale 全量重拷，每次换 APK 冷启都要白写 6,572 个文件 / 43 MiB。
+            // 帧只按形状判据（缺文件 / 0 字节空壳）自愈；帧内容真要换代时换文件名或走更新档，
+            // 不靠这条粗判。
+            walkTree(dir, steps, compressedStale && dir != BAD_FRAMES_DIR)
+        }
         planBuiltinRt2Manifests(steps)
         return steps
     }
@@ -1974,7 +1994,10 @@ class GameAssetInstaller(
          * 列表须与 `app/build.gradle.kts` 的 `stagedDataDirs`（+ ERD 单独一段）保持一致。
          */
         val DATA_DIRS: List<String> =
-            listOf("CSV", "resources", "sound", "plugins", "bad", "ERB")
+            listOf("CSV", "resources", "sound", "plugins", BAD_FRAMES_DIR, "ERB")
+
+        /** BADAPPLE 帧目录名（[includeBadFrames] 的摘除对象）；与 [DATA_DIRS] 同源。 */
+        private const val BAD_FRAMES_DIR = "bad"
 
         /**
          * 首启档要按**内容**而非长度判陈旧的文本目录（见 [GameAssetInstaller.contentStale]）。

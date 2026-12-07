@@ -30,7 +30,12 @@ internal class LoadPipeline(
     private val onMainThread: () -> Boolean,
     private val storage: GameStorage,
     private val failureCopy: ShellFailureCopy,
-    private val recordFailure: (kind: FailureScreenKind, text: String) -> Unit,) {
+    private val recordFailure: (kind: FailureScreenKind, text: String) -> Unit,
+    /**
+     * 随包解包是否带 `bad/`：与 `GameHost.disableBadApple` 是**同一个快照**（UI 线程读好传下来）。
+     * 屏蔽彩蛋时不解包 6,572 个帧文本（首启文件数 10,363 → 3,791）；解除屏蔽时照旧全量解包。
+     */
+    private val includeBadFrames: Boolean = true,) {
 
     /** 动态视图读口：`GameHost.reattachView` 换绑后逐次取新值（弹窗/Toast/Context 自动跟随新壳）。 */
     private val view: CanvasConsoleView get() = viewProvider()
@@ -90,6 +95,7 @@ internal class LoadPipeline(
                 recordDataVersion = dataVersionCode,
                 configMigrations = PortFactoryConfig.CONFIG_VALUE_MIGRATIONS,
                 diskDataVersion = diskDataVersion,
+                includeBadFrames = includeBadFrames,
             ).install { progress ->
                 lastInstallProgress = progress
                 val now = System.nanoTime()
@@ -163,6 +169,10 @@ internal class LoadPipeline(
             true
         } catch (t: Throwable) {
             lastInstallProgress = null
+            // 资源耗尽（OOM / 爆栈）不是「解包失败」：上屏一条失败面只会把「崩溃取证」这条路
+            // 堵死（拼文案本身还要分配），原样抛回给宿主 —— 装载线程外层的
+            // `GameHost` 主泵已有 OOM 最小分配收口（handleHeapExhaustion）。
+            FatalErrors.rethrowIfFatal(t)
             Log.e(TAG, "首启解包失败", t)
             recordFailure(
                 FailureScreenKind.ARTIFACT,

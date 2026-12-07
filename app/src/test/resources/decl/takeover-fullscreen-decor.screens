@@ -1,0 +1,9 @@
+RT2SCREENS/1
+package example.takeover_fullscreen_decor
+count 1
+takeover="fullscreen"
+screen takeover.fullscreen.decor
+match * 4 0
+claim panel "" -1 base 10 swallow info_card 6
+claim status "" -1 decor 10 swallow badge_row 2
+end

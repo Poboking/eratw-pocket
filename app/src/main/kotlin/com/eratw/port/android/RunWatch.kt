@@ -6,6 +6,8 @@ import android.os.Debug
 import android.os.SystemClock
 import android.util.Log
 import com.eratw.port.core.host.BusyIndicator
+import com.eratw.port.core.host.MemorySnapshot
+import com.eratw.port.core.host.MemorySnapshotLog
 import java.io.File
 
 /**
@@ -52,13 +54,31 @@ internal object RunWatch {
     /** 系统可用内存的读数缓存时间（毫秒）：回合边界可以每几十毫秒一次，读盘不能跟着走。 */
     private const val SYS_READ_MIN_INTERVAL_MS = 1_000L
 
+    /** 装载链最后一段（`GameHost` 的 `trace.mark("ready")`）：这一段之后就不再是装载期了。 */
+    private const val STAGE_READY = "ready"
+
     private val lock = Any()
+
+    /**
+     * 装载/装配相位进行中（`ready` 之前）；判读口径见 [isLoadingPhase]。
+     *
+     * 装载线程写、UI 线程（冻结哨兵）读：`@Volatile` 足够，它只是「要不要钉 freeze」的
+     * 一次布尔闸，晚一拍看到也只影响一行采样。
+     */
+    @Volatile
+    private var loadingPhase = false
 
     /** 进程起点（[SystemClock.elapsedRealtime] 基准），用于轨迹行的 `t=`。 */
     private val originMs: Long = SystemClock.elapsedRealtime()
 
     /** 内存里的滚动轨迹（旧在前）。只在 [lock] 内读写。 */
     private val trail = ArrayDeque<String>()
+
+    /**
+     * 六相位内存快照的滚动账（MEMBUDGET-1 / W1 第二批）。自带锁，与 [trail] 的 [lock] 无关 ——
+     * 快照写盘不该等轨迹写者，反之亦然。
+     */
+    private val memLog = MemorySnapshotLog(maxLines = RunTrail.SNAPSHOT_MAX_LINES)
 
     /** 上一次真正落盘的毫秒（[originMs] 基准）；-1 = 还没落过。只在 [lock] 内读写。 */
     private var lastWriteMs = -1L
@@ -146,8 +166,15 @@ internal object RunWatch {
         val state = runCatching { stateFile(dir).readText() }.getOrNull()
         val priorTrail = runCatching { trailFile(dir).readLines().filter { it.isNotBlank() } }
             .getOrDefault(emptyList())
+        val priorStage = runCatching { stageFile(dir).readText() }.getOrNull()
         val firstColdStart = coldStartGate.enter()
         val dirty = firstColdStart && RunTrail.isDirtyExit(state)
+        if (firstColdStart) {
+            // 归档必须排在下面任何一次 `state.txt` 改写与 `boot` 钉发之前：
+            // 那两发都会把上一轮的现场盖掉（`state.txt` 被认账成 consumed，
+            // `trail.txt` 被 forceSample 整份覆盖成一行 boot），见 [RunTrail.PREV_STATE_FILE]。
+            archivePreviousRun(dir)
+        }
         if (!firstColdStart) {
             // 判据读的那行 `running` 是本进程第一趟 onCreate 自己写的 ⇒ 这一趟什么都不判。
             // 只钉日志：漏判的成本是「少一张卡」，误判的成本是玩家在**没死过**的一局里
@@ -190,7 +217,7 @@ internal object RunWatch {
                             null,
                             "上次异常退出",
                             null,
-                            RunTrail.dirtyReportLines(state, priorTrail),
+                            RunTrail.dirtyReportLines(state, priorTrail, priorStage),
                             // 显式 null：这一份报的是**上一个进程**的死，本进程刚起、心跳还没跑开，
                             // 拿它去解释上一轮的死是假证 —— 小节会照实写「未采到」。
                             null,
@@ -217,6 +244,64 @@ internal object RunWatch {
         // 装载前的基线（含系统可用内存），至少能分清「根本没跑起来」与「跑起来才涨上去」。
         forceSample(context, "boot")
         return dirty
+    }
+
+    /**
+     * 冷启时把**上一轮**的三份现场挪成 `*.prev.txt`（覆盖式，只留最近一轮）。
+     *
+     * 三份各管一件事：`state.prev.txt` = 那局有没有写收尾、崩在哪一步的认领；
+     * `trail.prev.txt` = 那局最后 64 行水位；`stage.prev.txt` = 装载/装配走到哪一段。
+     * 少挪任何一份，报告里 [PreviousRunSection] 那一节就会缺一角 —— 而玩家一次会话才导一次，
+     * 没有第二次机会。
+     *
+     * 全部 `runCatching`：诊断面写不成是降级，绝不许拦住装载（这与本类所有落盘点同一口径）。
+     */
+    private fun archivePreviousRun(dir: File) {
+        runCatching {
+            moveToPrev(stateFile(dir), File(dir, RunTrail.PREV_STATE_FILE))
+            moveToPrev(trailFile(dir), File(dir, RunTrail.PREV_TRAIL_FILE))
+            moveToPrev(stageFile(dir), File(dir, RunTrail.PREV_STAGE_FILE))
+        }.onFailure { Log.w(TAG, "上一轮现场归档失败（诊断面降级，不影响游戏）", it) }
+    }
+
+    /** 一份文件存在就原样抄成 `prev`（覆盖）；复制而不是改名 —— 原文件仍归本轮写者所有。 */
+    private fun moveToPrev(source: File, target: File) {
+        if (!source.isFile) return
+        val text = source.readText()
+        if (text.isBlank()) return
+        if (!RunTrail.writeStateFile(target, text)) {
+            Log.w(TAG, "上一轮现场抄写失败：${target.name}")
+        }
+    }
+
+    /**
+     * 装载/装配阶段埋点：落 `stage.txt` + 钉一行 `load.<阶段>` 轨迹 + 推一发 VM 心跳。
+     *
+     * ## 它修的是哪个洞
+     *
+     * 装载期原先**只有 UI 与 publish 两路心跳有读数**（vm 那一列要到第一个回合边界才打），
+     * 而 [HeartbeatJudge.verdict] 缺一路就判 `UNREAD`、冻结哨兵只在
+     * `UI_LOOP_STALLED / PROCESS_FROZEN / SNAPSHOT_NOT_PUBLISHED` 时才钉 `freeze` 行 ——
+     * 于是「装载/开局这半个分钟里死掉」这件事在盘上既没有心跳、也没有冻结行，
+     * 玩家那份 0.2.488 报告就是这么一份 75 秒零回合的空白。阶段行与心跳一起补上之后，
+     * 至少能读出「死在 program 解码 / 死在 session 装配 / 死在 ready 之前」。
+     *
+     * 成本：装载全程只有十几次（阶段数是定数），每次一行 4 KB 覆盖写 + 三列读数；
+     * 落盘失败只降级诊断，不影响装载（与 [sampleTurn] 同一口径）。
+     *
+     * @param heartbeat 三路心跳（只读）；缺省 null = 与改动前逐字等价（只有 stage.txt 与轨迹行）
+     */
+    fun recordLoadStage(context: Context, stage: String, heartbeat: Heartbeat? = null) {
+        if (stage.isBlank()) return
+        loadingPhase = stage != STAGE_READY
+        val nowMs = SystemClock.elapsedRealtime()
+        heartbeat?.markVm(nowMs, "load.$stage")
+        if (!RunTrail.writeStateFile(stageFile(dir(context)), RunTrail.stageState(stage, nowMs - originMs))) {
+            Log.w(TAG, "装载阶段落盘失败（诊断面降级）")
+        }
+        // 强制落盘：装载期一共十几发，且这正是「下一发可能写不出来」的那一段，
+        // 2 s 节流会把 `program → meta` 这种一口气走完的段整段丢掉。
+        appendAndMaybeWrite(context, nowMs, phaseWithHeartbeat("load.$stage", heartbeat), force = true)
     }
 
     /**
@@ -308,8 +393,20 @@ internal object RunWatch {
      *   的最后一行还在。缺省 null = 与本改动前逐字相同（`GameHost` 那侧的调用点由组长接线）。
      */
     fun sampleTurn(context: Context, phase: String, heartbeat: Heartbeat? = null) {
+        // 回合边界出现 = 脚本真的跑起来了：装载相位到此为止（见 [isLoadingPhase]）。
+        loadingPhase = false
         appendAndMaybeWrite(context, SystemClock.elapsedRealtime(), phaseWithHeartbeat(phase, heartbeat), force = false)
     }
+
+    /**
+     * 装载/装配相位还在进行（`ready` 之前）。
+     *
+     * 给冻结哨兵用（`MainActivity.markHeartbeats`）：装载期**屏上本来就不发布新内容**
+     * （`publish` 超期是预期的），若照常判 [HeartbeatJudgment.shouldPinFreeze]，一次
+     * 40 秒的装载就会钉出一行 `freeze publish-stalled` —— 那是把「装载慢」写成「发布链断」，
+     * 比不钉更糟。装了 `ready` 或跑过任何回合边界即转 false。
+     */
+    fun isLoadingPhase(): Boolean = loadingPhase
 
     /**
      * 强制钉一发并立刻落盘 —— `onTrimMemory` 一到就用。
@@ -321,6 +418,53 @@ internal object RunWatch {
      */
     fun forceSample(context: Context, phase: String, heartbeat: Heartbeat? = null) {
         appendAndMaybeWrite(context, SystemClock.elapsedRealtime(), phaseWithHeartbeat(phase, heartbeat), true)
+        // 系统压力 / 切前后台 / 崩溃前那一发，同时记一条带分项的内存快照（MEMBUDGET-1 W1-b）。
+        snapshot(context, phase, force = true)
+    }
+
+    /**
+     * 六相位内存快照（MEMBUDGET-1 / W1 第二批）：heap + PSS 四列 + native 堆，落 `mem.txt`。
+     *
+     * ## 与 [sampleTurn] / [forceSample] 的分工
+     *
+     * 轨迹行是**崩溃取证**（只三列、4 KB、`RunTrailTest` 钉着形状）；快照是**趋势观测**
+     * （分项、32 KB 左右、独立文件）。两者互不污染：轨迹不因观测需求变宽，快照不挤占轨迹。
+     *
+     * ## 相位怎么来
+     *
+     * 已自动覆盖：`boot`（起进程）、切前后台 / 系统压力 / 崩溃前（走 [forceSample]）。
+     * `scene.enter` / `scene.leave` / `decode.pre`·`decode.post` / `day.settle` / `day.N`
+     * 由游戏侧显式调用本函数（那些相位只有宿主知道）。
+     *
+     * ## processCeiling 未校准（主人 2026-12-01）
+     *
+     * 这里**只报读数**、`pssCalibrated=false`：分母要真机校准，未校准前不许算填充率。
+     * 采样失败（`PssSampler` 返回 null 且无旧值）写 `pss=?`，不编 0。
+     *
+     * 整段 `runCatching`：观测把游戏搞崩是本末倒置。
+     */
+    fun snapshot(context: Context, phase: String, force: Boolean = false) {
+        runCatching {
+            val nowMs = SystemClock.elapsedRealtime()
+            val runtime = Runtime.getRuntime()
+            val pss = PssSampler.sample(nowMs) ?: PssSampler.lastSample()
+            val snap = MemorySnapshot(
+                phase = phase,
+                elapsedMs = nowMs - originMs,
+                heapUsed = runtime.totalMemory() - runtime.freeMemory(),
+                heapMax = runtime.maxMemory(),
+                pssTotal = pss?.totalBytes ?: -1L,
+                pssDalvik = pss?.dalvikBytes ?: -1L,
+                pssNative = pss?.nativeBytes ?: -1L,
+                pssOther = pss?.otherBytes ?: -1L,
+                pssCalibrated = false,
+                nativeHeapAllocated = runCatching { Debug.getNativeHeapAllocatedSize() }.getOrDefault(-1L),
+            )
+            val lines = memLog.maybeAppend(nowMs, snap, force) ?: return
+            if (!RunTrail.writeSnapshotFile(snapshotFile(dir(context)), lines)) {
+                Log.w(TAG, "内存快照落盘失败（不影响游戏）")
+            }
+        }.onFailure { Log.w(TAG, "内存快照失败（不影响游戏）", it) }
     }
 
     /**
@@ -442,6 +586,10 @@ internal object RunWatch {
 
     private fun trailFile(dir: File): File = File(dir, RunTrail.TRAIL_FILE)
 
+    private fun stageFile(dir: File): File = File(dir, RunTrail.STAGE_FILE)
+
+    private fun snapshotFile(dir: File): File = File(dir, RunTrail.SNAPSHOT_FILE)
+
     private const val DIR_NAME = "eratw-run"
 }
 
@@ -551,6 +699,42 @@ internal object RunTrail {
     /** 运行轨迹文件（滚动，只留最后 [MAX_LINES] 行）。 */
     const val TRAIL_FILE = "trail.txt"
 
+    /**
+     * 装载/装配最后到达的阶段（一行 `stage=<名> t=<距进程起点毫秒>`）。
+     *
+     * 为什么单开一个文件而不是塞进 [STATE_FILE]：那份文件的首词是生命周期状态机
+     * （`running` / `background` / `stopped` / `consumed`），装载线程每过一段写一个阶段进去
+     * 就会与 `onStop` 抢写，还会让「界面上不可见后被系统回收」这条判据读到 `running` ⇒
+     * 把正常管控误报成脏退出。两个写者两种语义，必须两个文件。
+     */
+    const val STAGE_FILE = "stage.txt"
+
+    /**
+     * 上一轮现场的留存副本（冷启时从 [STATE_FILE] / [TRAIL_FILE] / [STAGE_FILE] 挪过来）。
+     *
+     * ## 它修的是哪个洞（2026-12-05 玩家「没玩几分钟就崩」那份报告）
+     *
+     * [RunWatch.beginProcess] 读到上一轮现场后只把它交给**脏退出报告**，紧接着
+     * `forceSample("boot")` 把 `trail.txt` 整份覆盖成一行 `boot`。于是玩家崩了之后再进
+     * 设置页点「运行诊断」，导出的永远是**崩溃之后这一趟新进程**的轨迹：报告上写着
+     * 75 秒、零个回合、装载期一行都没跑完——而真正要看的死现场已经被这一发 `boot` 冲掉了。
+     * 崩溃是能重复发生的（玩家一次会话里可能崩好几次），所以「留一份上一轮」比「多问玩家
+     * 一次」可靠：报告里两节并列，死的那局与导出这次各说各的。
+     */
+    const val PREV_STATE_FILE = "state.prev.txt"
+
+    /** 上一轮轨迹副本；口径同 [PREV_STATE_FILE]。 */
+    const val PREV_TRAIL_FILE = "trail.prev.txt"
+
+    /** 上一轮装载阶段副本；口径同 [PREV_STATE_FILE]。 */
+    const val PREV_STAGE_FILE = "stage.prev.txt"
+
+    /** 六相位内存快照文件（滚动，只留最后 [SNAPSHOT_MAX_LINES] 行；MEMBUDGET-1 / W1 第二批）。 */
+    const val SNAPSHOT_FILE = "mem.txt"
+
+    /** 快照保留行数：256 行 ≈ 32 KB。足够看「启动 → 场景 → 日结算 → 多日」的整段趋势。 */
+    const val SNAPSHOT_MAX_LINES = 256
+
     /** 轨迹保留行数。一行约 60 B ⇒ 上限约 4 KB，报告体积不受影响。 */
     const val MAX_LINES = 64
 
@@ -611,6 +795,9 @@ internal object RunTrail {
      */
     private const val REPORT_TAIL_LINES = 64
 
+    /** [dirtyReportLines] 的固定行数（说明两行 + 状态一行 + 阶段一行 + 轨迹表头一行）。 */
+    private const val REPORT_HEAD_LINES = 8
+
     /** 状态文件首词 = 本进程正在跑（没有任何收尾点写过它 ⇒ 死在无人认领处）。 */
     const val MARK_RUNNING = "running"
 
@@ -649,6 +836,15 @@ internal object RunTrail {
 
     /** 收尾时写的那一行（`reason` = onDestroy / crash / exitButton …）。 */
     fun stoppedState(reason: String): String = "$MARK_STOPPED $reason"
+
+    /**
+     * 装载阶段那一行（`stage=<阶段名> t=<距进程起点毫秒>`）。
+     *
+     * `t` 带的是**进程内**时间而不是墙钟：报告里要与轨迹行、`boot` 行对齐看，
+     * 而那一类行的 `t=` 都是同一个起点（[RunWatch] 的 `originMs`）。
+     */
+    fun stageState(stage: String, elapsedMs: Long): String =
+        "stage=${stage.trim()} t=${elapsedMs}ms"
 
     /** 报告文件名的公共前缀（[ErrorReportCollector] 的两条命名路都带它：常规名与同秒避让名）。 */
     const val REPORT_FILE_PREFIX = "eratw-report-"
@@ -1039,11 +1235,20 @@ internal object RunTrail {
         return "t=${elapsedMs}ms used=${usedMiB}MiB max=${maxMiB}MiB native=${nativeMiB}MiB$tail$sys$lmk"
     }
 
-    /** 脏退出报告的补充现场行（状态原文 + 轨迹尾 + 一句怎么读）。 */
-    fun dirtyReportLines(state: String?, trail: List<String>): List<String> {
-        val lines = ArrayList<String>(REPORT_TAIL_LINES + 6)
+    /**
+     * 脏退出报告的补充现场行（状态原文 + 最后到达的阶段 + 轨迹尾 + 一句怎么读）。
+     *
+     * @param stage `stage.txt` 原文（[STAGE_FILE]，可能缺：旧构建没写、或死在写第一段之前）。
+     *   这一行是「装载期死」与「跑起来以后死」的分界线 —— 轨迹为空时它常常是**唯一**
+     *   能说清「死在哪一段」的读数，所以放在轨迹之前，与状态标记并排。
+     */
+    fun dirtyReportLines(state: String?, trail: List<String>, stage: String? = null): List<String> {
+        val lines = ArrayList<String>(REPORT_TAIL_LINES + REPORT_HEAD_LINES)
         lines += "上一轮的收尾标记没被写下 ⇒ 进程死在没有兜底的点上（系统杀 / native 崩 / 兜底自身分配失败）。"
         lines += "状态文件原文：${state?.trim()?.replace('\n', ' ') ?: "（读不到）"}"
+        val stageText = stage?.trim()?.replace('\n', ' ')?.takeIf { it.isNotBlank() }
+        lines += "最后到达的装载阶段：" + (stageText?.let { PreviousRunSection.stageReading(it) ?: it }
+            ?: "（没有阶段记录：旧构建没写 stage.txt，或死在写第一段之前）")
         lines += "运行轨迹（旧在前，最多 $REPORT_TAIL_LINES 行；前三列口径同装载埋点，sys/lmk 是系统读数）："
         if (trail.isEmpty()) {
             lines += "（一条都没有 ⇒ 上一轮死在第一次回合边界之前，即装载期或开局演出期）"
@@ -1068,6 +1273,10 @@ internal object RunTrail {
     /** 落整份运行轨迹（覆盖写，只留最后 [MAX_LINES] 行）。口径同 [writeStateFile]。 */
     fun writeTrailFile(trailFile: File, lines: List<String>): Boolean =
         writeCreatingDir(trailFile, lines.joinToString("\n"))
+
+    /** 落整份内存快照（覆盖写，只留最后 [SNAPSHOT_MAX_LINES] 行）。口径同 [writeStateFile]。 */
+    fun writeSnapshotFile(snapshotFile: File, lines: List<String>): Boolean =
+        writeCreatingDir(snapshotFile, lines.joinToString("\n"))
 
     private fun writeCreatingDir(file: File, text: String): Boolean = runCatching {
         val parent = file.parentFile

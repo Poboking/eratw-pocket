@@ -37,6 +37,9 @@ import com.eratw.port.android.ui.EratwInk
  *    让「正在读」看上去是有东西在长出来，而不是空白等一段。
  *
  * 两件都只画，不带状态：进度真值与是否在扫由调用方给（壳层不持业务状态）。
+ *
+ * 形状（细带圆角 / 骨架条圆角）与骨架底色走 [ShellTokenSet]（SKIN-1 L1），缺省读
+ * [currentShellTokens] ⇒ 没人在树上提供令牌集时 = [DefaultShellTokenSet] = 改造前像素。
  */
 @Composable
 fun ShellProgress(
@@ -44,16 +47,17 @@ fun ShellProgress(
     modifier: Modifier = Modifier,
     progress: Float? = null,
     track: Color = EratwInk.panelAlt(),
+    tokens: ShellTokenSet = currentShellTokens(),
 ) {
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(PROGRESS_HEIGHT)
-            .clip(ShellShape.Bar)
+            .clip(tokens.shape.bar)
             .background(track),
     ) {
         if (progress == null) {
-            IndeterminateSweep(accent = accent)
+            IndeterminateSweep(accent = accent, tokens = tokens)
         } else {
             val settled by animateFloatAsState(
                 targetValue = progress.coerceIn(0f, 1f),
@@ -64,7 +68,7 @@ fun ShellProgress(
                 modifier = Modifier
                     .fillMaxWidth(settled)
                     .height(PROGRESS_HEIGHT)
-                    .clip(ShellShape.Bar)
+                    .clip(tokens.shape.bar)
                     .background(accent),
             )
         }
@@ -78,7 +82,7 @@ fun ShellProgress(
  * 是因为壳层要的是一段**细带**，Material 那版的高度、圆角、颜色都不可控。
  */
 @Composable
-private fun IndeterminateSweep(accent: Color) {
+private fun IndeterminateSweep(accent: Color, tokens: ShellTokenSet) {
     val transition = rememberInfiniteTransition(label = "shell-sweep")
     val travel by transition.animateFloat(
         initialValue = 0f,
@@ -94,7 +98,7 @@ private fun IndeterminateSweep(accent: Color) {
                 .fillMaxWidth(SWEEP_BAR_FRACTION)
                 // 位移从「完全在左边界外」走到「完全在右边界外」：两端都不留空档，读起来是匀速过带。
                 .offset(x = (maxWidth + barWidth) * travel - barWidth)
-                .clip(ShellShape.Bar)
+                .clip(tokens.shape.bar)
                 .background(accent.copy(alpha = SWEEP_ALPHA)),
         )
     }
@@ -102,7 +106,11 @@ private fun IndeterminateSweep(accent: Color) {
 
 /** 骨架行：按 [lines] 条呼吸灰条占位（宽度按 [SKELETON_WIDTHS] 轮换，避免几条等长像表格线）。 */
 @Composable
-fun ShellSkeletonRow(lines: Int = 2, modifier: Modifier = Modifier) {
+fun ShellSkeletonRow(
+    lines: Int = 2,
+    modifier: Modifier = Modifier,
+    tokens: ShellTokenSet = currentShellTokens(),
+) {
     val transition = rememberInfiniteTransition(label = "shell-skeleton")
     val alpha by transition.animateFloat(
         initialValue = SKELETON_MIN_ALPHA,
@@ -116,8 +124,8 @@ fun ShellSkeletonRow(lines: Int = 2, modifier: Modifier = Modifier) {
                 modifier = Modifier
                     .fillMaxWidth(SKELETON_WIDTHS[index % SKELETON_WIDTHS.size])
                     .height(SKELETON_HEIGHT)
-                    .clip(ShellShape.Tag)
-                    .background(EratwInk.panelAlt().copy(alpha = alpha)),
+                    .clip(tokens.shape.tag)
+                    .background(tokens.colors.surfaceAlt.copy(alpha = alpha)),
             )
         }
     }

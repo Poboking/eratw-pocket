@@ -512,7 +512,7 @@ class ModFinC3PackagedImportTest {
             assertEquals(ModImportFailureKind.STORAGE, failed.kind)
             assertTrue(
                 "维持既有空解包失败面：${failed.message}",
-                failed.message.contains("没有可导入的 .ERB/.ERH 条目"),
+                failed.message.contains("没有可导入的口上源文件"),
             )
             assertFalse(rt2Of(tmp).isDirectory)
         } finally {

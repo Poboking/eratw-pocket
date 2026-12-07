@@ -6,13 +6,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.eratw.port.android.ui.EratwInk
 
@@ -115,10 +119,17 @@ fun ShellRuleLabel(
  * 选中不只靠底色：描边同色、文字转正文色，读屏靠 `selected` 语义；chip 只表达「筛选/选择」，
  * 不表达「执行」（Material 3 组件语义）。
  *
- * **视觉 32dp / 热区 44dp**：原来片体自身就撑到 `RowMinHeight`，一排四五个方片连起来像一堵砖
- * 墙——片是「一串可扫的档位」，该比按钮矮一档。现在外层仍是 44dp 的可点区（`clickable` 在
+ * **视觉 32dp / 热区 48dp**：原来片体自身就撑到 `RowMinHeight`，一排四五个方片连起来像一堵砖
+ * 墙——片是「一串可扫的档位」，该比按钮矮一档。现在外层仍是 48dp 的可点区（`selectable` 在
  * 外层，`RowMinHeight` 兜底），里面那层视觉片收到 [CHIP_VISUAL_HEIGHT]；按压叠色按外层给的
- * interaction source 画在内层，反馈仍落在片体上而不是整条 44dp 空地。
+ * interaction source 画在内层，反馈仍落在片体上而不是整条空地。
+ *
+ * 选中态用一条时间轴过渡三件事（底、边、字），不让描边先亮而底色硬切——那是「两个控件各动
+ * 一半」的观感。语义走 `selectable`：读屏能念出「已选中 / 未选中」，颜色只是第二信号。
+ *
+ * 2026-12-04 去流光波：选中态原先还叠一层中央径向光晕，现已去掉 —— 光晕在深底上读成
+ * 一团脏雾而非「被点亮」。选中改由三层静态信号承担：**淡底 + 半透明同色边 + 正文色字**，
+ * 与设置页顶部分区条、卡内档位滑块同口径。
  */
 @Composable
 fun ShellFilterChip(
@@ -126,37 +137,75 @@ fun ShellFilterChip(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 可选前导字形（收藏=星、已下载=下载）：只在「动作本身有公认图形」的档上挂，不给每枚 chip 配装饰。 */
+    glyph: ShellGlyph? = null,
 ) {
     val borderColor by animateColorAsState(
-        targetValue = if (selected) EratwInk.accent() else EratwInk.border(),
+        // 选中描边压成半透明同色（2026-12-04 去流光波）：满饱和 accent 描一圈边在深底上读成
+        // 霓虹灯管，与顶部分区条、卡内滑块两处分段控件不同档，像两套控件。
+        targetValue = if (selected) EratwInk.accent().copy(alpha = CHIP_SELECTED_BORDER_ALPHA) else EratwInk.border(),
         animationSpec = ShellMotion.content(),
         label = "shell-chip-border",
+    )
+    val fillColor by animateColorAsState(
+        // 选中底改成极淡 accent 平涂（原先是中性 panelAlt，看着与未选中只差一档灰）。
+        targetValue = if (selected) EratwInk.accent().copy(alpha = CHIP_SELECTED_FILL_ALPHA) else EratwInk.panel(),
+        animationSpec = ShellMotion.content(),
+        label = "shell-chip-fill",
+    )
+    val labelColor by animateColorAsState(
+        targetValue = if (selected) EratwInk.text() else EratwInk.textMuted(),
+        animationSpec = ShellMotion.content(),
+        label = "shell-chip-label",
     )
     val pressSource = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
             .heightIn(min = ShellSpace.RowMinHeight)
-            .clickable(interactionSource = pressSource, indication = null, onClick = onClick),
+            .selectable(
+                selected = selected,
+                interactionSource = pressSource,
+                indication = null,
+                role = Role.Checkbox,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             modifier = Modifier
                 .heightIn(min = CHIP_VISUAL_HEIGHT)
                 .clip(ShellShape.Chip)
-                .background(if (selected) EratwInk.panelAlt() else EratwInk.panel())
+                .background(fillColor)
                 .border(BorderStroke(1.dp, borderColor), ShellShape.Chip)
                 .background(ShellPress.tint(pressSource, EratwInk.text())),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = text,
-                color = if (selected) EratwInk.text() else EratwInk.textMuted(),
-                style = ShellType.Label,
+            Row(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            )
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (glyph != null) {
+                    ShellIcon(glyph = glyph, tint = labelColor, size = 14.dp)
+                }
+                Text(
+                    text = text,
+                    color = labelColor,
+                    style = ShellType.Label,
+                )
+            }
         }
     }
 }
+
+/**
+ * 选中 chip 的底与描边透明度（2026-12-04 去流光波）。
+ *
+ * 与设置页两处分段控件同档（顶部分区条 / 卡内滑块）：底 12% / 边 32%。原先是
+ * 「中性灰底 + 满饱和 accent 描边 + 中央径向光晕」三件套，光晕在深底上就是一团脏雾。
+ */
+private const val CHIP_SELECTED_FILL_ALPHA = 0.12f
+private const val CHIP_SELECTED_BORDER_ALPHA = 0.32f
 
 /** 行内缩进分隔线（列表里两条记录之间，比整块描边弱一档）。 */
 @Composable

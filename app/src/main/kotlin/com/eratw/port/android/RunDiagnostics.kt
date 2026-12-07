@@ -257,6 +257,9 @@ internal object RunDiagnostics {
      * @param trail 轨迹原文（`files/eratw-run/trail.txt` 的全部行，旧在前）
      * @param headerLines 版本 / 设备 / 系统三行 + 机型档硬件读数 11 行，共 14 行（宿主给，
      *   与错误报告 `[版本与设备]` 同一套口径，见 `ErrorReportCollector.headerLines`）
+     * @param previous 冷启归档下来的**上一轮**现场（`*.prev.txt`）；null / [PreviousRun.isEmpty] =
+     *   没有这一节。它才是「崩掉的那局」（见 [PreviousRun] 的出处段），[state] / [trail]
+     *   描述的是导出这份报告的**这一趟**，两者必须分开写，不许混成一份读数。
      */
     fun reportText(
         state: String?,
@@ -264,6 +267,7 @@ internal object RunDiagnostics {
         headerLines: List<String>,
         buildStamp: String,
         generatedAtText: String,
+        previous: PreviousRun? = null,
     ): String {
         val summary = summarize(trail)
         val mode = classify(summary)
@@ -284,8 +288,13 @@ internal object RunDiagnostics {
         lines += "读数：${headline(summary)}"
         lines += modeExplanation(mode)
         if (state != null && RunTrail.isBackgroundDeath(state)) {
-            lines += "收尾判读：上一轮在界面不可见后被系统回收（正常管控，不计异常退出）；" +
-                "上面的死因只描述资源水位，不代表这是一次异常退出。"
+            lines += "收尾判读：收尾标记是 background ⇒ 这份轨迹对应的进程在界面不可见后被系统回收" +
+                "（正常管控，不计异常退出）；上面的死因只描述资源水位，不代表这是一次异常退出。"
+        }
+        val previousRun = previous?.takeIf { !it.isEmpty }
+        if (previousRun != null) {
+            lines += "注意：上面这一节判读的是**导出这一趟**（崩溃之后新起的进程）；" +
+                "崩掉的那一局另见下面 ${PreviousRunSection.TITLE} 一节，两者不许混读。"
         }
         trimNote(summary)?.let { lines += it }
         lines += "怎么读：used/max 是 Java 堆（已用 / 上限）；native 是堆外驻留（位图、画布）；" +
@@ -295,10 +304,15 @@ internal object RunDiagnostics {
         lines += "----------------------------------------------------------------"
         lines += "[收尾标记]"
         lines += "状态文件原文：${state?.trim()?.replace('\n', ' ') ?: "（读不到）"}"
+        if (previousRun != null) {
+            lines += "（这一行属于导出这份报告的这趟进程；上一轮的收尾标记见下一节）"
+            lines += "----------------------------------------------------------------"
+            lines += PreviousRunSection.lines(previousRun)
+        }
         lines += "----------------------------------------------------------------"
         lines += "[运行轨迹（旧在前，最多 ${RunTrail.MAX_LINES} 行；前三列口径同装载埋点，sys/lmk 是系统读数）]"
         if (trail.isEmpty()) {
-            lines += "（一条都没有 ⇒ 上一轮死在第一次回合边界之前，即装载期或开局演出期）"
+            lines += "（这一趟一条都没有 ⇒ 死在第一次回合边界之前，即装载期或开局演出期）"
         } else {
             lines += trail
         }

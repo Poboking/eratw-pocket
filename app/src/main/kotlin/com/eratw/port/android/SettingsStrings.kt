@@ -164,7 +164,7 @@ class SettingsStrings private constructor(
         ja = "既定値に戻す",
     )
     val restoreDefaultsHint: String = tr(
-        zh = "只把原版设置页那批项（emuera.config 里的游戏配置）恢复为本移植版随包出厂值并立即写盘；应用偏好（本页语言、字号档、竖屏模式、右栏、启动画面、更新开关等）、存档、已导入的补丁与素材都不受影响。此操作不可撤销。",
+        zh = "只会将原版游戏配置恢复为本移植版自带的默认值，并立即保存。设置页语言、字号、竖屏模式、右侧选项栏、启动画面和更新设置等应用偏好不会改变；存档、已导入的补丁和素材也会保留。此操作无法撤销。",
         en = "Restores only the original settings-page items (the game settings in emuera.config) to the factory values shipped with this Android port and writes them to disk immediately. App preferences (page language, text size, portrait mode, option rail, loading screen, update checks and more), saves, installed patches and asset packs are untouched. This cannot be undone.",
         ja = "原版の設定画面にある項目（emuera.config のゲーム設定）だけを、この移植版に同梱された出荷時の値に戻してすぐに書き込みます。アプリ設定（この画面の言語、文字サイズ、縦画面、右バー、起動画面、更新確認など）・セーブデータ・導入済みパッチ・素材は変更しません。この操作は取り消せません。",
     )
@@ -179,9 +179,16 @@ class SettingsStrings private constructor(
         ja = "既定値に戻しますか？",
     )
     val restoreDefaultsConfirmBody: String = tr(
-        zh = "emuera.config 里的游戏配置会恢复成本移植版随包出厂值并立即写盘。不会改动应用偏好（本页语言、字号档、竖屏模式、右栏、启动画面、更新开关等），不会切回简体中文，也不会重开本页或返回游戏。存档和已导入的补丁不会被删除。此操作不可撤销。",
-        en = "The game settings in emuera.config return to the factory values shipped with this port and are written to disk immediately. App preferences (page language, text size, portrait mode, option rail, loading screen, update checks and more) are not changed, the page language does not switch back, and this page is not reopened or the game restarted. Saves and installed patches are not deleted. This cannot be undone.",
-        ja = "emuera.config のゲーム設定を、この移植版に同梱された出荷時の値に戻してすぐに書き込みます。アプリ設定（この画面の言語、文字サイズ、縦画面、右バー、起動画面、更新確認など）は変更せず、言語を簡体字中文に戻すこともしません。この画面の再読み込みやゲームの再起動も行いません。セーブデータと導入済みパッチは削除されません。この操作は取り消せません。",
+        zh = "游戏配置将恢复为本移植版自带的默认值，并立即保存。应用偏好不会改变，也不会切换设置页语言或重新启动游戏。存档、已导入的补丁和素材都会保留。此操作无法撤销。",
+        en = "The game settings in emuera.config return to the factory values shipped with this port " +
+            "and are written to disk immediately. App preferences (page language, text size, portrait " +
+            "mode, option rail, loading screen, update checks and more) are not changed, the page " +
+            "language does not switch back, and this page is not reopened or the game restarted. " +
+            "Saves, installed patches and asset packs are not deleted. This cannot be undone.",
+        ja = "emuera.config のゲーム設定を、この移植版に同梱された出荷時の値に戻してすぐに書き込みます。" +
+            "アプリ設定（この画面の言語、文字サイズ、縦画面、右バー、起動画面、更新確認など）は変更せず、" +
+            "言語を簡体字中文に戻すこともしません。この画面の再読み込みやゲームの再起動も行いません。" +
+            "セーブデータ・導入済みパッチ・素材は削除されません。この操作は取り消せません。",
     )
     val restoreDefaultsConfirmOk: String = tr(
         zh = "恢复默认",
@@ -189,18 +196,18 @@ class SettingsStrings private constructor(
         ja = "既定値に戻す",
     )
     val restoreDefaultsDone: String = tr(
-        zh = "已恢复原版游戏配置的出厂默认值并写盘",
+        zh = "已恢复游戏配置默认值，并保存成功。",
         en = "Factory game settings restored and written to disk",
         ja = "原版ゲーム設定を出荷時の既定値に戻して書き込みました",
     )
     /** 有条目被 fixed.config 钉住时拼在成功提示后面：{0} 是没改成的项目数。 */
     val restoreDefaultsPinnedFormat: String = tr(
-        zh = "；{0} 项被 fixed.config 钉住，未改动",
+        zh = "；其中 {0} 项已被固定设置锁定，未作更改",
         en = "; {0} items were pinned by fixed.config and left unchanged",
         ja = "；{0} 項目は fixed.config に固定されているため変更していません",
     )
     val restoreDefaultsWriteFailed: String = tr(
-        zh = "写盘失败，游戏配置未改动",
+        zh = "保存失败，游戏配置没有更改。",
         en = "Write failed; the game settings were not changed",
         ja = "書き込みに失敗しました。ゲーム設定は変更されていません",
     )
@@ -221,58 +228,110 @@ class SettingsStrings private constructor(
         en = "Body font",
         ja = "本文フォント",
     )
+    /** 折起态标题下的当前配置摘要：{0} 档位名、{1} 字体族名、{2} 字数覆盖率。 */
+    val fontSummaryFormat: String = tr(
+        zh = "{0} · {1} · 覆盖 {2}%",
+        en = "{0} · {1} · {2}% coverage",
+        ja = "{0} · {1} · カバー {2}%",
+    )
+    /** 揭示标题行的读屏状态说明（展开 / 收起两句必须成对给，只给一半读屏会静默改口）。 */
+    val disclosureExpanded: String = tr(
+        zh = "已展开",
+        en = "Expanded",
+        ja = "展開済み",
+    )
+    val disclosureCollapsed: String = tr(
+        zh = "已收起",
+        en = "Collapsed",
+        ja = "折りたたみ済み",
+    )
+    /** 字体卡实物预览块的标题与三行样张（样张是「字形样本」，不是 UI 文案）。 */
+    val fontPreviewLabel: String = tr(
+        zh = "预览",
+        en = "Preview",
+        ja = "プレビュー",
+    )
+    /** 预览块右上角的格子口径：{0} 是当前档位的列数。 */
+    val fontPreviewGridNoteFormat: String = tr(
+        zh = "{0} 列",
+        en = "{0} columns",
+        ja = "{0} 列",
+    )
+    val fontPreviewSampleSentence: String = tr(
+        zh = "今夜月色真美，旅人。",
+        en = "The moon is beautiful tonight.",
+        ja = "今宵は月が綺麗ですね。",
+    )
+    /** 数字/单位样张：三语同文 —— 它测的是字形与宽度，不是译文。 */
+    val fontPreviewSampleDigits: String = tr(
+        zh = "体力 1200 気力 850 所持金 3000",
+        en = "体力 1200 気力 850 所持金 3000",
+        ja = "体力 1200 気力 850 所持金 3000",
+    )
+    /** 符号/框线样张：缺字最先翻车的地方，三语同文。 */
+    val fontPreviewSampleSymbols: String = tr(
+        zh = "「」『』（）【】■□◆◇…‥ー〜",
+        en = "「」『』（）【】■□◆◇…‥ー〜",
+        ja = "「」『』（）【】■□◆◇…‥ー〜",
+    )
+    /** 1:2 自证行下面的说明：两行等长才是严格 1:2。 */
+    val fontPreviewAlignNote: String = tr(
+        zh = "上方为 8 个全角字符，下方为 16 个半角字符；两行右端对齐时，宽度比例正好为 1:2。",
+        en = "8 full-width vs 16 half-width: aligned ends mean strict 1:2",
+        ja = "上 8 全角 / 下 16 半角：右端が揃えば厳密 1:2",
+    )
     val coverageFormat: String = tr(
         zh = "字数覆盖 {0}%",
         en = "text coverage {0}%",
         ja = "文字カバー率 {0}%",
     )
     val fontRestartHint: String = tr(
-        zh = "改字体/字号/行距需重开游戏生效（写 emuera.config 的 FONT NAME / FONT SIZE / LINE HEIGHT）",
+        zh = "修改字体、字号或行距后，需要重新启动游戏才能生效。",
         en = "Restart the game for the new font/size/line height to take effect (writes FONT NAME / FONT SIZE / LINE HEIGHT to emuera.config)",
         ja = "フォント/文字サイズ/行高の変更はゲーム再起動で反映（emuera.config の FONT NAME / FONT SIZE / LINE HEIGHT に書き込み）",
     )
     val fontNoteSarasa: String = tr(
-        zh = "更纱黑体等宽 · 思源黑体同源 · OFL-1.1 · 原版黑体替身 · 严格 1:2",
+        zh = "更纱黑体等宽 · 与思源黑体同源 · OFL-1.1 许可 · 接近原版黑体 · 中英文宽度比为 1:2",
         en = "Sarasa Mono SC · Source Han Sans based · OFL-1.1 · SimHei stand-in · strict 1:2",
         ja = "Sarasa Mono SC · 思源黒体系 · OFL-1.1 · 原本黒体の代替 · 厳密 1:2",
     )
     val fontNoteLxgw: String = tr(
-        zh = "霞鹜文楷等宽 · OFL-1.1 · 楷体观感 · 严格 1:2",
+        zh = "霞鹜文楷等宽 · OFL-1.1 许可 · 楷体风格 · 中英文宽度比为 1:2",
         en = "LXGW WenKai Mono · OFL-1.1 · brush-style look · strict 1:2",
         ja = "霞鶩文楷等幅 · OFL-1.1 · 楷書風 · 厳密 1:2",
     )
     val fontNoteMaple: String = tr(
-        zh = "Maple Mono CN · OFL-1.1 · 圆润等宽 · 严格 1:2",
+        zh = "Maple Mono CN · OFL-1.1 许可 · 字形圆润 · 中英文宽度比为 1:2",
         en = "Maple Mono CN · OFL-1.1 · rounded mono look · strict 1:2",
         ja = "Maple Mono CN · OFL-1.1 · 丸みのある等幅 · 厳密 1:2",
     )
     val fontNoteXiaolai: String = tr(
-        zh = "小赖字体等宽 · OFL-1.1 · 手写圆润 · 严格 1:2",
+        zh = "小赖字体等宽 · OFL-1.1 许可 · 手写风格，字形圆润 · 中英文宽度比为 1:2",
         en = "Xiaolai Mono · OFL-1.1 · handwritten rounded look · strict 1:2",
         ja = "小頼フォント等幅 · OFL-1.1 · 手書き風の丸み · 厳密 1:2",
     )
     val fontNoteSaitamaar: String = tr(
-        zh = "Saitamaar · 公有领域 · 比例字体按 1:2 兜底",
+        zh = "Saitamaar · 公有领域字体 · 按比例显示，必要时按 1:2 计算宽度",
         en = "Saitamaar · public domain · proportional font fitted to the 1:2 grid",
         ja = "Saitamaar · パブリックドメイン · プロポーショナルを 1:2 で補正",
     )
     val fontNoteMisaki: String = tr(
-        zh = "美咲ゴシック（eratw 原版观感）· 严格 1:2 · 缺字走随包回落",
+        zh = "美咲ゴシック · 接近 eraTW 原版字形 · 中英文宽度比为 1:2 · 缺少的字形将使用内置字体补齐",
         en = "Misaki Gothic (original eratw look) · strict 1:2 · missing glyphs use bundled fallback",
         ja = "美咲ゴシック（eratw 原本の見た目）· 厳密 1:2 · 欠字は同梱フォントで補完",
     )
     val fontNoteFusion: String = tr(
-        zh = "缝合像素 12px · OFL-1.1 · 半角 600 / 全角 1200",
+        zh = "缝合像素 12px · OFL-1.1 许可 · 半角 600、全角 1200",
         en = "Fusion Pixel 12px · OFL-1.1 · half-width 600 / full-width 1200",
         ja = "Fusion Pixel 12px · OFL-1.1 · 半角 600 / 全角 1200",
     )
     val fontNoteArk: String = tr(
-        zh = "方舟像素 12px · OFL-1.1 · 点字（盲文）覆盖更全",
+        zh = "方舟像素 12px · OFL-1.1 许可 · 支持更多点字（盲文）字符",
         en = "Ark Pixel 12px · OFL-1.1 · better Braille coverage",
         ja = "Ark Pixel 12px · OFL-1.1 · 点字（ブライユ）のカバーが広い",
     )
     val fontNoteUnifont: String = tr(
-        zh = "GNU Unifont 16px · OFL-1.1 · 只差 emoji/私用区",
+        zh = "GNU Unifont 16px · OFL-1.1 许可 · 字符覆盖较广，少数表情符号和专用字符除外",
         en = "GNU Unifont 16px · OFL-1.1 · only emoji and private-use area missing",
         ja = "GNU Unifont 16px · OFL-1.1 · emoji/私用領域のみ欠落",
     )
@@ -282,7 +341,7 @@ class SettingsStrings private constructor(
         ja = "標準",
     )
     val col136Hint: String = tr(
-        zh = "字号 ×1.00（跟随 FONT SIZE）；每行至少 136 列（默认；128 格地图完整）",
+        zh = "字号与游戏原设定一致；每行至少显示 136 列（默认档），可完整显示 128 格地图。",
         en = "Text ×1.00 (follows FONT SIZE); at least 136 columns (default; 128-cell maps fit on one line)",
         ja = "文字 ×1.00（FONT SIZE に追従）、1 行あたり最低 136 列（既定、128 マスのマップが 1 行に収まる）",
     )
@@ -292,7 +351,7 @@ class SettingsStrings private constructor(
         ja = "大",
     )
     val col90Hint: String = tr(
-        zh = "字号 ×1.51（约 90 列）；宽地图可能折行",
+        zh = "字号约为原来的 1.51 倍，每行约显示 90 列；较宽的地图可能会换行。",
         en = "Text ×1.51 (about 90 columns); wide maps may wrap",
         ja = "文字 ×1.51（約 90 列）、広いマップは折り返す可能性",
     )
@@ -302,7 +361,7 @@ class SettingsStrings private constructor(
         ja = "特大",
     )
     val col75Hint: String = tr(
-        zh = "字号 ×1.81（约 75 列）；宽地图会折行",
+        zh = "字号约为原来的 1.81 倍，每行约显示 75 列；较宽的地图会换行。",
         en = "Text ×1.81 (about 75 columns); wide maps will wrap",
         ja = "文字 ×1.81（約 75 列）、広いマップは折り返す",
     )
@@ -312,7 +371,7 @@ class SettingsStrings private constructor(
         ja = "小",
     )
     val col150Hint: String = tr(
-        zh = "字号 ×0.91（约 150 列）；字更小，地图更稳",
+        zh = "字号约为原来的 0.91 倍，每行约显示 150 列；文字更小，地图更不容易换行。",
         en = "Text ×0.91 (about 150 columns); smaller text, maps safer",
         ja = "文字 ×0.91（約 150 列）、文字は小さくマップはより安全",
     )
@@ -322,7 +381,7 @@ class SettingsStrings private constructor(
         ja = "小",
     )
     val railSmallHint: String = tr(
-        zh = "右栏最窄，被它盖住的画面最少；标题长的选项会被截断",
+        zh = "右侧选项栏最窄，对游戏画面的遮挡最少；较长的选项名称可能显示不全。",
         en = "Narrowest rail, covers the least of the screen; long labels get truncated",
         ja = "最も細い右バー。画面をあまり隠さないが、長い見出しは切れる",
     )
@@ -332,7 +391,7 @@ class SettingsStrings private constructor(
         ja = "標準",
     )
     val railNormalHint: String = tr(
-        zh = "默认大小",
+        zh = "使用默认大小。",
         en = "Default size",
         ja = "既定の大きさ",
     )
@@ -342,7 +401,7 @@ class SettingsStrings private constructor(
         ja = "大",
     )
     val railLargeHint: String = tr(
-        zh = "按钮更高、标题更大；右栏占的画面更多",
+        zh = "按钮更高、文字更大；右侧选项栏也会占用更多画面。",
         en = "Taller buttons and larger labels; the rail covers more of the screen",
         ja = "ボタンが高く見出しも大きい。右バーが画面を多く占める",
     )
@@ -352,7 +411,7 @@ class SettingsStrings private constructor(
         ja = "特大",
     )
     val railXlargeHint: String = tr(
-        zh = "标题最大最好点；右栏几乎盖住半屏，可用右上螺旋图标收起",
+        zh = "按钮和文字最大，更容易点选；但右侧选项栏会遮挡较多画面，可点右上角的螺旋图标将其收起。",
         en = "Largest and easiest to tap; the rail covers nearly half the screen — collapse it with the spiral icon at top right",
         ja = "最大で押しやすい。右バーがほぼ半画面を覆うので、右上の渦巻きアイコンで畳める",
     )
@@ -362,7 +421,7 @@ class SettingsStrings private constructor(
         ja = "ピクセル",
     )
     val loadingPixelHint: String = tr(
-        zh = "方块进度条，复古文字游戏味",
+        zh = "使用方块样式的进度条，保留复古文字游戏的感觉。",
         en = "Blocky progress bar with a retro text-game feel",
         ja = "ブロック型プログレスバー、レトロな味わい",
     )
@@ -372,7 +431,7 @@ class SettingsStrings private constructor(
         ja = "モダン",
     )
     val loadingModernHint: String = tr(
-        zh = "深色渐变页，简洁",
+        zh = "使用简洁的深色渐变启动画面。",
         en = "Dark gradient page, clean",
         ja = "暗いグラデーション、シンプル",
     )
@@ -410,7 +469,7 @@ class SettingsStrings private constructor(
         ja = "選択肢ボタンの大きさ",
     )
     val railFootnote: String = tr(
-        zh = "右栏随时可用右上角的螺旋图标收起；改大小不需要重开游戏",
+        zh = "点右上角的螺旋图标，可以随时收起右侧选项栏。调整选项大小后无需重启游戏。",
         en = "Collapse the rail anytime with the spiral icon at top right; changing the size needs no restart",
         ja = "右バーは右上の渦巻きアイコンでいつでも畳めます。大きさの変更に再起動は不要",
     )
@@ -440,7 +499,7 @@ class SettingsStrings private constructor(
         ja = "マップ列数を確保（列数ガード）",
     )
     val screenFitHint: String = tr(
-        zh = "开：屏宽不足所选列数时压小字号，保证 128 格地图行不折行；关：字号优先，列数随字号走（宽地图可能折行）。真正调字号请到「字体」页改 FONT SIZE。",
+        zh = "开启后，如果屏幕宽度不足以显示所选列数，游戏会自动缩小字号，尽量保证 128 格地图不换行。关闭后优先保持字号，实际显示列数会随字号变化，较宽的地图可能换行。需要调整基础字号，请前往「字体」页面设置。",
         en = "On: shrink the font when the screen cannot fit the selected column count, so 128-cell maps never wrap; Off: the font wins and columns follow it (wide maps may wrap). To change text size, edit FONT SIZE on the Font page.",
         ja = "オン：画面が選択列数に満たないとき文字サイズを下げ、128 マスのマップ行を折り返さない。オフ：文字サイズ優先で列数が決まる（広いマップは折り返す）。文字サイズ自体は「フォント」ページの FONT SIZE で変更する。",
     )
@@ -450,7 +509,7 @@ class SettingsStrings private constructor(
         ja = "縦画面モード",
     )
     val portraitHint: String = tr(
-        zh = "开：游戏按竖屏版面显示（单手握持）；关：锁定横屏，与原版版面一致（默认）。切换后需重开游戏生效。",
+        zh = "开启后，游戏将使用竖屏布局，方便单手操作；关闭后固定使用横屏布局，与原版一致（默认）。切换后需要重新启动游戏。",
         en = "On: play in the portrait layout (one-handed use); Off: lock to landscape like the original (default). Takes effect after the game restarts.",
         ja = "オン：縦画面レイアウトで表示（片手持ち向け）。オフ：横画面に固定し原本と同じ表示（既定）。切り替えはゲームの再起動後に反映される。",
     )
@@ -480,11 +539,11 @@ class SettingsStrings private constructor(
         ja = "縦画面の文字サイズ",
     )
     val portraitFontHint: String = tr(
-        zh = "仅竖屏模式生效：决定竖屏版面一行放多少列；改这一项后要重开一局才生效。",
+        zh = "此设置仅在竖屏模式下生效，用来调整每行显示的文字列数。修改后需要重新开始一局游戏。",
         en = "Only used in portrait mode: sets how many columns the portrait layout fits per " +
-            "line. Takes effect after the game restarts.",
+            "line. Takes effect after you start a new game.",
         ja = "縦画面モード時のみ有効です。縦画面レイアウトの 1 行あたりの列数を決めます。" +
-            "変更後はゲームの再起動が必要です。",
+            "変更後は新しくゲームを始めてから反映されます。",
     )
     val portraitColExtraLargeLabel: String = tr(
         zh = "特大 · 约 50 列",
@@ -512,22 +571,22 @@ class SettingsStrings private constructor(
      * 与档名同源：键取自 [UiPrefs.FONT_COLUMN_OPTIONS_PORTRAIT]，值顺序与四个档名一一对齐。
      */
     val portraitColExtraLargeHint: String = tr(
-        zh = "约 50 列：字最大、折行最早，单手大字阅读最稳",
+        zh = "约 50 列：字号最大，也最容易换行，适合单手大字阅读。",
         en = "~50 columns: largest text and earliest wrapping; easiest one-handed reading",
         ja = "約 50 列：文字最大・折り返しが早い。片手での大きな文字の読みに最適",
     )
     val portraitColLargeHint: String = tr(
-        zh = "约 62 列：竖屏默认档，字号与一屏信息量平衡",
+        zh = "约 62 列：竖屏默认档，兼顾字号和单屏显示内容。",
         en = "~62 columns: the portrait default, balancing text size and on-screen information",
         ja = "約 62 列：縦画面の既定。文字サイズと 1 画面の情報量のバランスが良い",
     )
     val portraitColStandardHint: String = tr(
-        zh = "约 75 列：字略小，一屏能多看几行",
+        zh = "约 75 列：字号稍小，一屏可以显示更多内容。",
         en = "~75 columns: slightly smaller text, a few more lines per screen",
         ja = "約 75 列：文字はやや小さめで 1 画面に数行多く入る",
     )
     val portraitColSmallHint: String = tr(
-        zh = "约 90 列：字最小、单屏信息最多，适合小屏手机",
+        zh = "约 90 列：字号最小，单屏显示内容最多，适合屏幕较小的手机。",
         en = "~90 columns: smallest text and most information per screen; good for small phones",
         ja = "約 90 列：文字最小・1 画面の情報量最大。小型端末向け",
     )
@@ -568,9 +627,13 @@ class SettingsStrings private constructor(
         ja = "ウィンドウ幅の変化で文字を組み直す",
     )
     val liveReflowHint: String = tr(
-        zh = "默认关。开：转屏、分屏、弹出键盘、折叠屏展开等让窗口变宽或变窄时，游戏里显示过的文字会按新宽度重新排版，横屏也一样有效。改这一项后要重开一局才生效。",
-        en = "Off by default. On: when the window grows or shrinks (rotation, split screen, on-screen keyboard, unfolding a foldable), text already shown is laid out again to the new width; this applies in landscape too. Takes effect after the game restarts.",
-        ja = "既定はオフ。オン：画面回転・分割画面・キーボード表示・折りたたみ展開などで幅が変わると、表示済みの文章を新しい幅で組み直します（横画面でも有効）。変更後はゲームの再起動が必要です。",
+        zh = "默认关闭。开启后，旋转屏幕、分屏、弹出键盘或展开折叠屏导致窗口宽度变化时，游戏会按新的宽度重新排版已显示的文字，横屏下同样有效。修改后需要重新开始一局游戏。",
+        en = "Off by default. On: when the window grows or shrinks (rotation, split screen, on-screen " +
+            "keyboard, unfolding a foldable), text already shown is laid out again to the new width; " +
+            "this applies in landscape too. Takes effect after you start a new game.",
+        ja = "既定はオフ。オン：画面回転・分割画面・キーボード表示・折りたたみ展開などで幅が変わると、" +
+            "表示済みの文章を新しい幅で組み直します（横画面でも有効）。" +
+            "変更後は新しくゲームを始めてから反映されます。",
     )
 
     /** 「画面左右留白居中」档位（圆屏适配，默认关；存储见 UiPrefs.contentMarginFraction）。 */
@@ -580,8 +643,8 @@ class SettingsStrings private constructor(
         ja = "画面左右の余白中央寄せ",
     )
     val contentMarginHint: String = tr(
-        zh = "默认关。开：画面左右各留一段黑边、游戏内容居中显示，圆屏/圆角屏也能看清边缘的文字；" +
-            "留白越大字号会相应变小（列数和地图始终完整）。改这一项后要重开一局才生效。",
+        zh = "默认关闭。开启后，画面左右会留出黑边，游戏内容居中显示，减少圆角屏或圆形屏幕边缘遮挡文字的情况。" +
+            "留白越宽，字会略小（列数与地图始终完整）。修改后需要重新启动游戏才生效。",
         en = "Off by default. On: black margins are kept on both sides and the game content is " +
             "centered, so text near the edges stays readable on round / rounded-corner screens; " +
             "larger margins make the font slightly smaller (column count and maps always stay " +
@@ -628,7 +691,7 @@ class SettingsStrings private constructor(
         ja = "タイトルのおまけ（BADAPPLE）を無効化",
     )
     val badAppleHint: String = tr(
-        zh = "开：标题画面跳过那段约 105 秒的黑白动画（默认）；关：照原样播放",
+        zh = "开启后，标题画面会跳过约 105 秒的黑白动画（默认）；关闭后则按原版播放。",
         en = "On: skip the ~105-second black-and-white animation on the title screen (default); Off: play it as-is",
         ja = "オン：タイトル画面の約 105 秒のモノクロ動画をスキップ（既定）。オフ：そのまま再生",
     )
@@ -638,7 +701,7 @@ class SettingsStrings private constructor(
         ja = "自動で更新を確認",
     )
     val autoUpdateHint: String = tr(
-        zh = "开：进游戏后自动查一次新版，有更新会先弹窗问你要不要（默认）；关：只在这个页面手动查",
+        zh = "开启后，进入游戏时会自动检查一次更新。如果发现新版本，会先询问你是否下载，不会自动下载（默认）。关闭后，需要在本页面手动检查。",
         en = "On: check once after launch and always ask before downloading anything (default); Off: manual checks only from this page",
         ja = "オン：起動後に一度確認し、更新があってもダウンロード前に必ず聞きます（既定）。オフ：このページで手動確認のみ",
     )
@@ -649,9 +712,12 @@ class SettingsStrings private constructor(
         ja = "Wi-Fi のみでダウンロード",
     )
     val wifiOnlyHint: String = tr(
-        zh = "默认关。开：用手机流量时点下载会直接说明「已设为仅 Wi-Fi」，不会开始下载，也不给「仍要下载」；关：走原来的二次确认（默认）",
-        en = "Off by default. On: tapping Download on mobile data simply says it is set to Wi-Fi only, with no way to override it here; Off: the usual confirmation is asked (default)",
-        ja = "既定はオフ。オン：モバイルデータで「ダウンロード」を押すと「Wi-Fi のみに設定済み」と案内し、ここから取得を続けることはできません。オフ：従来どおり確認します（既定）",
+        zh = "默认关闭。开启后，使用移动数据时不会开始下载，也不会再询问是否继续；如需使用移动数据下载，请先关闭此选项。关闭后，使用移动数据下载时仍会弹出确认提示。",
+        en = "Off by default. On: on mobile data the download never starts and you are not even asked " +
+            "whether to continue; to download over mobile data, turn this option off first. Off: the " +
+            "usual confirmation is asked (default)",
+        ja = "既定はオフ。オン：モバイルデータではダウンロードを開始せず、続行の確認も聞きません。" +
+            "モバイルデータで取得するには、まずこの項目をオフにしてください。オフ：従来どおり確認します（既定）",
     )
     val checkUpdateButton: String = tr(
         zh = "立即检查更新",
@@ -661,7 +727,7 @@ class SettingsStrings private constructor(
 
     // ---- 更新「跳过此版本」（U-E，契约 §1.5：只对同一个 versionCode 生效，设置页给恢复口） ----
     val updateSkippedLineFormat: String = tr(
-        zh = "已跳过版本 {0} 的更新提醒；出现更新的版本时仍会提醒（「立即检查更新」也会照常报它）",
+        zh = "已暂时忽略版本 {0} 的更新提醒。之后有新版本时仍会提醒你；手动检查更新时也会显示这个版本。",
         en = "Update reminders for version {0} are silenced; newer versions still remind you (\"Check for updates now\" reports it regardless)",
         ja = "バージョン {0} の更新通知をスキップ中です。新しいバージョンでは引き続き通知します（「いま更新を確認」はスキップに関係なく動作します）",
     )
@@ -688,12 +754,12 @@ class SettingsStrings private constructor(
         ja = "設定キー名をそのまま表示",
     )
     val rawKeysHint: String = tr(
-        zh = "按 emuera.config 里的英文键名显示每一项",
+        zh = "使用原版配置文件中的英文名称显示各项设置。",
         en = "Show each item by its English key name in emuera.config",
         ja = "emuera.config の英語キー名で各項目を表示",
     )
     val prefsFootnote: String = tr(
-        zh = "以上偏好随改随存，不写入 emuera.config",
+        zh = "以上设置会自动保存，不会写入游戏原版配置文件。",
         en = "These preferences are saved immediately and are not written to emuera.config",
         ja = "これらの設定はすぐ保存され、emuera.config には書き込まれません",
     )
@@ -706,7 +772,7 @@ class SettingsStrings private constructor(
         ja = "セーブデータ",
     )
     val saveGroupSubtitle: String = tr(
-        zh = "不经「保存」按钮，直接读写存档文件",
+        zh = "直接导入或导出存档文件，无需进入游戏内的存档菜单。",
         en = "Works directly on the save files, not through Save",
         ja = "保存ボタンを経ず、セーブファイルを直接読み書き",
     )
@@ -716,7 +782,7 @@ class SettingsStrings private constructor(
         ja = "セーブデータの書き出し",
     )
     val exportHint: String = tr(
-        zh = "把全部存档连同全局存档打包成一个 zip",
+        zh = "将所有存档和全局存档一起打包导出。",
         en = "Pack all saves and the global save into one zip",
         ja = "すべてのセーブとグローバルセーブを 1 つの zip にまとめる",
     )
@@ -728,7 +794,7 @@ class SettingsStrings private constructor(
      * 兼容性矩阵（「100% 互通」表述已作废）。上屏落位由组长接线（导出卡说明行邻域）。
      */
     val saveModExportHint: String = tr(
-        zh = "没装补丁（Mod）时，导出的存档电脑版照常能读；装了补丁的存档会附带一份扩展数据文件，电脑版读不到扩展部分。",
+        zh = "未安装 Mod 时，导出的存档可以正常在电脑版中读取。安装了 Mod 后，导出时还会附带一份扩展数据；电脑版无法读取这部分数据。",
         en = "With no patches (Mods) installed, exported saves read normally on PC; patched saves " +
             "carry a companion extension data file whose contents the PC version cannot read.",
         ja = "パッチ（Mod）を入れていなければ、書き出したセーブはパソコン版でそのまま読めます。パッチを入れたセーブには拡張データファイルが付随し、パソコン版は拡張部分を読めません。",
@@ -766,19 +832,19 @@ class SettingsStrings private constructor(
      * 上屏落位由组长接线（导入卡标题说明行邻域）。
      */
     val saveModImportHint: String = tr(
-        zh = "没装补丁（Mod）时，存档与电脑版完全互通；装了补丁后，扩展部分单独成文件，本体和扩展数据要成对导入，缺了扩展数据应用会提醒。",
+        zh = "未安装 Mod 时，存档可以与电脑版互通。安装 Mod 后，扩展数据会单独保存，导入时必须同时选择存档和对应的扩展数据文件；缺少其中一份时，应用会提示你。",
         en = "With no patches (Mods) installed, saves interop fully with PC; with patches, the extension " +
             "part travels in a separate companion file — import the body and extension data as a pair, " +
-            "and the app will warn when the extension data is missing.",
+            "and the app will warn when either file is missing.",
         ja = "パッチ（Mod）を入れていなければ、セーブはパソコン版と完全にやり取りできます。" +
             "パッチを入れた場合は拡張部分が別ファイル側にあり、本体と拡張データをペアで読み込んでください。" +
-            "拡張データが足りないときはアプリが知らせます。",
+            "どちらかが足りないときはアプリが知らせます。",
     )
 
     // ---- 补丁（MOD）导入卡（设置页入口卡与 ModImportChrome 覆盖层共用同一条说明；
     //      2026-11 起接三语：此前固定中文，与存档导入卡的键同机制）----
     val modImportIntro: String = tr(
-        zh = "选择口上 .ERB/.ERH 文件或整个 zip 包（可多选）：源文件保存进 mods，编译出的补丁重启游戏后生效。",
+        zh = "选择口上源文件或口上压缩包（可多选）。原始文件会保存到 mods 目录，生成的补丁需要重新启动游戏后才会生效。",
         en = "Pick .ERB/.ERH script files or a whole zip pack (multiple selection): sources are saved into mods and the compiled patch takes effect after restarting the game.",
         ja = "口上の .ERB/.ERH ファイルまたは zip パッケージ（複数選択可）を選択：ソースは mods に保存され、コンパイルされたパッチはゲーム再起動後に有効になります。",
     )
@@ -794,11 +860,23 @@ class SettingsStrings private constructor(
         en = "Mods & assets",
         ja = "Mod と素材",
     )
+    // 2026-12-04 UI 收口：工坊迁到独立标签页、技术诊断收进档内「高级」披露组，组说明只点
+    // 玩家真正要做的两件主业（管 Mod / 导素材口上），不再罗列低频技术项。
     val modGroupSubtitle: String = tr(
-        zh = "已装 Mod 的启停、卸载与诊断，以及素材包、口上补丁与 Mod 市场的入口",
-        en = "Enable, uninstall and diagnose installed mods, plus entries for asset packs, " +
-            "script patches and the mod market",
-        ja = "導入済み Mod の有効化・削除・診断と、素材パック・口上パッチ・Mod マーケットの入口",
+        zh = "管理已安装 Mod，并导入口上补丁和游戏素材。",
+        en = "Enable and uninstall installed mods, import asset packs and script patches",
+        ja = "導入済み Mod の有効化・削除、素材パックと口上パッチの取り込み",
+    )
+    /** Mod 档底部「高级与技术诊断」披露组标题（默认收起，反馈问题时才展开）。 */
+    val modAdvancedTitle: String = tr(
+        zh = "高级与技术诊断",
+        en = "Advanced & diagnostics",
+        ja = "詳細・技術診断",
+    )
+    val modAdvancedHint: String = tr(
+        zh = "运行状态、问题诊断、第三方代码包和装载顺序等高级选项。遇到问题时再展开查看即可。",
+        en = "Runtime readouts, diagnostic export, code packs and load order — expand when reporting issues",
+        ja = "実行状況・診断エクスポート・コードパック・読み込み順——問題報告時に展開",
     )
     val resourcePackTitle: String = tr(
         zh = "导入素材压缩包（可选）",
@@ -806,7 +884,9 @@ class SettingsStrings private constructor(
         ja = "素材アーカイブを導入（任意）",
     )
     val resourcePackIntro: String = tr(
-        zh = "只有手里是现成 zip / 7z 时才用这里：包内要保留 resources/ 或 sound/ 层（官方背景图包 BGI.csv + 00..11/通用 可直接选）。平时请用上面两张卡直接选图片、音频或文件夹。",
+        zh =
+            "只有在你已经拿到素材压缩包时，才需要使用这里。压缩包内应保留 resources/ 或 sound/ 目录结构。官方背景图包（包含 BGI.csv 和 00～11、通用等目录）可以直接选择整个压缩包。" +
+                "平时导入图片、音频或文件夹，请使用上方对应的导入入口。",
         en = "Only for ready-made zip / 7z archives that keep the resources/ or sound/ layer (the official background pack with BGI.csv works as is). Normally use the two cards above to pick images, audio or folders directly.",
         ja = "手元に zip / 7z が既にある場合だけ使います。中に resources/ か sound/ の階層が必要です（公式の背景パックは BGI.csv をそのまま選べます）。通常は上の 2 枚のカードから画像・音声・フォルダを直接選んでください。",
     )
@@ -821,7 +901,7 @@ class SettingsStrings private constructor(
         ja = "導入中…",
     )
     val resourcePackStatusUnavailable: String = tr(
-        zh = "资源现状：读取失败",
+        zh = "素材状态：暂时无法读取",
         en = "Asset status: unreadable",
         ja = "素材の状態：読み取れません",
     )
@@ -836,7 +916,7 @@ class SettingsStrings private constructor(
         ja = "背景画像：未導入",
     )
     val resourcePackStatusBackgroundNoIndexFormat: String = tr(
-        zh = "背景图：有 {0} 张图，但没有索引（CSV）",
+        zh = "背景图：已导入 {0} 张，但缺少索引文件（CSV）",
         en = "Backgrounds: {0} images but no index (CSV)",
         ja = "背景画像：{0} 枚ありますが索引（CSV）がありません",
     )
@@ -851,7 +931,7 @@ class SettingsStrings private constructor(
         ja = "BGM：未導入",
     )
     val resourcePackImportedFormat: String = tr(
-        zh = "已导入 {0} 个文件（来源 {1} 个）；覆盖 {2} 个，跳过 {3} 项。",
+        zh = "已导入 {0} 个文件（共读取 {1} 个来源）；覆盖 {2} 个，跳过 {3} 项。",
         en = "Imported {0} files from {1} source(s); {2} overwritten, {3} skipped.",
         ja = "{1} 個のソースから {0} ファイルを導入（上書き {2}、スキップ {3}）。",
     )
@@ -873,7 +953,7 @@ class SettingsStrings private constructor(
         ja = "実行診断（突然終了の調査）",
     )
     val diagHint: String = tr(
-        zh = "把最近 64 行内存轨迹连同死因判读导出成一个文本；游戏突然退出又没有任何报错时，请把它发给开发者",
+        zh = "导出最近 64 条运行记录和错误原因分析，生成一份文本报告。若游戏突然退出且没有显示错误信息，请将报告发给开发者，帮助排查问题。",
         en = "Export the last 64 memory-trail lines with a death-mode verdict; send it to the developer when the game closes with no error",
         ja = "直近 64 行のメモリ記録と死因判定を 1 つのテキストに書き出します。エラーなしで終了したときは開発者へ送ってください",
     )
@@ -902,9 +982,9 @@ class SettingsStrings private constructor(
 
     /** 逐帧诊断记录开关的说明：讲清「复现 → 分享」这个动作序，别让玩家以为开着就会自动上报。 */
     val frameTraceHint: String = tr(
-        zh = "开着玩到画面开始跳，再回到这里点「导出并分享诊断」；只在本机记录，不会自动发送",
-        en = "Play until the screen jumps, then come back and tap Share; recorded on this device only, " +
-            "never sent automatically",
+        zh = "开启后继续游戏，等画面开始跳动时返回这里，点击「导出并分享诊断」。记录只保存在本机，不会自动发送。",
+        en = "Play until the screen jumps, then come back and tap \"Export and share\"; recorded on " +
+            "this device only, never sent automatically",
         ja = "画面が揺れ始めるまでプレイしてから、ここに戻って「書き出して共有」を押してください。記録は端末内のみで、自動送信はしません",
     )
 
@@ -925,8 +1005,8 @@ class SettingsStrings private constructor(
      * 「重开一局生效」是装配面的真实代价（启动点在装载尾段 GameHost.kt:1050，本波不动它），不许写成即时。
      */
     val playerDiagHint: String = tr(
-        zh = "开启后只放读侧读数（锁等待、变量、调用栈这类）；改存档、注入按键这类写侧动作仍需要 debug 包装机。" +
-            "读数只写在应用自己的目录，不会自动发送。开启要重开一局才生效，关闭当场就停。",
+        zh = "开启后只放开读侧的只读记录：锁等待、变量、调用栈。数值只写在本机，不会自动发送；改存档、" +
+            "模拟按键这类写侧操作仍需要 debug 版应用。开启要重开一局才生效，关闭当场就停。",
         en = "Unlocks read-side readouts only (lock waits, variables, call stacks); write-side actions such as " +
             "editing saves or injecting key presses still need a debuggable build. Readouts stay inside the app " +
             "folder and are never sent automatically. Enabling takes effect after a restart; disabling stops now.",
@@ -946,9 +1026,9 @@ class SettingsStrings private constructor(
      * 开启下次进入游戏才生效而关闭当场停。少说一件就是让玩家在不知情下打开一条通道。
      */
     val playerDiagConfirmBody: String = tr(
-        zh = "这一格只放开只读观测：锁等待、变量、调用栈等读数会写进应用自己的目录，不会自动发送给任何人。" +
-            "改存档、注入按键、改运行时行为这类写侧动作依旧拒绝，需要 debug 包装机。" +
-            "开启后要重开一局才生效，关闭时当场停通道。",
+        zh = "开启后只放开读侧的只读记录：锁等待、变量、调用栈会写进本应用自己的目录，不会自动发送给任何人。" +
+            "改存档、模拟按键这类写侧操作仍然会被拒绝，那需要 debug 版应用。" +
+            "开启要重开一局才生效，关闭当场就停。",
         en = "This unlocks read-side observation only: lock waits, variables and call stacks are written inside " +
             "the app folder and never sent to anyone. Write-side actions — editing saves, injecting key presses, " +
             "changing runtime behaviour — stay refused and need a debuggable build. It takes effect the next time " +
@@ -967,7 +1047,7 @@ class SettingsStrings private constructor(
 
     /** 写盘失败红字（读回校验为假时给，不静默当成功）。 */
     val playerDiagWriteFailed: String = tr(
-        zh = "写入失败：授权位没有落盘，请再试一次",
+        zh = "开启失败：设置没有保存成功，请重试。",
         en = "Write failed: the grant was not stored, try again",
         ja = "書き込み失敗：許可状態が保存されませんでした。もう一度お試しください",
     )
@@ -977,17 +1057,17 @@ class SettingsStrings private constructor(
         ja = "{0} を作成しました",
     )
     val diagFailed: String = tr(
-        zh = "生成失败：读不到运行记录",
+        zh = "生成失败：无法读取游戏运行记录。",
         en = "Failed: no runtime record found",
         ja = "生成できませんでした：実行記録が見つかりません",
     )
     val diagCopied: String = tr(
-        zh = "诊断已复制，粘贴发给开发者即可",
+        zh = "诊断报告已复制，可以粘贴给开发者。",
         en = "Diagnostics copied — paste it to the developer",
         ja = "診断をコピーしました。開発者へ貼り付けて送ってください",
     )
     val diagCopyFailed: String = tr(
-        zh = "复制失败，请改用「导出并分享诊断」",
+        zh = "复制失败，请使用「导出并分享诊断」。",
         en = "Copy failed; use \"Export and share\" instead",
         ja = "コピーできませんでした。「書き出して共有」を使ってください",
     )
@@ -997,7 +1077,7 @@ class SettingsStrings private constructor(
         ja = "実行診断を共有",
     )
     val diagShareFailed: String = tr(
-        zh = "分享面板启动失败，请改用「复制诊断」",
+        zh = "无法打开分享面板，请使用「复制诊断」。",
         en = "Share sheet failed; use \"Copy diagnostics\" instead",
         ja = "共有シートを開けませんでした。「診断をコピー」を使ってください",
     )
@@ -1029,19 +1109,19 @@ class SettingsStrings private constructor(
         ja = "ゲーム設定 ・ 読み取り専用",
     )
     val debugReadOnlyHint: String = tr(
-        zh = "只读：原版由 debug.config 读取，本页不写回",
+        zh = "此项仅供查看。原版会从 debug.config 读取，本页面不会修改该文件。",
         en = "Read-only: read from debug.config; this page never writes back",
         ja = "読み取り専用：debug.config から読み込み、この画面からは書き戻しません",
     )
     val replaceReadOnlyHint: String = tr(
-        zh = "只读：原版由 _Replace.csv 读取，没有设置页，本页不写回",
+        zh = "此项仅供查看。原版会从 _Replace.csv 读取，本页面不会修改该文件。",
         en = "Read-only: read from _Replace.csv; the original has no settings page, and this page never writes back",
         ja = "読み取り専用：_Replace.csv から読み込み。原本に設定画面はなく、この画面からは書き戻しません",
     )
 
     // ---- 条目行 ----
     val pinnedByFixed: String = tr(
-        zh = "已被 fixed.config 钉住",
+        zh = "此项由 fixed.config 固定，无法在此修改。",
         en = "Pinned by fixed.config",
         ja = "fixed.config で固定",
     )
@@ -1051,19 +1131,19 @@ class SettingsStrings private constructor(
         ja = "（空）",
     )
     val effectiveValueFormat: String = tr(
-        zh = "生效值：{0}",
+        zh = "当前生效：{0}",
         en = "Effective: {0}",
         ja = "有効値：{0}",
     )
     val currentDefaultEffectiveFormat: String = tr(
-        zh = "当前值：{0} · 默认值：{1} · 生效值：{2}",
+        zh = "当前设置：{0} · 默认设置：{1} · 实际生效：{2}",
         en = "Current: {0} · Default: {1} · Effective: {2}",
         ja = "現在値：{0} ・ 既定値：{1} ・ 有効値：{2}",
     )
 
     // ---- 底部 ----
     val bottomFootnote: String = tr(
-        zh = "保存＝写盘（热更项立即生效，重启项下次进入游戏生效）；保存并重启＝写盘后重开（本次改动全是热更项时不重启）",
+        zh = "「保存」会将设置写入文件：可立即生效的项目会马上生效，需要重启的项目会在下次进入游戏时生效。「保存并重启」会保存后重新启动游戏；若本次修改都能立即生效，则不会重启。",
         en = "Save = write to disk (hot items apply now; restart items apply next launch); Save & restart = write, then relaunch (skipped when every change is a hot item)",
         ja = "保存＝書き込み（即時反映項目はすぐ有効、再起動項目は次回起動時に有効）。保存して再起動＝書き込み後に再起動（変更がすべて即時反映項目なら再起動しません）",
     )
@@ -1086,7 +1166,7 @@ class SettingsStrings private constructor(
         ja = "キャンセル",
     )
     val overwriteTitle: String = tr(
-        zh = "这些位置已经有存档",
+        zh = "以下存档位置已有内容",
         en = "These slots already contain saves",
         ja = "これらの位置には既にセーブがあります",
     )
@@ -1101,12 +1181,12 @@ class SettingsStrings private constructor(
         ja = "メモなし",
     )
     val overwriteLineFormat: String = tr(
-        zh = "{0} 已有：{1}\n要放进来的：{2}（{3}）",
+        zh = "{0}：现有存档 {1}\n准备导入：{2}（{3}）",
         en = "{0} already has: {1}\nIncoming: {2} ({3})",
         ja = "{0} の既存：{1}\n入れるもの：{2}（{3}）",
     )
     val overwriteConfirmFormat: String = tr(
-        zh = "覆盖这 {0} 格",
+        zh = "覆盖这 {0} 个存档位置",
         en = "Overwrite {0} slots",
         ja = "{0} 件を上書き",
     )
@@ -1173,12 +1253,12 @@ class SettingsStrings private constructor(
         ja = "その他",
     )
     val pageAdvancedHint: String = tr(
-        zh = "原版设置页没有列出这些项；其中 CompatiDRAWLINE 在原版永不写出（读取时被重定向）",
+        zh = "这些项目没有显示在原版设置页面中。其中 CompatiDRAWLINE 在原版中不会写入配置文件。",
         en = "The original settings dialog does not list these items; CompatiDRAWLINE is never written by the original (it is redirected when read)",
         ja = "原本の設定画面にはこれらの項目がありません。CompatiDRAWLINE は原本が書き出さない項目です（読み込み時にリダイレクト）",
     )
     val pageRikaiHint: String = tr(
-        zh = "复用字体页的「背景颜色 / 文本颜色」译文（原版如此）",
+        zh = "这里沿用字体页面中的「背景颜色」和「文本颜色」译名，与原版保持一致。",
         en = "Reuses the Font page's \"Background color / Text color\" labels (as in the original)",
         ja = "フォント画面の「背景色 / 文字色」の訳を再利用（原本どおり）",
     )
@@ -1217,57 +1297,57 @@ class SettingsStrings private constructor(
 
     // ---- 拒因明细（core 给的日文原话，已知的按语言重述；未知原样保留） ----
     val detailUnknownId: String = tr(
-        zh = "找不到这个设置项",
+        zh = "找不到这个设置项。",
         en = "Setting item not found",
         ja = "設定項目が見つかりません",
     )
     val detailFixed: String = tr(
-        zh = "该项已被固定，无法修改",
+        zh = "此项已被固定，无法修改。",
         en = "This item is fixed and cannot be changed",
         ja = "この項目は固定されているため変更できません",
     )
     val detailTypeMismatch: String = tr(
-        zh = "设置项的类型不匹配",
+        zh = "输入内容的类型与此设置项不符。",
         en = "Setting type mismatch",
         ja = "設定項目の型が一致しません",
     )
     val detailEmpty: String = tr(
-        zh = "不能设置为空值",
+        zh = "此项不能为空。",
         en = "An empty value cannot be set",
         ja = "空の値は設定できません",
     )
     val detailInvalidSpec: String = tr(
-        zh = "非法的值",
+        zh = "输入的值无效。",
         en = "Invalid value",
         ja = "不正な指定です",
     )
     val detailNonNumeric: String = tr(
-        zh = "包含非数字的文字",
+        zh = "请输入数字，不要包含其他文字。",
         en = "Contains non-numeric characters",
         ja = "数字でない文字が含まれています",
     )
     val detailColor: String = tr(
-        zh = "无法被解析为颜色名的值",
+        zh = "无法识别这个颜色名称。",
         en = "Value is not a recognized color specifier",
         ja = "値をColor指定子として認識できません",
     )
     val detailFontTooSmall: String = tr(
-        zh = "字体大小过小(下限为8)",
+        zh = "字号太小，不能低于 8。",
         en = "Font size is too small (minimum 8)",
         ja = "フォントサイズが小さすぎます(8が下限)",
     )
     val detailSaveTooFew: String = tr(
-        zh = "显示的存档数据数量过小(下限为20)",
+        zh = "每页显示的存档数量不能少于 20。",
         en = "Save data count is too small (minimum 20)",
         ja = "表示するセーブデータ数が少なすぎます(20が下限)",
     )
     val detailSaveTooMany: String = tr(
-        zh = "显示的存档数据数量过大(上限为80)",
+        zh = "每页显示的存档数量不能超过 80。",
         en = "Save data count is too large (maximum 80)",
         ja = "表示するセーブデータ数が多すぎます(80が上限)",
     )
     val detailLogTooSmall: String = tr(
-        zh = "日志显示行数过少(下限为500)",
+        zh = "日志显示行数不能少于 500。",
         en = "Log size is too small (minimum 500)",
         ja = "ログ表示行数が少なすぎます(500が下限)",
     )
@@ -1279,22 +1359,22 @@ class SettingsStrings private constructor(
 
     // ---- 读取提示句式 ----
     val loadErrorFormat: String = tr(
-        zh = "读取失败：{0}",
+        zh = "读取配置失败：{0}",
         en = "Load failed: {0}",
         ja = "読み込み失敗：{0}",
     )
     val loadAbortedFormat: String = tr(
-        zh = "第 {0} 行解析失败，之后 {1} 行未读",
+        zh = "第 {0} 行读取失败，后面的 {1} 行未能读取。",
         en = "Parse failed at line {0}; {1} lines were not read",
         ja = "{0} 行目の解析に失敗。以降の {1} 行は読み込まれていません",
     )
     val loadWarningsFormat: String = tr(
-        zh = "解析告警 {0} 条（首条：{1}）",
+        zh = "发现 {0} 条配置问题，第一条是：{1}",
         en = "{0} parse warnings (first: {1})",
         ja = "解析警告 {0} 件（最初：{1}）",
     )
     val loadMissing: String = tr(
-        zh = "未找到 emuera.config，当前显示默认值",
+        zh = "找不到 emuera.config，当前显示的是默认设置。",
         en = "emuera.config not found; showing defaults",
         ja = "emuera.config が見つかりません。既定値を表示しています",
     )
@@ -1302,7 +1382,7 @@ class SettingsStrings private constructor(
     // ---- 保存与 Toast ----
     /** 顶栏「全部重置」成功提示：{0} 是写回模型的条目数；要说明「偏好即时生效、配置未写盘」。 */
     val resetAllDoneFormat: String = tr(
-        zh = "已重置 {0} 项：应用偏好已即时生效，游戏配置尚未写盘（点「保存」或「保存并重启」后才写入）",
+        zh = "已重置 {0} 项。应用偏好已立即生效；游戏配置尚未保存，请点击「保存」或「保存并重启」。",
         en = "Reset {0} settings: app preferences took effect immediately; the game settings are not written yet (use Save or Save & Restart to write them)",
         ja = "{0} 項目をリセットしました。アプリ設定はすぐに反映され、ゲーム設定はまだ書き込まれていません（「保存」または「保存して再起動」で書き込まれます）",
     )
@@ -1313,42 +1393,42 @@ class SettingsStrings private constructor(
         ja = "；{0} 項目は fixed.config に固定されているため変更していません",
     )
     val saveWriteFailed: String = tr(
-        zh = "写盘失败，原文件未改动",
+        zh = "保存失败，原配置文件没有更改。",
         en = "Write failed; the file was not changed",
         ja = "書き込みに失敗しました。元のファイルは変更されていません",
     )
     val saveRestartWriteFailed: String = tr(
-        zh = "写盘失败，原文件未改动，未重启",
+        zh = "保存失败，原配置文件没有更改，游戏也没有重启。",
         en = "Write failed; the file was not changed and the game was not restarted",
         ja = "書き込みに失敗しました。元のファイルは変更されず、再起動もしません",
     )
     val savedHotNoRestartFormat: String = tr(
-        zh = "已写入并热更 {0} 项，立即生效，未重启",
+        zh = "已保存 {0} 项设置，并立即应用；无需重启游戏。",
         en = "Saved and hot-applied {0} items; effective now, no restart",
         ja = "{0} 項目を保存して即時反映しました。再起動しません",
     )
     val summaryNoChangeFormat: String = tr(
-        zh = "没有改动，已重写 {0}",
+        zh = "设置没有变化，已重新保存 {0}。",
         en = "No changes; rewrote {0}",
         ja = "変更なし。{0} を書き直しました",
     )
     val summaryHotRestartFormat: String = tr(
-        zh = "已写入：热更 {0} 项已生效；{1} 需重启",
+        zh = "设置已保存：{0} 项已立即生效；另有 {1} 项需要重启游戏。",
         en = "Saved: {0} items hot-applied; {1} need a restart",
         ja = "保存しました：{0} 項目は即時反映、{1} は再起動が必要",
     )
     val summaryRestartFormat: String = tr(
-        zh = "已写入；{0} 需重启生效",
+        zh = "设置已保存；{0} 项需要重启游戏后生效。",
         en = "Saved; {0} take effect after restart",
         ja = "保存しました。{0} は再起動後に反映",
     )
     val summaryHotFormat: String = tr(
-        zh = "已写入并热更 {0} 项，立即生效",
+        zh = "已保存并立即应用 {0} 项设置。",
         en = "Saved and hot-applied {0} items; effective now",
         ja = "{0} 項目を保存して即時反映しました",
     )
     val summaryNoSession: String = tr(
-        zh = "已写入；当前没有在跑的会话，下次进入游戏生效",
+        zh = "设置已保存。当前没有运行中的游戏，下次进入游戏时生效。",
         en = "Saved; no running session — effective next launch",
         ja = "保存しました。実行中のセッションがないため、次回起動時に反映されます",
     )
@@ -1370,12 +1450,12 @@ class SettingsStrings private constructor(
 
     // ---- 导入结果 ----
     val configUnreadableImportFormat: String = tr(
-        zh = "读不到存档目录的口径（{0}），未导入",
+        zh = "无法读取存档目录（{0}），没有导入任何内容。",
         en = "Could not read the save folder settings ({0}); nothing was imported",
         ja = "セーブ先の設定を読み取れません（{0}）。読み込みませんでした",
     )
     val importUnreadFormat: String = tr(
-        zh = "未导入 {0}：读不到内容，或它超过体积上限",
+        zh = "未能导入 {0}：文件无法读取，或文件太大。",
         en = "Not imported {0}: unreadable, or larger than the size limit",
         ja = "{0} は読み込みません：内容を読めないか、サイズ上限を超えています",
     )
@@ -1395,12 +1475,12 @@ class SettingsStrings private constructor(
         ja = "{0} を読み込みました：{1}",
     )
     val importWriteFailedFormat: String = tr(
-        zh = "{0} 没能写进去（磁盘满或目录不可写）",
+        zh = "无法写入 {0}，请检查剩余存储空间和目录权限。",
         en = "{0} could not be written (storage full or folder not writable)",
         ja = "{0} を書き込めませんでした（容量不足、またはフォルダに書き込めません）",
     )
     val importSkippedOccupiedFormat: String = tr(
-        zh = "未导入 {0}：那一格里已经有存档",
+        zh = "未导入 {0}：对应的存档位置已经有内容。",
         en = "Not imported {0}: that slot already has a save",
         ja = "{0} は読み込みません：その位置には既にセーブがあります",
     )
@@ -1433,27 +1513,27 @@ class SettingsStrings private constructor(
 
     // ---- 导出结果 ----
     val configUnreadableExportFormat: String = tr(
-        zh = "读不到存档目录的口径（{0}），未导出",
+        zh = "无法读取存档目录（{0}），没有导出任何内容。",
         en = "Could not read the save folder settings ({0}); nothing was exported",
         ja = "セーブ先の設定を読み取れません（{0}）。書き出しませんでした",
     )
     val exportCollectFailed: String = tr(
-        zh = "导出失败：读不了存档目录",
+        zh = "导出失败：无法读取存档目录。",
         en = "Export failed: cannot read the save folder",
         ja = "書き出し失敗：セーブフォルダを読み取れません",
     )
     val exportNothing: String = tr(
-        zh = "没有可导出的存档",
+        zh = "没有找到可导出的存档。",
         en = "There are no saves to export",
         ja = "書き出せるセーブデータがありません",
     )
     val exportPickerFailed: String = tr(
-        zh = "打不开系统文件选择器",
+        zh = "无法打开系统文件选择器。",
         en = "Could not open the system file picker",
         ja = "システムのファイル選択画面を開けません",
     )
     val exportDoneFormat: String = tr(
-        zh = "已导出 {0} 个存档{1} → {2}",
+        zh = "已导出 {0} 个存档{1}，保存位置：{2}",
         en = "Exported {0} saves{1} → {2}",
         ja = "{0} 件のセーブを書き出しました{1} → {2}",
     )
@@ -1463,12 +1543,12 @@ class SettingsStrings private constructor(
         ja = "（グローバルセーブを含む）",
     )
     val exportFailedAtFormat: String = tr(
-        zh = "导出失败：{0} 读不出来（已写 {1} 个）",
+        zh = "导出失败：无法读取 {0}（已导出 {1} 个存档）。",
         en = "Export failed: {0} could not be read ({1} written)",
         ja = "書き出し失敗：{0} を読み取れません（{1} 件書き出し済み）",
     )
     val exportFailedGenericFormat: String = tr(
-        zh = "导出失败（已写 {0} 个）",
+        zh = "导出失败，已成功导出 {0} 个存档。",
         en = "Export failed ({0} written)",
         ja = "書き出し失敗（{0} 件書き出し済み）",
     )
@@ -1480,54 +1560,54 @@ class SettingsStrings private constructor(
 
     // ---- 存档判读理由（复述平台给出的原话） ----
     val reasonOnlySav: String = tr(
-        zh = "只能导入 .sav 存档文件",
+        zh = "请选择 .sav 存档文件。",
         en = "Only .sav save files can be imported",
         ja = "取り込めるのは .sav セーブファイルのみです",
     )
     val reasonCorrupted: String = tr(
-        zh = "存档数据已损坏",
+        zh = "存档文件已损坏，无法读取。",
         en = "The save data is corrupted",
         ja = "セーブデータが壊れています",
     )
     val reasonDifferentGame: String = tr(
-        zh = "试图读取的存档属于另一个游戏",
+        zh = "这个存档属于其他游戏，无法在当前游戏中读取。",
         en = "The save belongs to a different game",
         ja = "異なるゲームのセーブデータです",
     )
     val reasonDifferentVersion: String = tr(
-        zh = "存档版本不同",
+        zh = "存档版本不一致，无法读取。",
         en = "The save version differs",
-        ja = "セーブデータのバーションが異なります",
+        ja = "セーブデータのバージョンが異なります",
     )
     val reasonSlotTooLarge: String = tr(
-        zh = "存档位编号太大",
+        zh = "存档位置编号超出允许范围。",
         en = "The slot number is too large",
         ja = "セーブ番号が大きすぎます",
     )
     val reasonSlotsFull: String = tr(
-        zh = "存档位已经满了，没有空位",
+        zh = "没有空余的存档位置。",
         en = "All save slots are full",
         ja = "セーブ位置がいっぱいで空きがありません",
     )
     val reasonTooBigFormat: String = tr(
-        zh = "文件超过 {0} MB，不像存档",
+        zh = "文件超过 {0} MB，无法作为存档导入。",
         en = "The file is over {0} MB and does not look like a save",
         ja = "ファイルが {0} MB を超えており、セーブデータとは思えません",
     )
     val reasonEmptyFile: String = tr(
-        zh = "是空文件",
+        zh = "文件为空，无法导入。",
         en = "The file is empty",
         ja = "空のファイルです",
     )
     val reasonOversize: String = tr(
-        zh = "超过体积上限",
+        zh = "文件超过允许的大小。",
         en = "Exceeds the size limit",
         ja = "サイズ上限を超えています",
     )
 
     /** `.rt2` 侧车没有同槽 `.sav` 本体（导出跳过 / 导入拒收共用，原文见 `SaveImport.REASON_SIDECAR_WITHOUT_BODY`）。 */
     val reasonSidecarWithoutBody: String = tr(
-        zh = "缺少同槽的 .sav 本体",
+        zh = "缺少与此文件对应的 .sav 存档。",
         en = "The matching .sav save is missing",
         ja = "同じスロットの .sav 本体がありません",
     )
@@ -1550,6 +1630,11 @@ class SettingsStrings private constructor(
         en = "Mods",
         ja = "Mod",
     )
+    val zoneWorkshopTab: String = tr(
+        zh = "工坊",
+        en = "Workshop",
+        ja = "工房",
+    )
     val zoneAboutTab: String = tr(
         zh = "关于",
         en = "About",
@@ -1558,7 +1643,7 @@ class SettingsStrings private constructor(
 
     // ---- 关于与反馈卡（版本号 / 开发者 / 仓库 / 反馈群） ----
     val aboutGroupSubtitle: String = tr(
-        zh = "版本 · 开发者 · 反馈渠道",
+        zh = "应用版本、开发者信息和问题反馈方式",
         en = "Version · developer · where to report bugs",
         ja = "バージョン ・ 開発者 ・ 連絡先",
     )
@@ -1598,12 +1683,12 @@ class SettingsStrings private constructor(
         ja = "リポジトリを開く",
     )
     val aboutRepoFailed: String = tr(
-        zh = "没有能打开链接的应用",
+        zh = "没有可用于打开项目仓库链接的应用。",
         en = "No app can open this link",
         ja = "リンクを開けるアプリがありません",
     )
     val aboutFeedbackCaption: String = tr(
-        zh = "Bug 反馈群（QQ）",
+        zh = "问题反馈群（QQ）",
         en = "Bug report group (QQ)",
         ja = "バグ報告グループ（QQ）",
     )
@@ -1635,7 +1720,7 @@ class SettingsStrings private constructor(
         ja = "ゲーム本体",
     )
     val creditsGameBody: String = tr(
-        zh = "本应用所运行的游戏本体（画蛇添足版 eraTW）由画蛇添足开发组创作并维护。本项目不撰写、不修改、也不解释任何游戏内容；游戏内容的著作权归画蛇添足开发组，以及各位口上、事件与数据的所有者。",
+        zh = "本应用运行的是画蛇添足版 eraTW，由画蛇添足开发组创作并维护。本项目只负责移植运行环境，不创作、修改或解释游戏内容。游戏内容的著作权归画蛇添足开发组，以及各口上、事件和数据的原作者所有。",
         en = "The game this app runs (the 画蛇添足 edition of eraTW) is created and maintained by 画蛇添足开发组. This project writes, edits and explains no game content; copyright in that content belongs to that team and to the authors of each scenario, event and data file.",
         ja = "本アプリが動作させるゲーム本体（画蛇添足版 eraTW）は、画蛇添足開発組が制作・維持しています。本プロジェクトはゲーム内容を一切制作・改変・解説せず、ゲーム内容の著作権は画蛇添足開発組、および各口上・イベント・データの著作者に帰属します。",
     )
@@ -1645,9 +1730,13 @@ class SettingsStrings private constructor(
         ja = "本プロジェクトの範囲",
     )
     val creditsScopeBody: String = tr(
-        zh = "本项目只提供安卓原生的 era 引擎与 Android 兼容层：把 PC 版 Emuera 的运行环境搬到安卓上，不改变脚本语义。游戏行为的兼容性以 Emuera 的实际表现为参考基准。",
-        en = "This project provides only an Android-native era engine and the Android compatibility layer: it moves the PC Emuera runtime onto Android without changing script semantics. Behavioural compatibility is measured against Emuera's own behaviour.",
-        ja = "本プロジェクトが提供するのは、Android ネイティブの era エンジンと Android 互換層のみです。PC 版 Emuera の実行環境を Android へ移すものであり、スクリプトの意味は変更しません。挙動の互換性は Emuera の実際の挙動を基準とします。",
+        zh = "本项目提供适用于安卓设备的 era 引擎和兼容层，将电脑版 Emuera 的运行环境移植到安卓平台，尽可能保持原有脚本的运行方式。兼容性以电脑版 Emuera 的实际表现为参考。",
+        en = "This project provides only an Android-native era engine and the Android compatibility layer: " +
+            "it moves the PC Emuera runtime onto Android and preserves the original script behaviour as " +
+            "far as possible. Behavioural compatibility is measured against Emuera's own behaviour.",
+        ja = "本プロジェクトが提供するのは、Android ネイティブの era エンジンと Android 互換層のみです。" +
+            "PC 版 Emuera の実行環境を Android へ移すものであり、既存スクリプトの動きはできるだけ保ちます。" +
+            "挙動の互換性は Emuera の実際の挙動を基準とします。",
     )
     val creditsHeadThanks: String = tr(
         zh = "致谢",
@@ -1655,12 +1744,12 @@ class SettingsStrings private constructor(
         ja = "謝辞",
     )
     val creditsItemEmuera: String = tr(
-        zh = "MinorShift —— Emuera 的著作者。",
+        zh = "MinorShift —— Emuera 的作者。",
         en = "MinorShift — author of Emuera.",
         ja = "MinorShift —— Emuera の著作者。",
     )
     val creditsItemKoujo: String = tr(
-        zh = "まだ名前は無い人 —— 以及所有为 eraTW 撰写口上、事件、数据与文档的创作者。",
+        zh = "まだ名前は無い人，以及所有为 eraTW 创作口上、事件、数据和文档的作者。",
         en = "まだ名前は無い人 — and everyone who wrote scenarios, events, data and documentation for eraTW.",
         ja = "まだ名前は無い人 —— および eraTW に口上・イベント・データ・ドキュメントを提供したすべての創作者。",
     )
@@ -1675,7 +1764,7 @@ class SettingsStrings private constructor(
         ja = "上海アリス幻樂団（ZUN）—— 東方Projectの原作。",
     )
     val creditsLiability: String = tr(
-        zh = "因本移植产生的问题由本项目承担，与上海アリス幻樂団、画蛇添足开发组及各内容作者无关。",
+        zh = "因本移植版本身产生的问题由本项目负责，与上海アリス幻樂団、画蛇添足开发组及各内容作者无关。",
         en = "Any problem caused by this port is this project's responsibility, not that of Team Shanghai Alice, 画蛇添足开发组 or the content authors.",
         ja = "本移植に起因する問題の責任は本プロジェクトが負い、上海アリス幻樂団・画蛇添足開発組および各内容作者には及びません。",
     )
@@ -1693,9 +1782,15 @@ class SettingsStrings private constructor(
 
     /** 关 = 不多出一行编号、画面不抖；开 = 原版复刻；两档都要重开一局才生效。 */
     val echoInputHint: String = tr(
-        zh = "默认关：点剧本、点菜单后不再显示那行所选编号，画面不会跟着跳一下。开：照原版把编号回显到最新一行。两档对脚本的行计数与清屏完全一样，只是这一行看不看得见。改这一项后要重开一局才生效。",
-        en = "Off by default: choosing a scenario or menu item no longer shows a line with the selected number, so the screen does not jump. On: reproduce the original behavior and show the number on the last line. Scripts see the same line count and clearing behavior in both modes; only the visibility changes. Takes effect after the game restarts.",
-        ja = "既定はオフ：口上やメニューを選んだときに選択番号の行を表示せず、画面が揺れません。オン：原本どおり選択番号を最終行に表示します。どちらもスクリプトから見た行数と行削除は同じで、表示するかどうかだけが変わります。変更後はゲームの再起動が必要です。",
+        zh = "默认关闭：选择剧本或菜单选项后，不再额外显示所选项编号，画面也不会因此跳动。开启后，会像原版一样在最新一行显示编号。两种模式对脚本行数和清屏行为没有影响，只决定是否显示编号。修改后需要重新开始一局游戏。",
+        en = "Off by default: choosing a scenario or menu item no longer shows a line with the selected " +
+            "number, so the screen does not jump. On: reproduce the original behavior and show the " +
+            "number on the last line. Scripts see the same line count and clearing behavior in both " +
+            "modes; only the visibility changes. Takes effect after you start a new game.",
+        ja = "既定はオフ：口上やメニューを選んだときに選択番号の行を表示せず、画面が揺れません。" +
+            "オン：原本どおり選択番号を最終行に表示します。" +
+            "どちらもスクリプトから見た行数と行削除は同じで、表示するかどうかだけが変わります。" +
+            "変更後は新しくゲームを始めてから反映されます。",
     )
 
     // -----------------------------------------------------------------
@@ -1711,9 +1806,9 @@ class SettingsStrings private constructor(
 
     /** 开 = 原版：指令打出的文本留在屏上、点一下才继续；关 = 不等（旧版行为）。 */
     val commandEndWaitHint: String = tr(
-        zh = "默认开（原版行为）：执行一个指令、把文本打完之后停下，你点一下才会回到指令菜单，" +
-            "打出来的内容不会被下一回合直接刷掉。关掉就不再等这一下，指令连着执行更快，" +
-            "但较长的口上容易被刷走、需要往上翻阅。改这一项后要重开一局才生效。",
+        zh = "默认开启，与原版一致。执行完一条指令并显示完文字后，游戏会暂停，等待你点击屏幕，再返回指令菜单。" +
+            "关掉后不再等待，指令会连着执行，但较长的文字可能被后面的内容冲走，需要往回翻看。" +
+            "修改后需要重新启动游戏才生效。",
         en = "On by default (original behavior): after a command prints its text, it waits for " +
             "one tap before returning to the command menu, so the printed text is not wiped by " +
             "the next turn. Turn it off to skip that tap and run commands straight through; " +
@@ -1738,7 +1833,7 @@ class SettingsStrings private constructor(
 
     /** 开 = 长页最下面一行显示呼吸的「少女祈祷中…」；关 = 只保留页面刷新。两档都不改游戏内容。 */
     val busyIndicatorHint: String = tr(
-        zh = "默认开。一页脚本算满 1 秒时，内容区最下面一行会显示「少女祈祷中…」并随进度呼吸，页面一出来就消失。它只画像素，不改变游戏内容。关掉后长页仍会刷新画面，只是不再显示这行提示。",
+        zh = "默认开启。某一页脚本运行满 1 秒时，内容区底部会显示「少女祈祷中…」和动态提示；页面显示完成后提示会自动消失。它只用于显示进度，不会改变游戏内容。关闭后，长页面仍会正常刷新，只是不再显示这条提示。",
         en = "On by default. When a single page takes more than a second, the bottom line of the content area shows the game's prayer text breathing with progress, and it disappears as soon as the page arrives. It only draws pixels and never changes game content. Turn it off to keep page refreshes without this line.",
         ja = "既定はオン。1 ページの計算に 1 秒以上かかると、内容欄の最下行に「少女祈祷中…」が呼吸するように表示され、ページが出た時点で消えます。描画だけでゲーム内容は変わりません。オフにするとページの更新だけになり、この行は表示されません。",
     )
@@ -1752,8 +1847,7 @@ class SettingsStrings private constructor(
 
     /** 关 = 100% 原版控制台渲染；开 = 角色作成/状态栏的试点片段改由新版组件绘制。 */
     val hybridUiHint: String = tr(
-        zh = "默认关。关闭时保持 100% 原版控制台渲染，逐像素与应用旧版一致。开启后，角色作成与状态栏等部分界面区域改由新版组件绘制，" +
-            "控制台文字与操作提交仍走原版路径；只想看原版画面时保持关闭即可。",
+        zh = "默认关闭。关闭时使用原版控制台绘制界面；开启后，角色创建、状态栏等部分区域会改用新版界面组件显示。",
         en = "Off by default. When off, the console renders exactly as the original, pixel for pixel. " +
             "When on, areas such as character creation and the status bar are drawn by the new components, " +
             "while console text and input submission keep using the original path. " +
@@ -1762,6 +1856,79 @@ class SettingsStrings private constructor(
             "オンにすると、キャラクタ作成やステータスバーなどの一部領域を新しいコンポーネントで描画します。" +
             "コンソールの文字表示と入力送信は従来の経路のままです。オリジナルの画面を見たいときはオフのままにしてください。",
     )
+
+    /** 「叙事译文叠层（试点）」开关标题（NARR-1 批次 2c，默认关；数据源未接）。 */
+    val narrTranslationTitle: String = tr(
+        zh = "叙事译文叠层（试点）",
+        en = "Narrative translation overlay (pilot)",
+        ja = "ナラティブ翻訳オーバーレイ（試験）",
+    )
+
+    /** 关 = 打印入口的叠层变换不挂（逐字节原版）；开 = 查预译缓存、没有译文就显示原文。 */
+    val narrTranslationHint: String = tr(
+        zh = "默认关闭。关闭时，游戏文字按原版方式显示；开启后，会优先查找预先准备的译文，找到就显示译文，" +
+            "找不到仍显示原文。译文不会写进存档，关掉或移除后立刻回到原文。本版本还没有接入翻译服务，" +
+            "接入之前开启不会有可见变化。",
+        en = "Off by default. When off, printing stays byte-identical to the original. When on, on-screen text is " +
+            "looked up in the pre-translation cache: hits show the translation, misses silently show the original. " +
+            "Translations never enter save files and disappear as soon as the option is turned off or removed. " +
+            "No translation service is bundled in this version yet, so turning it on has no visible effect until a " +
+            "translation source is connected.",
+        ja = "既定はオフ。オフのときは印刷経路がオリジナルとバイト単位で一致します。オンにすると、画面の文字を先に" +
+            "事前翻訳キャッシュへ問い合わせ、ヒットすれば翻訳を、なければ静かに原文を表示します。翻訳はセーブデータに" +
+            "書き込まれず、オフまたは削除で直ちに原文へ戻ります。本バージョンには翻訳サービスが未搭載のため、" +
+            "オンにしても翻訳元が接続されるまで見た目の変化はありません。",
+    )
+
+    /**
+     * 「声明式渲染接管」卡片标题（RENDER-OPEN 试点；未安装读数口时整块不渲染）。
+     */
+    val renderOpenTitle: String = tr(
+        zh = "声明式渲染接管",
+        en = "Declarative rendering",
+        ja = "宣言型レンダリング",
+    )
+
+    /**
+     * 卡片副文案：说明接管范围与「关掉单个包」的后果。
+     *
+     * 语气对齐 [hybridUiTitle] 试点的说法：不承诺「新界面更好」，只交代哪些画、关掉会怎样。
+     */
+    val renderOpenHint: String = tr(
+        zh = "默认全部开启。这里会列出申请接管游戏界面的扩展包。关闭某个扩展包后，对应界面将恢复由原扩展包自行绘制。",
+        en = "All packages are on by default. This list shows every package that takes over UI drawing. " +
+            "Turning one off makes that package draw its own UI again, with no effect on other packages " +
+            "or on console text and input.",
+        ja = "既定はすべてオン。ここには描画の引き受けを宣言したパッケージが並びます。1 つをオフにすると、" +
+            "そのパッケージは自前の描画に戻ります。他のパッケージやコンソールの文字表示・入力送信には影響しません。",
+    )
+
+    /** 空态：一个申请接管的包都没有（装了带界面的 Mod 之后会在这里出现）。 */
+    val renderOpenEmpty: String = tr(
+        zh = "目前没有扩展包申请接管游戏界面。安装带有自定义界面的 Mod 后，它们会显示在这里。",
+        en = "No package has asked to take over the UI yet. Once a Mod with a UI is installed, its name appears here.",
+        ja = "現在、描画の引き受けを宣言したパッケージはありません。画面を持つ Mod を入れると、ここに名前が並びます。",
+    )
+
+    /** 冲突徽章模板（{0} = 同一挂点被几个包同时声明的计数）。 */
+    private val renderOpenConflictBadgeFormat: String = tr(
+        zh = "冲突 {0}",
+        en = "Conflict {0}",
+        ja = "競合 {0}",
+    )
+
+    /** 冲突徽章文案。 */
+    fun renderOpenConflictBadge(count: Int): String = fill(renderOpenConflictBadgeFormat, count)
+
+    /** 熔断徽章模板（{0} = 被熔断机制停掉的接管计数）。 */
+    private val renderOpenTombstoneBadgeFormat: String = tr(
+        zh = "熔断 {0}",
+        en = "Suspended {0}",
+        ja = "休止 {0}",
+    )
+
+    /** 熔断徽章文案。 */
+    fun renderOpenTombstoneBadge(count: Int): String = fill(renderOpenTombstoneBadgeFormat, count)
 
     /** 「Mod 运行时」总闸（RT2，默认开；会话构造期参数，改完重开一局生效）。 */
     val modRuntimeTitle: String = tr(
@@ -1776,17 +1943,16 @@ class SettingsStrings private constructor(
      * 版本逐字节相同。
      */
     val modRuntimeHint: String = tr(
-        zh = "默认开。开启后，随包内置的 Mod 会在开局时装载；启用中的 Mod 数据会随存档保存成同名的 Mod 数据文件（和存档放在一起）。" +
-            "没有安装任何 Mod 时，游戏照常运行、内容不变。关掉后回到完全不用 Mod 运行时的状态。" +
-            "改这一项后要重开一局才生效。",
-        en = "On by default. When on, Mods shipped with the app are loaded at game start; data from active Mods " +
-            "is saved next to your saves as a same-name Mod data file. With no Mods installed the game runs as " +
-            "usual and game content stays unchanged. Turn it off to go back to a build with no Mod runtime at " +
-            "all. Takes effect after the game restarts.",
-        ja = "既定はオン。オンにすると、同梱の Mod は起動時に読み込まれ、有効な Mod のデータはセーブと同名の " +
-            "Mod データファイルとして保存されます（セーブの隣）。Mod が入っていない場合もゲームは通常どおり動作し、" +
-            "内容は変わりません。オフにすると Mod ランタイムを一切使わない状態に戻ります。" +
-            "変更後はゲームの再起動が必要です。",
+        zh = "默认开启。开启后，随应用提供的 Mod 会在重新开始一局时装载。已启用 Mod 的数据会随存档一起保存，并以单独文件存放。",
+        en = "On by default. When on, Mods shipped with the app are loaded when you start a new game; " +
+            "data from active Mods is saved next to your saves as a same-name Mod data file. With no " +
+            "Mods installed the game runs as usual and game content stays unchanged. Turn it off to go " +
+            "back to a build with no Mod runtime at all. Takes effect when you start a new game.",
+        ja = "既定はオン。オンにすると、同梱の Mod は新しいゲームを開始したときに読み込まれ、" +
+            "有効な Mod のデータはセーブと同名の Mod データファイルとして保存されます（セーブの隣）。" +
+            "Mod が入っていない場合もゲームは通常どおり動作し、内容は変わりません。" +
+            "オフにすると Mod ランタイムを一切使わない状態に戻ります。" +
+            "変更後は新しくゲームを始めてから反映されます。",
     )
 
     // -----------------------------------------------------------------
@@ -1804,7 +1970,7 @@ class SettingsStrings private constructor(
 
     /** 诊断卡说明：只读、可复制、不改设置。 */
     val modDiagnosticsHint: String = tr(
-        zh = "只读摘要，反馈问题时可以复制出来。这里不会改动任何设置。",
+        zh = "这里只显示 Mod 运行情况，不会修改任何设置。遇到问题时，可以复制这些信息发给开发者。",
         en = "A read-only summary you can copy when reporting a problem. Nothing here changes your settings.",
         ja = "読み取り専用の要約です。不具合報告の際にコピーしてください。ここでは設定は変更されません。",
     )
@@ -1825,30 +1991,30 @@ class SettingsStrings private constructor(
 
     /** 摘要行：总闸开。 */
     val modDiagnosticsGateOn: String = tr(
-        zh = "总闸：开",
+        zh = "总开关：已开启",
         en = "Runtime: on",
         ja = "ランタイム：オン",
     )
 
     /** 摘要行：总闸关。 */
     val modDiagnosticsGateOff: String = tr(
-        zh = "总闸：关",
+        zh = "总开关：已关闭",
         en = "Runtime: off",
         ja = "ランタイム：オフ",
     )
 
     /** 摘要行：本局引擎实例里 Mod 运行时已生效（接缝槽命中）。 */
     val modDiagnosticsSessionOn: String = tr(
-        zh = "本局 Mod 运行时：已生效",
+        zh = "当前游戏中的 Mod：已生效",
         en = "Mod runtime in this session: active",
         ja = "今回の Mod ランタイム：有効",
     )
 
     /** 摘要行：本局未装配（总闸关，或设置刚改还没重开）。 */
     val modDiagnosticsSessionOff: String = tr(
-        zh = "本局 Mod 运行时：未生效（重开一局后按总闸生效）",
-        en = "Mod runtime in this session: not active (restart the game to apply the switch)",
-        ja = "今回の Mod ランタイム：無効（ゲームを再起動すると反映されます）",
+        zh = "当前游戏中的 Mod：尚未生效（重新开始一局后会按总开关设置启用）",
+        en = "Mod runtime in this session: not active (starting a new game applies the master switch)",
+        ja = "今回の Mod ランタイム：無効（新しいゲームを始めるとマスタースイッチの設定どおりに有効になります）",
     )
 
     /** 摘要行：Mod 计数（安装 / 启用 / manifest 读不出）。 */
@@ -1886,8 +2052,9 @@ class SettingsStrings private constructor(
 
     /** 导出卡说明：只读、离线、可整段贴给作者，且明说不含值本体。 */
     val modDiagnosticExportHint: String = tr(
-        zh = "生成一份只读的本机 Mod 诊断快照（不联网、不改设置）。反馈问题时整段复制给作者：" +
-            "装了什么、哪一步失败、两把总闸是什么状态都在里面。快照不含设置值与存储值。",
+        zh = "生成一份只读的 Mod 诊断记录，保存在本机。此操作不会联网，也不会修改设置。" +
+            "遇到问题时，请将完整记录发给作者：记录中写明了装了哪些扩展、失败发生在哪一步，" +
+            "以及两个总开关的状态；快照不包含设置值与存储值。",
         en = "Builds a read-only, offline Mod diagnostic snapshot (no network, no setting changes). " +
             "Copy the whole thing when reporting a problem: what is installed, where loading failed, " +
             "and the state of both gates. It contains no setting or storage values.",
@@ -1905,7 +2072,7 @@ class SettingsStrings private constructor(
 
     /** 快照弹窗说明：等宽只读 + 复制口径，且明说不含值本体。 */
     val modDiagnosticDialogHint: String = tr(
-        zh = "只读文本，可全选或点「复制全部」贴给作者。不含设置值与存储值。",
+        zh = "这是只读文本。你可以全选，或点击「复制全部」后发给作者。内容不包含设置值和存档数据。",
         en = "Read-only text. Select it or tap \"Copy all\" to share with the author. " +
             "No setting or storage values.",
         ja = "読み取り専用のテキストです。全選択するか「すべてコピー」で作者に共有してください。" +
@@ -1934,7 +2101,7 @@ class SettingsStrings private constructor(
 
     /** 概览卡说明：只读、默认收起、展开才出技术读数（玩家面只留「谁在跑 / 谁没起来」）。 */
     val modRuntimeOverviewHint: String = tr(
-        zh = "只读读数，默认收起：展开可看每个 Mod 的耗时、存储与注册面。",
+        zh = "这里只显示运行信息，默认收起。展开后可以查看每个 Mod 的运行耗时、数据占用和注册项目。",
         en = "Read-only, collapsed by default. Expand for each mod's timing, storage and registered faces.",
         ja = "読み取り専用・既定は折りたたみ。展開すると各 Mod の所要時間・ストレージ・登録面を表示します。",
     )
@@ -2001,7 +2168,7 @@ class SettingsStrings private constructor(
 
     /** 慢处理器格式：次数 + 判定阈值毫秒。 */
     private val modRuntimeOverviewSlowFormat: String = tr(
-        zh = "慢处理器：{0} 次（单次超过 {1} ms）",
+        zh = "运行较慢的处理：{0} 次（单次耗时超过 {1} ms）",
         en = "Slow handlers: {0} (over {1} ms each)",
         ja = "低速ハンドラ：{0} 件（1 回 {1} ms 超）",
     )
@@ -2089,7 +2256,7 @@ class SettingsStrings private constructor(
      * 也不出现包标识/存储格式等内部术语 —— 这是玩家可见文案。
      */
     val modRuntimeOverviewStorageOver: String = tr(
-        zh = "⚠ 存储数据量偏大，可能让存档变大；建议作者检查写入的数据量。",
+        zh = "⚠ Mod 保存的数据较多，可能会增加存档体积。建议联系作者检查是否保存了过多数据。",
         en = "⚠ This mod stores a lot of data, which may make saves larger. " +
             "Consider asking the author to check how much it writes.",
         ja = "⚠ 保存データが多いため、セーブが大きくなる可能性があります。" +
@@ -2120,24 +2287,29 @@ class SettingsStrings private constructor(
     // 一次性完成，所以文案必须写清「改完重开一局」，与总闸 / 装载优先级同口径。
     // -----------------------------------------------------------------
 
-    /** 「已安装的 Mod」列表卡标题。 */
+    /** 「已安装的 Mod」列表卡标题（含扩展插件：代码包与 ERB 包同列，来源标签区分）。 */
     val modManageTitle: String = tr(
-        zh = "已安装的 Mod",
-        en = "Installed mods",
-        ja = "インストール済み Mod",
+        zh = "已安装的 Mod 与扩展插件",
+        en = "Installed mods & extensions",
+        ja = "インストール済み Mod と拡張プラグイン",
     )
 
-    /** 列表说明：逐个开关的语义 + 重开一局生效。 */
+    /** 列表说明：逐个开关的语义 + 重开一局生效 + 扩展插件的来源纪律。 */
     val modManageHint: String = tr(
-        zh = "逐个开关：停用 = 下次启动不装载这个 Mod，存档里的 Mod 数据保留，随时能再启用。" +
-            "点条目展开详情，导入包可以在这里卸载。改完要重开一局才生效。",
+        zh = "可以逐个开关每个 Mod：停用后，下次启动游戏不会装载它，存档里的 Mod 数据保留，随时能再启用。" +
+            "点击条目展开详情，导入的包可以在这里卸载。改动要重开一局才生效。" +
+            "带本机可执行代码的「扩展插件」只由移植组或受信任作者提供，装之前先确认来源。",
         en = "Toggle each mod: off means it is not loaded on the next launch. Its Mod data " +
             "stays in your saves, so you can turn it back on any time. Tap an entry for " +
-            "details; imported packs can be uninstalled here. Restart the game to apply.",
+            "details; imported packs can be uninstalled here. Restart the game to apply. " +
+            "Extensions that carry executable code are provided only by the port team or " +
+            "trusted authors — check the source before installing.",
         ja = "Mod ごとにオン・オフできます。オフにすると次回起動時に読み込まれません。" +
             "セーブの Mod データは残るので、いつでも戻せます。" +
             "項目をタップすると詳細が開き、インポートしたパックはここで削除できます。" +
-            "変更はゲーム再起動後に反映されます。",
+            "変更はゲーム再起動後に反映されます。" +
+            "実行コードを含む「拡張プラグイン」は移植開発チームまたは信頼された作者のみが提供します。" +
+            "導入前に提供元を確認してください。",
     )
 
     /**
@@ -2154,14 +2326,19 @@ class SettingsStrings private constructor(
      *   热通知，不是立即生效（Lane CS 用例 `ModSettingsHotTakeEffectEndToEndTest` 钉住）。
      */
     val modManageTakeEffectHint: String = tr(
-        zh = "生效时机（一次说清）：逐个开关、卸载 → 下次进入游戏时生效，本局不变；" +
-            "改过源文件后点「重新编译」→ 编完后重开一局生效；" +
-            "Mod 设置 → 保存后回到游戏、下一次回合推进时生效，不用重开。",
-        en = "When changes take effect: toggling a mod or uninstalling → next time you enter the " +
-            "game (this session keeps running as-is); tapping Recompile after editing sources → " +
+        zh = "生效时机（一次说清）：卸载口上包 → 盘上文件即刻删除，本局下一回合起不再使用，无需重进游戏；" +
+            "Mod 开关、卸载非口上包 → 下次进入游戏时生效，本局不受影响；" +
+            "改过源文件后点「重新编译」→ 编完重开一局生效；" +
+            "Mod 设置 → 保存后回到游戏，下一次回合推进时生效，不用重开。",
+        en = "When changes take effect: uninstalling a kojo pack → files are removed at once " +
+            "and it stops being used from the next turn of this session, no re-entry needed; " +
+            "toggling a mod or uninstalling a non-kojo pack → next time you enter the game " +
+            "(this session keeps running as-is); tapping Recompile after editing sources → " +
             "restart the game once it finishes; mod settings → apply at the next turn boundary " +
             "after you return to the game, no restart needed.",
-        ja = "反映タイミング：Mod のオン・オフやアンインストール → 次回ゲームを開始したとき" +
+        ja = "反映タイミング：口上パックのアンインストール → ファイルはすぐに削除され、" +
+            "今回のプレイでも次のターンから使われません（ゲーム再入場は不要）。" +
+            "Mod のオン・オフや口上以外のパックのアンインストール → 次回ゲームを開始したとき" +
             "（今回のプレイ中は変わりません）。ソースを編集して「再コンパイル」→ 完了後に" +
             "ゲームを再起動。Mod 設定 → 保存後にゲームへ戻り、次のターン進行時に反映" +
             "（再起動不要）。",
@@ -2169,7 +2346,7 @@ class SettingsStrings private constructor(
 
     /** 列表为空时的提示。 */
     val modManageEmpty: String = tr(
-        zh = "还没有安装任何 Mod。",
+        zh = "目前还没有安装 Mod。",
         en = "No mods installed yet.",
         ja = "まだ Mod がインストールされていません。",
     )
@@ -2196,7 +2373,7 @@ class SettingsStrings private constructor(
 
     /** 筛选后没有任何匹配时的说明（与 [modManageEmpty] 的「一个都没装」分开）。 */
     val modManageFilterEmpty: String = tr(
-        zh = "没有匹配的 Mod。换个关键词，或把来源筛选切回「全部」。",
+        zh = "没有找到符合条件的 Mod。请更换关键词，或将来源筛选改回「全部」。",
         en = "No matching mods. Try another keyword, or switch the source filter back to All.",
         ja = "一致する Mod がありません。キーワードを変えるか、入手元フィルタを「すべて」に戻してください。",
     )
@@ -2214,7 +2391,7 @@ class SettingsStrings private constructor(
 
     /** 有包读不出来时的小字前缀（后面由界面拼文件名列表）。 */
     val modManageBrokenPrefix: String = tr(
-        zh = "读不出来的包（可重新导入覆盖修复）：",
+        zh = "无法读取的扩展包（可以重新导入以覆盖修复）：",
         en = "Unreadable packs (re-import to fix): ",
         ja = "読み込めないパック（再インポートで修復できます）：",
     )
@@ -2249,7 +2426,7 @@ class SettingsStrings private constructor(
 
     /** 写启停状态失败（只读存储 / 目录不可写）时的提示。 */
     val modManageToggleFailed: String = tr(
-        zh = "没法保存这个 Mod 的启停状态，请检查存储空间或应用存储权限。",
+        zh = "无法保存 Mod 的启用状态，请检查手机存储空间或应用存储权限。",
         en = "Could not save this mod's on/off state. Check free space or app storage permission.",
         ja = "この Mod の有効・無効を保存できません。空き容量か保存権限を確認してください。",
     )
@@ -2303,8 +2480,7 @@ class SettingsStrings private constructor(
 
     /** 小节说明：列出什么、什么时候生效、撤销的边界（本局不中途卸载）。 */
     val modTrustHint: String = tr(
-        zh = "列出带有已编译代码产物的包。信任后，游戏下次装载时才会运行它的代码；" +
-            "未信任的包不装载。撤销只删信任记录，本局已经跑起来的代码不会中途卸载。",
+        zh = "这里列出包含可运行代码的第三方扩展包。授予信任后，该扩展包的代码才会在下次启动游戏时运行。",
         en = "Lists packs with compiled code artifacts (.mod under code/). A pack's code runs " +
             "only after you trust it and the game loads it next time; untrusted packs are not " +
             "loaded. Revoking trust only deletes the trust record — code already running in this " +
@@ -2316,9 +2492,8 @@ class SettingsStrings private constructor(
 
     /** 诚实风险说明：同一进程、没有沙箱、等同自行安装的应用内代码；只信任了解来源的包。 */
     val modTrustHonestNote: String = tr(
-        zh = "请注意：这些代码与游戏在同一个进程里运行，没有沙箱隔离，会继承应用已有的全部权限" +
-            "（读写存储、网络等）；风险等同你自行安装的应用内代码，崩溃会带走整局游戏。" +
-            "只信任你了解来源的包。",
+        zh = "安全提醒：这些代码会与游戏在同一个进程中运行，没有沙箱隔离，拥有与应用相同的全部权限。" +
+            "风险等同于你自行安装的代码，一旦出错，崩溃会带走整局游戏。请只信任你了解来源的包。",
         en = "Warning: this code runs in the same process as the game, with no sandbox. It " +
             "inherits every permission the app already has (storage, network, and so on). The " +
             "risk is the same as installing in-app code yourself, and a crash can take down the " +
@@ -2380,7 +2555,7 @@ class SettingsStrings private constructor(
 
     /** 信任标记写 / 删失败时的提示。 */
     val modTrustWriteFailed: String = tr(
-        zh = "没能更新信任记录，请检查存储空间或应用存储权限。",
+        zh = "无法保存信任设置，请检查手机存储空间或应用存储权限。",
         en = "Could not update the trust record. Check free space or app storage permission.",
         ja = "信頼記録を更新できませんでした。空き容量か保存権限を確認してください。",
     )
@@ -2398,9 +2573,9 @@ class SettingsStrings private constructor(
 
     /** 二次确认正文：说明风险来源（同进程 / 无沙箱 / 等同自行安装 / 崩溃带走整局）。 */
     private val modTrustConfirmBodyFormat: String = tr(
-        zh = "「{0}」是别人编译好的代码。信任后，它会在下次进入游戏时与游戏在同一个进程里运行：" +
-            "没有沙箱隔离、继承应用已有的权限，风险等同你自行安装的应用内代码，崩溃会带走整局。" +
-            "只在你了解它的来源时继续。",
+        zh = "「{0}」包含由他人编译的代码。信任后，这些代码会在下次启动游戏时与游戏在同一个进程中运行：" +
+            "没有沙箱隔离，拥有与应用相同的权限；风险等同于你自行安装的代码，一旦出错，崩溃会带走整局游戏。" +
+            "请只在你了解它的来源时继续。",
         en = "\"{0}\" is code compiled by someone else. Once trusted, it runs alongside the " +
             "game on the next launch: same process, no sandbox, inheriting the app's permissions. " +
             "The risk is the same as installing in-app code yourself, and a crash can take down " +
@@ -2430,7 +2605,7 @@ class SettingsStrings private constructor(
 
     /** 撤销确认正文：删标记 + 下次装载回待确认 + 本局已装载的代码不中途卸载。 */
     private val modTrustRevokeConfirmBodyFormat: String = tr(
-        zh = "「{0}」的信任记录会被删除，下次进入游戏时它回到「未信任」，必须重新确认才会运行。" +
+        zh = "将删除「{0}」的信任记录。下次启动游戏时，它会恢复为「未信任」状态；再次运行前，需要重新确认。" +
             "本局已经装载的代码不会中途卸载。",
         en = "\"{0}\" will lose its trust record. The next time you enter the game it goes back " +
             "to untrusted and must be confirmed again before it runs. Code already loaded in " +
@@ -2445,7 +2620,7 @@ class SettingsStrings private constructor(
 
     /** 确认信任成功的 toast。 */
     private val modTrustGrantedFormat: String = tr(
-        zh = "已信任「{0}」，下次进入游戏时生效。",
+        zh = "已信任「{0}」，下次启动游戏时生效。",
         en = "Trusted \"{0}\". It will run the next time you enter the game.",
         ja = "「{0}」を信頼しました。次回ゲーム開始時に反映されます。",
     )
@@ -2455,7 +2630,7 @@ class SettingsStrings private constructor(
 
     /** 撤销信任成功的 toast：标记已删，下次装载会重新要求确认。 */
     private val modTrustRevokedFormat: String = tr(
-        zh = "已撤销「{0}」的信任，信任记录已删除，下次装载会重新要求确认。",
+        zh = "已撤销对「{0}」的信任并删除信任记录。下次装载时，需要重新确认。",
         en = "Revoked trust for \"{0}\". The trust record is deleted; the next load will ask again.",
         ja = "「{0}」の信頼を取り消しました。信頼記録を削除したので、次回読み込み時に再確認します。",
     )
@@ -2479,7 +2654,7 @@ class SettingsStrings private constructor(
 
     /** 小节说明：本卡读数 + 本卡总闸开关；信任变更在下方「第三方代码包」卡操作。 */
     val modCodeOverviewHint: String = tr(
-        zh = "读数：列出本机已落地的代码产物与信任状态；装载总开关就在本卡，信任变更在下方卡片操作。",
+        zh = "这里显示本机已安装的第三方代码包及其信任状态。上方开关控制是否装载代码包；下方可以管理各个包的信任状态。",
         en = "Readout: lists the code artifacts already on this device and their trust state. " +
             "The master switch is on this card; trust changes are handled in the card below.",
         ja = "読み取り：端末に配置済みのコード成果物と信頼状態を一覧します。" +
@@ -2488,14 +2663,14 @@ class SettingsStrings private constructor(
 
     /** 总闸开：已信任的包会在下次装载时运行其代码。 */
     val modCodeOverviewGateOn: String = tr(
-        zh = "总开关：已开启 — 已信任的代码包会在下次装载时运行。",
+        zh = "总开关：已开启。已信任的代码包会在下次启动游戏时运行。",
         en = "Master switch: on — trusted packs will run on the next load.",
         ja = "マスタースイッチ：オン — 信頼済みのコードパックは次回の読み込み時に実行されます。",
     )
 
     /** 总闸关：必须明说不会装载任何第三方代码（防「空表 = 没装」误读）。 */
     val modCodeOverviewGateOff: String = tr(
-        zh = "总开关：未开启 — 不会装载任何第三方代码，本机的代码包都不会被运行。",
+        zh = "总开关：已关闭。不会装载或运行任何第三方代码包。",
         en = "Master switch: off — no third-party code is loaded, so none of the packs on this " +
             "device run.",
         ja = "マスタースイッチ：オフ — サードパーティ製コードは一切読み込まれません。" +
@@ -2511,7 +2686,7 @@ class SettingsStrings private constructor(
 
     /** 读盘失败：照「缺数据显式 —」口径，不静默显示成 0 个包。 */
     val modCodeOverviewUnreadable: String = tr(
-        zh = "没能读取代码产物目录：体积与信任状态显示为「—」。请检查存储空间或应用存储权限。",
+        zh = "无法读取代码包目录，暂时给不出大小与信任状态，页面上显示为「—」。请检查手机剩余空间或应用的存储权限。",
         en = "Could not read the code artifact directory. Size and trust state are shown as " +
             "\"—\". Check free space or app storage permission.",
         ja = "コード成果物ディレクトリを読み取れませんでした。サイズと信頼状態は「—」と表示されます。" +
@@ -2547,7 +2722,7 @@ class SettingsStrings private constructor(
 
     /** 总闸开关行说明：要二次确认、下次进入游戏生效、关掉后本机一个包都不跑。 */
     val modCodeLoaderSwitchHint: String = tr(
-        zh = "开启需要二次确认；下次进入游戏才生效，关闭后本机代码包都不会运行。",
+        zh = "开启时需要再次确认，并在下次启动游戏后生效。关闭后，本机所有第三方代码包都不会运行。",
         en = "Turning it on needs a second confirmation. It takes effect the next time the game " +
             "starts; when off, no code pack on this device runs.",
         ja = "オンにするにはもう一度確認が必要です。次回ゲーム起動時から有効になり、" +
@@ -2562,10 +2737,9 @@ class SettingsStrings private constructor(
      * 玩家也该看得见自己放弃了什么。卡与弹窗渲染同一份文案，不复制句子。
      */
     val modCodeLoaderRiskNotice: String = tr(
-        zh = "还有四件事本应用做不到，请先知道：代码包可能夹带恶意代码，本应用不检查也不拦截；" +
-            "关掉总闸或卸载后，已载入的类与占用的内存不保证立即释放；" +
-            "不同编译器版本编出的包不保证兼容，可能装载失败；" +
-            "代码包之间不保证能互相调用，互通只能走运行时服务接口。",
+        zh = "安全提醒：下面四件事本应用做不到，请先知道。第三方代码包可能包含恶意代码，应用不会检查也不会拦截；" +
+            "关闭总闸或卸载后，已经装载的类和它占用的内存不保证立即释放；用不同编译器版本做出的包不保证兼容，" +
+            "可能装载失败；包与包之间也不保证能互相调用。请只启用你信任来源的代码包。",
         en = "Four things this app cannot do, so you know up front: a code pack may carry " +
             "malicious code, and this app neither inspects nor blocks it; after you turn the " +
             "gate off or uninstall, loaded classes and the memory they hold are not guaranteed " +
@@ -2589,9 +2763,9 @@ class SettingsStrings private constructor(
 
     /** 二次确认正文：同进程同权限无沙箱 / 只在了解来源时开 / 下次进入游戏才生效。 */
     val modCodeLoaderConfirmBody: String = tr(
-        zh = "第三方代码包会以与本应用相同的权限、在同一进程内运行，没有沙箱隔离；" +
-            "一旦它出错，崩溃会带走整局游戏。请只在了解代码来源时开启。" +
-            "开关要下次进入游戏时才生效，本局不受影响，已加载的代码包也不会被卸载。",
+        zh = "第三方代码包会在与本应用相同的进程中运行，拥有相同的权限，且没有沙箱隔离。一旦出错，" +
+            "崩溃会带走整局游戏。请只在了解代码来源时开启。此开关下次进入游戏时才生效，本局不受影响，" +
+            "已经装载的代码包也不会中途卸载。",
         en = "Third-party code packs run in this app's own process with the same permissions and " +
             "no sandbox. If one misbehaves, the crash can take down the whole game session. " +
             "Only turn this on if you know where the code comes from. The switch takes effect the " +
@@ -2613,7 +2787,7 @@ class SettingsStrings private constructor(
 
     /** 总闸没写进盘时的红字：明说设置没生效，不静默当成功。 */
     val modCodeLoaderWriteFailed: String = tr(
-        zh = "开关没能保存成功，设置没有生效。请稍后再试。",
+        zh = "无法保存此设置，修改没有生效。请稍后重试。",
         en = "Could not save the switch, so the setting did not change. Please try again.",
         ja = "スイッチを保存できず、設定は反映されませんでした。もう一度お試しください。",
     )
@@ -2634,35 +2808,35 @@ class SettingsStrings private constructor(
 
     /** 代码态：总闸开着、已信任、身份完好 ⇒ 下次装载就运行。 */
     val modCodeStateEnabled: String = tr(
-        zh = "已启用（下次装载时运行）",
+        zh = "已启用（下次启动游戏时运行）",
         en = "enabled (runs on the next load)",
         ja = "有効（次回の読み込み時に実行されます）",
     )
 
     /** 代码态：运行总闸关着 ⇒ 本机任何第三方代码都不会跑，不是这个包单独的问题。 */
     val modCodeStateGateOff: String = tr(
-        zh = "未开启（运行总开关关着，不会运行）",
+        zh = "未运行（第三方代码总开关已关闭）",
         en = "off (the runtime master switch is off, so nothing runs)",
         ja = "オフ（実行のマスタースイッチが切れているため実行されません）",
     )
 
     /** 代码态：盘上有代码产物但玩家还没信任 ⇒ 信任后下次装载才跑。 */
     val modCodeStateUntrusted: String = tr(
-        zh = "待信任（信任后下次装载才运行）",
+        zh = "尚未信任（确认信任后，下次启动游戏时运行）",
         en = "waiting for trust (runs after you trust it, on the next load)",
         ja = "信頼待ち（信頼すると次回の読み込み時に実行されます）",
     )
 
     /** 代码态：代码身份信息坏了 ⇒ 改总闸 / 补信任都救不回来，只能重新导入这个包。 */
     val modCodeStateCorrupt: String = tr(
-        zh = "身份信息损坏（改开关或补信任都没用，需要重新导入这个包）",
+        zh = "代码包信息已损坏。修改开关或重新授予信任都无法修复，请重新导入此包。",
         en = "identity data damaged (toggling settings or trusting it will not help; import this pack again)",
         ja = "身元情報が壊れています（スイッチや信頼では直りません。このパックを再インポートしてください）",
     )
 
     /** 代码态：盘上还留着多份代码版本 ⇒ 装载端拒绝猜版本，重新导入会自动清成只留最新的一份。 */
     val modCodeStateMultipleVersions: String = tr(
-        zh = "多版本残留（装载时不会运行，重新导入这个包会自动只留最新的一份）",
+        zh = "检测到同一代码包的多个版本，暂时无法运行。重新导入后会自动保留最新版本。",
         en = "multiple versions left over (it will not run when loaded; import this pack again " +
             "to keep only the newest)",
         ja = "複数バージョンが残存（読み込み時は実行されません。このパックを再インポートすると" +
@@ -2671,7 +2845,7 @@ class SettingsStrings private constructor(
 
     /** 代码态：包要求的引擎比本机新 ⇒ 装载闸拒载，改开关 / 补信任都救不回来，只能更新应用。 */
     val modCodeStateEngineTooOld: String = tr(
-        zh = "需要更新引擎（这个包要求的引擎比本机新，更新应用后再试）",
+        zh = "当前应用版本过旧，无法运行此代码包。请先更新应用。",
         en = "engine update needed (this pack requires a newer engine; update the app and retry)",
         ja = "エンジンの更新が必要（このパックは本機より新しいエンジンを要求しています。" +
             "アプリを更新してから再試行してください）",
@@ -2688,7 +2862,7 @@ class SettingsStrings private constructor(
 
     /** 缺数据：本次启动还没有任何装载结论（总闸关 / 设置页在装配前打开 / 本次没跑到该包）。 */
     val modCodeLoadUnknown: String = tr(
-        zh = "—（本次启动还没有装载记录）",
+        zh = "—（本次启动尚无装载记录）",
         en = "— (no load recorded this launch)",
         ja = "—（今回の起動では読み込み記録がありません）",
     )
@@ -2698,7 +2872,7 @@ class SettingsStrings private constructor(
 
     /** 本次装载未生效：本行只说结论，具体原因见诊断导出（不在这里猜原因）。 */
     val modCodeLoadSkipped: String = tr(
-        zh = "本次未装载（原因见诊断导出）",
+        zh = "本次没有装载（具体原因请查看诊断记录）",
         en = "not loaded this launch (see the diagnostics export for why)",
         ja = "今回の読み込みは未反映（理由は診断エクスポートを参照）",
     )
@@ -2711,14 +2885,14 @@ class SettingsStrings private constructor(
      * 把待信任压进「原因见诊断导出」，等于把唯一能自救的结局指到一份导出文件上。
      */
     val modCodeLoadNeedsTrust: String = tr(
-        zh = "还没信任这个包，本次未装载（在「信任这个包」里授予即可）",
-        en = "not trusted yet, so it was not loaded (grant it with \"trust this pack\")",
+        zh = "此包尚未获得信任，因此本次没有装载。请在「信任此包」中确认。",
+        en = "not trusted yet, so it was not loaded (grant it with \"Trust this pack\")",
         ja = "まだ信頼されていないため今回の読み込みは未反映（「このパックを信頼」で許可できます）",
     )
 
     /** 引擎太旧结论的版本缺口句式：包要求的引擎版本 + 本机版本（版本号不算内部术语）。 */
     private val modCodeLoadEngineTooOldFormat: String = tr(
-        zh = "该包要求引擎 v{0}，本机 v{1}，请更新应用后再试",
+        zh = "此包需要引擎 v{0}，当前版本为 v{1}。请更新应用后重试。",
         en = "this pack requires engine v{0}; this build is v{1} — update the app and retry",
         ja = "このパックはエンジン v{0} が必要です（本機は v{1}）。アプリを更新してから再試行してください",
     )
@@ -2726,6 +2900,44 @@ class SettingsStrings private constructor(
     /** 引擎太旧结论（[required] 包要求的引擎版本，[current] 本机引擎版本）。 */
     fun modCodeLoadEngineTooOld(required: Int, current: Int): String =
         fill(modCodeLoadEngineTooOldFormat, required, current)
+
+    // -----------------------------------------------------------------
+    // 第三方代码包概览的「声明能力」（路 B S4）：dex 包内 manifest.json 自述的 permissions，
+    // **只登记不强制**——本端不据此拒载、不降级、不改装载结论，只把作者写了什么显示出来。
+    // 读不到（没产物 / 坏 zip）显示破折号；读到了但没写显示「未声明（本端只登记、不强制）」；
+    // 认不得的名字原样保留（前向兼容：新引擎才认识的名字在老引擎上只多一句未识别说明）。
+    // -----------------------------------------------------------------
+
+    /** 声明能力行标签（与 [modCodePermissionsValue] 组合成「标签：值」句式）。 */
+    val modCodePermissionsLabel: String = tr(
+        zh = "声明能力",
+        en = "declared capabilities",
+        ja = "宣言された権限",
+    )
+
+    /** 读到了包内元数据但没写 permissions：显式说明「只登记、不强制」，别让玩家当成授权状态。 */
+    val modCodePermissionsNone: String = tr(
+        zh = "未声明所需能力（这里只记录声明，不会限制代码行为）",
+        en = "none declared (recorded only, not enforced)",
+        ja = "宣言なし（記録のみ・強制しません）",
+    )
+
+    /** 读不到包内元数据（没产物 / 坏 zip / 闸拒绝）：照缺数据口径显示破折号，不猜内容。 */
+    val modCodePermissionsUnreadable: String = tr(
+        zh = "—（无法读取包内信息）",
+        en = "— (cannot read the pack's metadata)",
+        ja = "—（パック内メタデータを読み取れません）",
+    )
+
+    /** 认不得的名字原文（前向兼容：只展示、不拒载；[names] 已用 [listSeparator] 拼好）。 */
+    private val modCodePermissionsUnknownFormat: String = tr(
+        zh = "{0}（未识别，原样保留）",
+        en = "{0} (unrecognized, kept as declared)",
+        ja = "{0}（未認識・宣言どおり保持）",
+    )
+
+    /** 认不得的名字整串（[names] = 已拼接的原文清单）。 */
+    fun modCodePermissionsUnknown(names: String): String = fill(modCodePermissionsUnknownFormat, names)
 
     // -----------------------------------------------------------------
     // 家督继任（task-160 / Lane HB）：mod-family 手动继任面的玩家入口。
@@ -2738,7 +2950,7 @@ class SettingsStrings private constructor(
 
     /** 小节说明：点了不会立刻变——回到游戏的下一个回合边界才兑现（与设置热通知同拍）。 */
     val modHeirHint: String = tr(
-        zh = "手动指定仅对本局有效：回到游戏后，下一个回合边界生效。",
+        zh = "手动指定的继任者只在当前这一局有效。返回游戏后，会在下一个回合开始时生效。",
         en = "Manual picks apply to this session only; they take effect at the next turn " +
             "boundary after you return to the game.",
         ja = "手動指定はこのセッション内でのみ有効です。ゲームに戻って次のターン境界で反映されます。",
@@ -2861,7 +3073,7 @@ class SettingsStrings private constructor(
 
     /** 快照未就绪说明（本局还没有页边界回写过真值：刚进游戏 / 刚打开设置）。 */
     val modHeirUnavailable: String = tr(
-        zh = "尚未就绪：回到游戏推进一回合后再看。",
+        zh = "当前信息尚未准备好，请先回到游戏并推进一个回合，再来查看。",
         en = "Not ready yet: advance one turn in the game and check again.",
         ja = "まだ準備できていません。ゲームで1ターン進めてから確認してください。",
     )
@@ -2893,7 +3105,7 @@ class SettingsStrings private constructor(
 
     /** 不兼容警告：声明版本高于引擎，装配期会被版本门拒载。 */
     private val modVersionIncompatibleFormat: String = tr(
-        zh = "不兼容（需要 API v{0}，引擎 v{1}）",
+        zh = "版本不兼容（需要 API v{0}，当前引擎为 v{1}）",
         en = "Incompatible (needs API v{0}, engine v{1})",
         ja = "非対応（API v{0} が必要、エンジンは v{1} まで）",
     )
@@ -2915,7 +3127,7 @@ class SettingsStrings private constructor(
 
     /** 启用被版本门挡住时的提示：不写 marker、直接说清要哪一版。 */
     private val modVersionEnableBlockedFormat: String = tr(
-        zh = "无法启用：这个 Mod 需要 API v{0}，引擎只到 v{1}。",
+        zh = "无法启用：此 Mod 需要 API v{0}，当前引擎最高支持 v{1}。",
         en = "Can't enable: this mod needs API v{0}, but the engine only provides v{1}.",
         ja = "有効にできません：この Mod は API v{0} を必要としますが、エンジンは v{1} までです。",
     )
@@ -2987,7 +3199,7 @@ class SettingsStrings private constructor(
      * 与「装载失败」是**两种不同读数**：这里只说盘面配对状态，不推断运行期能不能装载。
      */
     val modManageModulePaired: String = tr(
-        zh = "扩展包文件已就位（数据包已配对）",
+        zh = "扩展文件已安装，配套信息完整",
         en = "Pack file is in place (data pack paired)",
         ja = "拡張パックファイルあり（データパックは揃っています）",
     )
@@ -2998,7 +3210,7 @@ class SettingsStrings private constructor(
      * 与「装载失败」分开报：这是导入产物配对问题，重新导入即可修复，不是 mod 代码/声明出错。
      */
     val modManageModuleMissing: String = tr(
-        zh = "缺少扩展包文件（只有包信息，装载不会生效；重新导入可修复）",
+        zh = "缺少扩展文件。目前只有包信息，无法装载；请重新导入此包修复。",
         en = "Pack file is missing (pack info only, so it will not load; re-import to fix)",
         ja = "拡張パックファイルがありません（パック情報のみのため読み込まれません。再インポートで修復できます）",
     )
@@ -3018,7 +3230,7 @@ class SettingsStrings private constructor(
      * 不随启停变，也不含版本区间裁决（那是链接期的活）。
      */
     private val modMissingRequiresFormat: String = tr(
-        zh = "缺前置包：{0}（装上后重启生效）",
+        zh = "缺少依赖包：{0}（安装后重新启动游戏即可生效）",
         en = "Missing dependency: {0} (install it and restart)",
         ja = "前置パッケージが未導入：{0}（インストール後に再起動で有効）",
     )
@@ -3045,12 +3257,12 @@ class SettingsStrings private constructor(
 
     /** 卸载二次确认正文（点名要删哪些文件、能否恢复、原始文件不动）。 */
     private val modManageUninstallConfirmBodyFormat: String = tr(
-        zh = "要卸载「{0}」吗？会删除这个包的扩展包文件、包信息、源文件与停用状态，" +
-            "之后只能重新导入恢复；mods 目录里的原始文件不会删。",
-        en = "Uninstall \"{0}\"? This deletes its pack file, pack info, source files and the disabled state; " +
-            "the only way back is re-importing. The original files in the mods folder are kept.",
-        ja = "「{0}」をアンインストールしますか？拡張パックファイル、パック情報、ソースファイルと無効状態を削除します。" +
-            "元に戻すには再インポートが必要です。mods フォルダーの元ファイルは残ります。",
+        zh = "确定卸载「{0}」吗？卸载后会删除此包的扩展文件、包信息、源文件和启用状态。",
+        en = "Uninstall \"{0}\"? This deletes its pack file, pack info, source files and the enablement " +
+            "state; the only way back is re-importing. The original files in the mods folder are kept.",
+        ja = "「{0}」をアンインストールしますか？拡張パックファイル、パック情報、ソースファイルと" +
+            "有効／無効の状態を削除します。元に戻すには再インポートが必要です。" +
+            "mods フォルダーの元ファイルは残ります。",
     )
 
     /** 卸载二次确认正文（[modName] 为标题）。 */
@@ -3059,7 +3271,7 @@ class SettingsStrings private constructor(
 
     /** 卸载失败提示（文件被占用 / 权限不足）。 */
     private val modManageUninstallFailedFormat: String = tr(
-        zh = "卸载「{0}」失败，有文件删不掉，请检查存储权限。",
+        zh = "卸载「{0}」失败：部分文件无法删除，请检查应用存储权限。",
         en = "Could not uninstall \"{0}\"; some files could not be deleted. Check storage permission.",
         ja = "「{0}」の削除に失敗しました。削除できないファイルがあります。保存権限を確認してください。",
     )
@@ -3080,14 +3292,14 @@ class SettingsStrings private constructor(
 
     /** 内置 Mod 不提供卸载入口的说明。 */
     val modManageUninstallBuiltin: String = tr(
-        zh = "内置 Mod 随游戏本体提供，不能在设置页卸载。",
+        zh = "这是随游戏提供的内置 Mod，无法在设置页面卸载。",
         en = "Built-in mods ship with the game and cannot be uninstalled here.",
         ja = "内蔵 Mod は本体に含まれるため、ここでは削除できません。",
     )
 
     /** 卸载确认对话框里的影响预览小标题。 */
     val modUninstallImpactHeading: String = tr(
-        zh = "卸载会一并删除：",
+        zh = "卸载时将一并删除以下内容：",
         en = "Uninstalling also deletes:",
         ja = "アンインストールで以下も削除されます：",
     )
@@ -3184,7 +3396,7 @@ class SettingsStrings private constructor(
 
     /** 点击「重试装载」后的等待提示（请求在下个回合边界由会话执行）。 */
     val modManageRetryQueued: String = tr(
-        zh = "已请求重试装载，下一回合边界生效；结果会刷新在这一行。",
+        zh = "已提交重新装载请求，将在下一个回合边界执行；完成后会更新此处的结果。",
         en = "Retry requested. It runs at the next turn boundary and the result updates on this line.",
         ja = "再読み込みを要求しました。次のターン境界で実行され、結果はこの行に反映されます。",
     )
@@ -3204,19 +3416,22 @@ class SettingsStrings private constructor(
 
     /** 卡顶说明：这卡只管导入的口上包，覆盖与启停的语义、生效时机一次说清。 */
     val kojoManageHint: String = tr(
-        zh = "这里只列从「口上导入」或口上市场装进来的口上包（与 Mod 列表分立）。" +
-            "开关 = 停用/启用该口上；卸载后该口上对本体的覆盖恢复为原版。改完要重开一局才生效。",
+        zh = "这里只显示通过「口上导入」或口上市场安装的口上包，与 Mod 列表分开管理。" +
+            "开关 = 停用/启用该口上（下次进入游戏生效）；卸载 = 盘上文件即刻删除，" +
+            "本局下一回合起不再使用，无需重进游戏。",
         en = "Only kojo packs imported from Kojo Import or the market are listed here (separate from " +
-            "the mod list). Toggle = disable/enable a pack; uninstalling restores the original lines " +
-            "it overrode. Restart the game to apply.",
+            "the mod list). Toggle = disable/enable a pack (applies next time you enter the game); " +
+            "uninstalling deletes its files immediately and it stops being used from the next turn " +
+            "of this session, no re-entry needed.",
         ja = "ここには「口上インポート」やマーケットから入れた口上パックだけを表示します" +
-            "（Mod 一覧とは別）。スイッチ＝パックの無効/有効。アンインストールすると" +
-            "上書きしていた本体の口上は元に戻ります。反映にはゲーム再起動が必要です。",
+            "（Mod 一覧とは別）。スイッチ＝パックの無効/有効（次回ゲーム開始時に反映）。" +
+            "アンインストールするとファイルは即時削除され、今回のプレイでも次のターンから" +
+            "使われません（ゲーム再入場は不要）。",
     )
 
     /** 列表为空时的提示（导引到导入入口）。 */
     val kojoManageEmpty: String = tr(
-        zh = "还没有导入任何口上包。用上方「口上导入」或口上市场添加。",
+        zh = "还没有导入口上包。可以使用上方的「口上导入」或前往口上市场添加。",
         en = "No kojo packs imported yet. Use Kojo Import above or the kojo market.",
         ja = "口上パックはまだありません。上の「口上インポート」か口上マーケットから追加できます。",
     )
@@ -3244,14 +3459,14 @@ class SettingsStrings private constructor(
 
     /** 展开面标题：被覆盖函数清单（无覆盖声明则整块不出）。 */
     val kojoManageOverrideListTitle: String = tr(
-        zh = "被覆盖的本体函数（装载时后装者生效）",
+        zh = "此包覆盖的游戏原有函数（后装入的包优先）",
         en = "Overridden original functions (later-installed packs win)",
         ja = "上書きされた本体関数（後から入れたものが有効）",
     )
 
     /** 无覆盖声明的展开说明（整块替代覆盖清单）。 */
     val kojoManageOverrideNone: String = tr(
-        zh = "本包没有声明覆盖本体函数。",
+        zh = "此包没有覆盖游戏原有函数。",
         en = "This pack does not override any original functions.",
         ja = "このパックは本体関数を上書きしていません。",
     )
@@ -3265,7 +3480,7 @@ class SettingsStrings private constructor(
 
     /** 卸载确认正文：{0} 口上显示名。覆盖恢复原版 + 设置一并删除要说明。 */
     val kojoManageUninstallConfirmFormat: String = tr(
-        zh = "卸载「{0}」？该口上对本体的覆盖将恢复为原版，本包设置与数据一并删除。",
+        zh = "确定卸载「{0}」吗？卸载后，此包对游戏原有内容的覆盖会恢复，本包的设置和数据也会一起删除。",
         en = "Uninstall \"{0}\"? The original lines it overrode will be restored, and this pack's " +
             "settings and data will be removed.",
         ja = "「{0}」を削除しますか？上書きしていた本体の口上は元に戻り、このパックの設定とデータも削除されます。",
@@ -3306,7 +3521,7 @@ class SettingsStrings private constructor(
 
     /** 重编按钮下的说明（何时用、源没变会跳过）。 */
     val modManageRecompileHint: String = tr(
-        zh = "改过这个包的源文件后点这里重编；源没变会自动跳过。",
+        zh = "修改此包的源文件后，点击这里重新编译。如果源文件没有变化，将自动跳过。",
         en = "Use this after editing this pack's source files; unchanged sources are skipped automatically.",
         ja = "このパックのソースを変更したらここで再コンパイルします。変更がなければ自動でスキップされます。",
     )
@@ -3327,7 +3542,7 @@ class SettingsStrings private constructor(
 
     /** 重编成功提示格式（{0} = Mod 标题；重开一局才生效）。 */
     private val modManageRecompileDoneFormat: String = tr(
-        zh = "已重新编译「{0}」，重开一局生效。",
+        zh = "「{0}」已重新编译，重新开始一局游戏后生效。",
         en = "Recompiled \"{0}\". Restart the game to apply.",
         ja = "「{0}」を再コンパイルしました。ゲームを再起動すると反映されます。",
     )
@@ -3337,7 +3552,7 @@ class SettingsStrings private constructor(
 
     /** 重编失败提示格式（{0} = Mod 标题，{1} = 失败原因；旧版本已保留）。 */
     private val modManageRecompileFailedFormat: String = tr(
-        zh = "「{0}」重新编译失败（已保留旧版本）：{1}",
+        zh = "「{0}」重新编译失败，旧版本已保留：{1}",
         en = "Could not recompile \"{0}\" (the previous version is kept): {1}",
         ja = "「{0}」の再コンパイルに失敗しました（以前の版は残っています）：{1}",
     )
@@ -3367,8 +3582,7 @@ class SettingsStrings private constructor(
      * 「下次重开一局生效」在热通知落地后已失真，这里与 [modManageTakeEffectHint] 同口径。
      */
     val modSettingHint: String = tr(
-        zh = "这些设置项由 Mod 作者声明，按包保存在本机（不写进存档）。保存后回到游戏，" +
-            "下一次回合推进时生效，不用重开。",
+        zh = "这些设置由 Mod 作者提供，会分别保存在本机，不会写入游戏存档。保存后返回游戏，下一回合生效。",
         en = "These settings are declared by the Mod author and saved per package on this device " +
             "(not inside save files). They apply at the next turn boundary after you return to " +
             "the game; no restart needed.",
@@ -3402,7 +3616,7 @@ class SettingsStrings private constructor(
 
     /** 保存失败提示（写盘失败；盘上原值保持不变）。 */
     val modSettingSaveFailed: String = tr(
-        zh = "设置保存失败，请检查存储空间后重试。",
+        zh = "设置保存失败，请检查手机存储空间后重试。",
         en = "Failed to save the setting. Check storage space and try again.",
         ja = "設定の保存に失敗しました。空き容量を確認して再試行してください。",
     )
@@ -3416,7 +3630,7 @@ class SettingsStrings private constructor(
 
     /** 超出声明范围被 clamp 的提示（[value] 为实际落盘值文本）。 */
     private val modSettingClampedFormat: String = tr(
-        zh = "超出允许范围，已修正为 {0}。",
+        zh = "输入值超出允许范围，已自动调整为 {0}。",
         en = "Out of range; adjusted to {0}.",
         ja = "許容範囲外のため {0} に修正しました。",
     )
@@ -3440,8 +3654,7 @@ class SettingsStrings private constructor(
 
     /** 二次确认正文：删除范围（本机该包侧车）+ 不碰存档/Mod 数据 + 生效时机。 */
     val modSettingResetConfirmBody: String = tr(
-        zh = "将删除本机为这个包保存的全部设置值，回到作者声明的默认值（不影响存档与 Mod 数据）。" +
-            "回到游戏后下一回合生效。",
+        zh = "将删除本机保存的此 Mod 的所有设置，并恢复为作者提供的默认值。存档和 Mod 数据不会受到影响。",
         en = "This deletes every saved value for this package on this device and falls back to the " +
             "defaults declared by the author (save files and Mod data are untouched). It applies on " +
             "the next turn after you return to the game.",
@@ -3458,14 +3671,14 @@ class SettingsStrings private constructor(
 
     /** 恢复默认成功提示（删除成功；生效时机同保存 = 回到游戏后的下一拍）。 */
     val modSettingResetDone: String = tr(
-        zh = "已恢复默认，回到游戏后下一回合生效。",
+        zh = "已恢复默认设置，返回游戏后下一回合生效。",
         en = "Defaults restored. They apply on the next turn after you return to the game.",
         ja = "既定値に戻しました。ゲームに戻ると次のターンで反映されます。",
     )
 
     /** 恢复默认失败提示（侧车删除失败；盘上原值保持不变）。 */
     val modSettingResetFailed: String = tr(
-        zh = "恢复默认失败，请检查存储空间后重试。",
+        zh = "恢复默认设置失败，请检查手机存储空间后重试。",
         en = "Failed to restore defaults. Check storage space and try again.",
         ja = "既定値への復元に失敗しました。空き容量を確認して再試行してください。",
     )
@@ -3485,10 +3698,9 @@ class SettingsStrings private constructor(
 
     /** 说明：勾选 + 上下移即优先级；不是完整顺序；依赖会改变实际装载序。 */
     val modPackageOrderHint: String = tr(
-        zh = "勾选要优先的 Mod 并上下移调整顺序，靠前的在「同时就绪」时优先装载。" +
-            "这是优先级，不是最终的完整顺序：依赖关系会改变实际装载序，" +
-            "没勾选的 Mod 按包名缺省序排，已卸载的旧包名会被忽略。" +
-            "全部取消勾选 = 恢复缺省，改完要重开一局生效。",
+        zh = "勾选需要优先装载的 Mod，再使用上下按钮调整顺序。条件相同、都可以装载时，排在前面的 Mod 会优先装载。" +
+            "这是优先顺序，不是最终顺序，依赖关系仍会调整实际装载次序；未勾选的 Mod 按包名顺序装载。" +
+            "改动需要重新启动游戏才生效。",
         en = "Tick the Mods you want to load first and move them up or down; earlier ones load " +
             "first when both are ready. This is a priority, not the final full order: dependencies " +
             "can change the actual load order, unticked Mods fall back to package name order, and " +
@@ -3501,14 +3713,14 @@ class SettingsStrings private constructor(
 
     /** 输入框空态提示：留空 = 缺省（按包名顺序）。 */
     val modPackageOrderEmpty: String = tr(
-        zh = "留空 = 缺省（按包名顺序）",
+        zh = "不设置时，将按包名顺序装载。",
         en = "Empty = default (by package name)",
         ja = "空欄 = 既定（パッケージ名順）",
     )
 
     /** 排序卡：已勾选数量行。 */
     private val modPackageOrderChosenCountFormat: String = tr(
-        zh = "已勾选 {0} 个，按上面列表顺序优先装载；没勾的按缺省序。",
+        zh = "已选择 {0} 个 Mod，将按上方顺序优先装载；未选择的 Mod 按默认顺序装载。",
         en = "Selected {0}; they load first in the order above. Unticked Mods use the default order.",
         ja = "{0} 件を選択中。上のリスト順に優先して読み込まれます。未選択は既定順です。",
     )
@@ -3532,14 +3744,14 @@ class SettingsStrings private constructor(
 
     /** 排序卡：手动编辑兜底输入框的标签。 */
     val modPackageOrderManualLabel: String = tr(
-        zh = "手动编辑（兜底）",
+        zh = "手动编辑（高级）",
         en = "Manual edit (fallback)",
         ja = "手動編集（代替手段）",
     )
 
     /** 排序卡：列表空态（没勾选任何包、也没有未知包残留）——点明此刻的装载行为。 */
     val modPackageOrderListEmpty: String = tr(
-        zh = "还没有勾选任何 Mod：全部按包名缺省序装载。勾选后可用上移 / 下移排优先级。",
+        zh = "尚未选择任何 Mod，当前全部按包名顺序装载。勾选 Mod 后，可以使用「上移」和「下移」调整顺序。",
         en = "No Mods ticked yet: everything loads in default package-name order. " +
             "Tick some, then use Move up / Move down to set priority.",
         ja = "チェックされた Mod はまだありません：すべて既定のパッケージ名順で読み込まれます。" +
@@ -3580,7 +3792,7 @@ class SettingsStrings private constructor(
 
     /** 行内横滑说明。 */
     val railLayoutRowScrollHint: String = tr(
-        zh = "默认：一行最多放所选枚数，装不下的往右滑",
+        zh = "默认布局：每行最多显示所选数量，超出部分可左右滑动查看。",
         en = "Default: each row holds up to the chosen count; extras scroll sideways",
         ja = "既定：1 行に選択した枚数まで、あふれた分は横へスクロール",
     )
@@ -3594,7 +3806,7 @@ class SettingsStrings private constructor(
 
     /** 竖列说明。 */
     val railLayoutColumnHint: String = tr(
-        zh = "一行装不下折到下一行，不横滑；行内均分宽度",
+        zh = "按钮按竖列排列，放不下时自动换到下一行；同一行中的按钮宽度相同，不支持横向滑动。",
         en = "Rows wrap to the next line instead of scrolling; buttons share row width",
         ja = "1 行に収まらない分は次の行へ折り返し、横スクロールなし。行内は均等幅",
     )
@@ -3608,7 +3820,7 @@ class SettingsStrings private constructor(
 
     /** 完全展开说明。 */
     val railLayoutExpandedHint: String = tr(
-        zh = "格子定宽铺满右栏，左起排不拉伸，不横滑",
+        zh = "按钮按固定宽度从左向右排列，不会拉伸，也不会横向滑动。",
         en = "Fixed-width cells fill the rail, left-aligned; no stretching or scrolling",
         ja = "固定幅のセルで右バーを埋め、左詰め・伸縮なし・スクロールなし",
     )
@@ -3636,7 +3848,7 @@ class SettingsStrings private constructor(
 
     /** 规则开关说明。 */
     val railFilterRuleHint: String = tr(
-        zh = "开：立绘开关、【＋】、[CONFIG] 这类屏上不印编号的小开关从右栏隐藏（正文画面里仍可点，调色板不受影响）；关：显示全部识别结果（默认）",
+        zh = "开启后，立绘开关、「＋」和 [CONFIG] 等没有编号的按钮会从右侧选项栏隐藏，但仍可在游戏正文中点击；调色板不受影响。关闭后显示所有识别到的按钮（默认）。",
         en = "On: small switches without their own number (portrait toggles, [＋], [CONFIG]) hide from the rail — still tappable in the text; palette unaffected. Off: show all (default)",
         ja = "オン：立ち絵スイッチ、【＋】、[CONFIG] など自分の番号を印字しない小スイッチを右バーから隠す（本文では押せる、パレットは対象外）。オフ：全部表示（既定）",
     )
@@ -3664,7 +3876,7 @@ class SettingsStrings private constructor(
 
     /** 隐藏名单空态。 */
     val railFilterEmpty: String = tr(
-        zh = "没有隐藏任何按钮。长按右栏里的按钮即可把它藏起来。",
+        zh = "目前没有隐藏任何按钮。长按右侧选项栏中的按钮，即可将它隐藏。",
         en = "Nothing hidden yet. Long-press a rail button to hide it.",
         ja = "まだ何も隠していません。右バーのボタンを長押しすると隠せます。",
     )
@@ -3699,7 +3911,7 @@ class SettingsStrings private constructor(
 
     /** 置顶列表空态。 */
     val railPinnedEmpty: String = tr(
-        zh = "还没有置顶项：长按右栏按钮，或在下面勾选。",
+        zh = "还没有常用选项。长按右侧选项栏中的按钮，或在下方列表中勾选，即可添加。",
         en = "Nothing pinned yet: long-press a rail button, or pick below.",
         ja = "まだ何も固定していません：右バーのボタンを長押し、または下で選択。",
     )
@@ -3713,14 +3925,14 @@ class SettingsStrings private constructor(
 
     /** 历史候选空态。 */
     val railPinnedHistoryEmpty: String = tr(
-        zh = "暂无候选：进游戏逛一逛，带编号的指令会自动出现在这里",
+        zh = "暂时没有可添加的选项。进入游戏后，带编号的选项会自动记录在这里。",
         en = "No candidates yet: play a while and numbered commands appear here",
         ja = "候補なし：ゲームを進めると番号付きコマンドがここに出ます",
     )
 
     /** 置顶卡底部的提示（显示规则 + 长按入口）。 */
     val railPinnedHint: String = tr(
-        zh = "置顶项只在当前画面里出现同值按钮时才显示；游戏右栏长按按钮也能随时置顶或取消。",
+        zh = "只有当前画面中出现相同选项时，置顶项才会显示。你也可以在游戏右侧选项栏中长按按钮，随时添加或取消置顶。",
         en = "Pinned items show only while a button with the same value is on screen; long-press rail buttons to pin or unpin anytime.",
         ja = "固定項目は同じ値のボタンが画面に出ているときだけ表示。ゲーム右バーの長押しでもいつでも固定・解除できます。",
     )
@@ -3789,7 +4001,7 @@ class SettingsStrings private constructor(
 
     /** 空态说明：给出「怎么拼一条」的三个动词。 */
     val railQuickMacroEmpty: String = tr(
-        zh = "还没有快捷宏。点「新增」：选一个游戏选项、设连发次数；再加一步就是「先 a 后 b」，最后设整组重复几轮。",
+        zh = "还没有快捷宏。点击「新增」后，先选择一个游戏选项并设置执行次数；还可以添加后续步骤，并设置整组重复次数。",
         en = "No macros yet. Tap Add: pick a game option, set how many times; add another step for \"a then b\", then set how many rounds.",
         ja = "まだありません。「追加」で：ゲームの選択肢を選び回数を設定。もう1歩足せば「a の後に b」、最後に全体の繰り返し回数を決めます。",
     )
@@ -3831,14 +4043,14 @@ class SettingsStrings private constructor(
 
     /** 编辑对话框：步骤值为空时的占位。 */
     val railQuickMacroStepsEmpty: String = tr(
-        zh = "还没有步骤：从下面选一个指令，或直接填提交值。",
+        zh = "还没有添加步骤。请从下方选择一个选项，或手动填写要提交的内容。",
         en = "No steps yet: pick a command below, or type a value directly.",
         ja = "まだステップがありません：下からコマンドを選ぶか、値を直接入力してください。",
     )
 
     /** 编辑对话框：步骤输入框标签。 */
     val railQuickMacroValueLabel: String = tr(
-        zh = "提交值（指令号或任意输入）",
+        zh = "提交内容（选项编号或自定义输入）",
         en = "Submit value (command number or any input)",
         ja = "送信値（コマンド番号または任意の入力）",
     )
@@ -3873,14 +4085,14 @@ class SettingsStrings private constructor(
 
     /** 编辑对话框：最近指令空态。 */
     val railQuickMacroNoRecent: String = tr(
-        zh = "暂无记录：进游戏逛一逛，带编号的指令会自动记在这里",
+        zh = "暂无记录。进入游戏后，带编号的选项会自动记录在这里。",
         en = "Nothing recorded yet: play a while and numbered commands appear here",
         ja = "記録なし：ゲームを進めると番号付きコマンドがここに出ます",
     )
 
     /** 编辑对话框：候选点选提示（傻瓜式主路径）。 */
     val railQuickMacroTapHint: String = tr(
-        zh = "点一下即加入；每一步都能单独调连发次数。",
+        zh = "点击选项即可添加。每一步都可以单独设置执行次数。",
         en = "Tap to add. Each step's repeat count can be adjusted separately.",
         ja = "タップで追加。各ステップの連続回数は個別に変更できます。",
     )
@@ -3901,7 +4113,7 @@ class SettingsStrings private constructor(
 
     /** 编辑对话框：整条宏怎么跑（{0} = 自动生成的步骤串）。 */
     private val railQuickMacroPreviewFormat: String = tr(
-        zh = "将这样跑：{0}",
+        zh = "执行顺序：{0}",
         en = "Runs as: {0}",
         ja = "このように実行：{0}",
     )
@@ -3911,7 +4123,7 @@ class SettingsStrings private constructor(
 
     /** 编辑对话框：将提交几段（预览读数）：{0} 段数。 */
     private val railQuickMacroSegmentsFormat: String = tr(
-        zh = "这条宏会提交 {0} 段输入",
+        zh = "执行此快捷宏时，将提交 {0} 次输入",
         en = "This macro submits {0} inputs",
         ja = "このマクロは {0} 回入力を送信します",
     )
@@ -3935,7 +4147,7 @@ class SettingsStrings private constructor(
 
     /** 达到上限时的提示：{0} 上限。 */
     private val railQuickMacroFullFormat: String = tr(
-        zh = "最多 {0} 个快捷宏，先删一个再新增。",
+        zh = "最多只能设置 {0} 个快捷宏。请先删除一个，再新增。",
         en = "Up to {0} macros; delete one before adding.",
         ja = "マクロは最大 {0} 件。追加する前に1件削除してください。",
     )
@@ -3945,7 +4157,7 @@ class SettingsStrings private constructor(
 
     /** 步数已满提示：{0} 步数上限。 */
     private val railQuickMacroStepQuotaFullFormat: String = tr(
-        zh = "已有 {0} 步，再加要先删掉一步。",
+        zh = "此快捷宏已有 {0} 个步骤。请先删除一个步骤，再继续添加。",
         en = "{0} steps already; remove one before adding more.",
         ja = "すでに {0} ステップあります。追加する前に1つ削除してください。",
     )
@@ -3961,21 +4173,21 @@ class SettingsStrings private constructor(
 
     /** 一步都没有。 */
     val railQuickMacroIssueNoSteps: String = tr(
-        zh = "还没有任何步骤：先选一个选项或填一个提交值。",
+        zh = "还没有添加步骤。请先选择一个选项，或填写要提交的内容。",
         en = "No steps yet: pick an option or type a value first.",
         ja = "ステップがありません。まず選択肢を選ぶか値を入力してください。",
     )
 
     /** 提交值含换行/反斜杠（指令集串无法表达）。 */
     val railQuickMacroIssueValue: String = tr(
-        zh = "提交值里不能有换行或反斜杠：指令集串无法原样表达这两类字符。",
-        en = "A value cannot contain line breaks or backslashes; the macro syntax cannot express them.",
-        ja = "送信値に改行やバックスラッシュは使えません。マクロ構文では表現できません。",
+        zh = "提交内容不能包含换行符或反斜杠，因为游戏无法正确处理这两类字符。",
+        en = "A value cannot contain line breaks or backslashes; the game cannot handle either character.",
+        ja = "送信値に改行やバックスラッシュは使えません。ゲームがどちらも正しく扱えません。",
     )
 
     /** 单步连发次数非法：{0} 上限、{1} 实际输入。 */
     private val railQuickMacroIssueTimesFormat: String = tr(
-        zh = "连发次数要填 1~{0} 的整数（现在是「{1}」）。",
+        zh = "执行次数必须是 1 到 {0} 之间的整数（当前输入：{1}）。",
         en = "Repeat count must be an integer 1-{0} (currently \"{1}\").",
         ja = "連続回数は 1〜{0} の整数にしてください（現在「{1}」）。",
     )
@@ -3986,7 +4198,7 @@ class SettingsStrings private constructor(
 
     /** 整组重复次数非法：{0} 上限、{1} 实际输入。 */
     private val railQuickMacroIssueRepeatFormat: String = tr(
-        zh = "重复次数要填 1~{0} 的整数（现在是「{1}」）。",
+        zh = "重复次数必须是 1 到 {0} 之间的整数（当前输入：{1}）。",
         en = "Round count must be an integer 1-{0} (currently \"{1}\").",
         ja = "繰り返し回数は 1〜{0} の整数にしてください（現在「{1}」）。",
     )
@@ -3997,7 +4209,7 @@ class SettingsStrings private constructor(
 
     /** 段数超上限：{0} 实际段数、{1} 上限。 */
     private val railQuickMacroIssueSegmentsFormat: String = tr(
-        zh = "这条宏会提交 {0} 段，超过上限 {1} 段：请减少连发次数或重复次数。",
+        zh = "此快捷宏将提交 {0} 次输入，超过上限 {1} 次。请减少单步执行次数或整组重复次数。",
         en = "This macro would submit {0} inputs, over the {1} limit; reduce the counts.",
         ja = "このマクロは {0} 回送信され、上限 {1} を超えます。回数を減らしてください。",
     )
@@ -4008,23 +4220,21 @@ class SettingsStrings private constructor(
 
     /** 编辑中列表被改动（宏被删除/重排）⇒ 拒绝用陈旧下标写回。 */
     val railQuickMacroEditStale: String = tr(
-        zh = "列表已变化，这条宏不在了：请关掉重开编辑。",
+        zh = "快捷宏列表已发生变化，此项已不存在。请关闭编辑窗口后重新打开。",
         en = "The list changed and this macro is gone; reopen the editor.",
         ja = "一覧が変わり、このマクロはありません。開き直してください。",
     )
 
     /** 「清空全部宏」的二次确认正文。 */
     val railQuickMacroClearConfirm: String = tr(
-        zh = "清空全部快捷宏？此操作不能撤销。",
+        zh = "确定清空全部快捷宏吗？此操作无法撤销。",
         en = "Clear all quick macros? This cannot be undone.",
         ja = "クイックマクロをすべて消去しますか？元に戻せません。",
     )
 
     /** 卡片底部说明：宏怎么被解释（连发/组合/快进），以及和键盘宏的区别。 */
     val railQuickMacroHint: String = tr(
-        zh = "一个宏 = 若干步，每步按「连发次数」提交，整组按「重复次数」跑几轮。" +
-            "提交时自动拼成 era 指令集串（段间快进），不需要玩家自己写反斜杠转义。" +
-            "注意：这和键盘宏（macro.txt 的 F1–F12）是两套东西。",
+        zh = "一个快捷宏可以包含多个步骤。每一步按设置的次数执行，整组步骤再按设置的次数重复。",
         en = "A macro is a list of steps: each step is submitted its own number of times, and the whole " +
             "sequence repeats for the configured rounds. The command-set string (with fast-forward) is " +
             "built for you. Note: this is separate from the keyboard macros (F1-F12 in macro.txt).",
@@ -4272,6 +4482,13 @@ class SettingsStrings private constructor(
         150 -> col150Hint
         else -> col136Hint
     }
+
+    /** 字体卡折起态摘要：档位名 · 字体族名 · 字数覆盖率。 */
+    fun fontSummary(sizeLabel: String, family: String, percent: String): String =
+        fill(fontSummaryFormat, sizeLabel, family, percent)
+
+    /** 预览块的格子口径（当前档位的列数）。 */
+    fun fontPreviewGridNote(columns: Int): String = fill(fontPreviewGridNoteFormat, columns)
 
     /**
      * 竖屏档名：键只认 [UiPrefs.FONT_COLUMN_OPTIONS_PORTRAIT] 里的四档（50/62/75/90），

@@ -1,17 +1,13 @@
 package com.eratw.port.android
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -19,6 +15,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
@@ -763,23 +761,23 @@ private fun SuccessBlock(
     copy: ModImportCopy,
 ) {
     // 成功块与失败块同构（左竖条 + 淡色底）：玩家不必重新学一遍「哪块是结论」。
+    val accent = EratwInk.accent()
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(IntrinsicSize.Min)
             .clip(ShellShape.Inset)
-            .background(EratwInk.accent().copy(alpha = SUCCESS_FILL_ALPHA)),
+            .background(accent.copy(alpha = SUCCESS_FILL_ALPHA))
+            // 左竖条按块高自绘，不再用 `height(IntrinsicSize.Min)`：后者在外层 verticalScroll
+            // 的 Column 里以 minWidth=0 求 minIntrinsicHeight，长文案（编译错误日志）按「每字
+            // 一行」算出的高度会超过 Compose 约束上限 262143px，当场 IllegalArgumentException
+            // 崩掉整个导入页（上报端点 ca3cc3bd：Can't represent a width of 0 and height of 654491）。
+            .drawBehind { drawRect(accent, size = Size(FAILURE_BAR_WIDTH.toPx(), size.height)) },
     ) {
-        Box(
-            modifier = Modifier
-                .width(FAILURE_BAR_WIDTH)
-                .fillMaxHeight()
-                .background(EratwInk.accent()),
-        )
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(ShellSpace.RowPadding),
+                .padding(ShellSpace.RowPadding)
+                .padding(start = FAILURE_BAR_WIDTH),
         ) {
         EratwText(text = detail.successDetailText(copy))
         if (detail.overrideCount > 0) {
@@ -844,23 +842,21 @@ private fun FailureBlock(
     // 危险块：左侧 3dp 竖条 + 13% 红底。竖条是「不只靠颜色」的那一手 —— 色弱玩家也能从
     // 结构上认出「这块是坏消息」。**不再给 message 套内层滚动**（旧实现正是内外两层滚抢
     // 高度约束，把按钮顶出卡外）；长文由外层正文区统一滚。
+    // 竖条同样改为按块高自绘：失败页的 message 是**编译错误全文**，动辄上万字符，走
+    // `height(IntrinsicSize.Min)` 会被按「每字一行」量出超上限的内在高度而崩（同 ca3cc3bd）。
+    val danger = EratwInk.danger()
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(IntrinsicSize.Min)
             .clip(ShellShape.Inset)
-            .background(EratwInk.dangerFill()),
+            .background(EratwInk.dangerFill())
+            .drawBehind { drawRect(danger, size = Size(FAILURE_BAR_WIDTH.toPx(), size.height)) },
     ) {
-        Box(
-            modifier = Modifier
-                .width(FAILURE_BAR_WIDTH)
-                .fillMaxHeight()
-                .background(EratwInk.danger()),
-        )
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(ShellSpace.RowPadding),
+                .padding(ShellSpace.RowPadding)
+                .padding(start = FAILURE_BAR_WIDTH),
         ) {
             EratwText(
                 text = modImportFailureTitle(kind, copy),

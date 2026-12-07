@@ -263,6 +263,25 @@ class HeartbeatTest {
         )
     }
 
+    @Test
+    fun `装载期不发布是预期，不许钉成发布链断`() {
+        val loading = snap(uiAge = 50L, publishAge = 40_000L, vmAge = 300L)
+        assertFalse(
+            "装载/装配那 40 秒屏上本就没有新内容：钉一行 publish-stalled 等于把装载慢写成 UI 故障",
+            HeartbeatJudgment.shouldPinFreeze(now, -1L, loading, loading = true),
+        )
+        assertTrue(
+            "同一个读数在装载结束后照常钉（长页那一分钟不能因为这条闸一起被放过）",
+            HeartbeatJudgment.shouldPinFreeze(now, -1L, loading, loading = false),
+        )
+        assertTrue(
+            "装载期真冻结（三路全停）仍然要钉：这是一刀只让过「发布超期」这一种",
+            HeartbeatJudgment.shouldPinFreeze(
+                now, -1L, snap(uiAge = 30_000L, publishAge = 30_000L, vmAge = 30_000L), loading = true,
+            ),
+        )
+    }
+
     // ---- ⑥ 报告小节与轨迹行尾段 ----
 
     @Test

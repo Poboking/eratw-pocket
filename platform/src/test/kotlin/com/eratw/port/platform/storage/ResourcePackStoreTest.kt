@@ -381,6 +381,30 @@ class ResourcePackStoreTest {
     }
 
     @Test
+    fun `标准包里索引排在最前也全量导入（索引被延后写但不丢）`() {
+        val root = tempDir("game")
+        // 压缩包的条目序不保证 CSV 在图片后面：这里故意把索引排第一，验证
+        // 「索引最后落盘」的延后路径不会把索引条目吞掉（中断安全的代价是不许丢条目）。
+        val pack = zipOf(
+            linkedMapOf(
+                "resources/背景图/BGI.csv" to "通用浴室_0_0,通用/通用浴室_0_0.webp\n",
+                "resources/背景图/通用/通用浴室_0_0.webp" to "IMG",
+                "sound/游戏bgm/博丽神社/0.mp3" to "AUDIO",
+            ),
+        )
+
+        val report = ResourcePackStore(root).install(pack)
+
+        assertNull(report.error)
+        assertEquals(PackProfile.STANDARD, report.profile)
+        assertEquals(3, report.installedFiles)
+        assertEquals("IMG", File(root, "resources/背景图/通用/通用浴室_0_0.webp").readText())
+        assertEquals("AUDIO", File(root, "sound/游戏bgm/博丽神社/0.mp3").readText())
+        assertTrue("延后写的索引必须真的落盘", File(root, "resources/背景图/BGI.csv").isFile)
+        assertFalse(report.structureNotes.any { it.kind == StructureNoteKind.IMAGES_WITHOUT_CSV_INDEX })
+    }
+
+    @Test
     fun `裸游戏bgm目录整体投到 sound 下`() {
         val root = tempDir("game")
         val pack = zipOf(mapOf("游戏bgm/博丽神社/0.MP3" to "AUDIO"))

@@ -15,9 +15,11 @@ import java.io.File
  *
  * ## 名单从哪来（2026-11-16 起）
  *
- * 来自 `:mod-registry` 生成的 `ModRegistry.carriers`：构建期扫各 `mod-*` 模块 main 源集里
+ * 来自 `:himera-runtime` 生成的 `ModRegistry.carriers`：构建期按**显式载体清单**
+ * （`himera-runtime/build.gradle.kts` 的 `himeraCarriers`）扫各模块 main 源集里
  * 打了 `@ModCarrier` 的声明 object。**本文件不再点名任何载体**，也不搞 classpath 扫描或
  * ServiceLoader —— 注解在**构建期**被展开成一张静态表，运行期仍是普通对象引用，零反射。
+ * 2026-12-07 起清单是手写常量而非目录名扫描：加一个样例目录不再等于「发布一个内置包」。
  *
  * 为什么换掉「显式登记一行」：这条登记义务原先要在**两处**各履行一次（这里是设备侧装配，
  * `tools/modgen` 的 `BuiltinManifestBuild.carriers` 是资产侧），漏一处不报错、不失败，只是

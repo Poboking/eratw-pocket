@@ -2,8 +2,6 @@ package com.eratw.port.android
 
 import com.eratw.port.platform.storage.ModStore
 import java.io.File
-import java.security.MessageDigest
-import java.util.Locale
 
 /**
  * 导入前的**只读预览**（导入确认面的一屏读数）：在真正调用
@@ -36,15 +34,15 @@ import java.util.Locale
  *   与声明 `<dir>` 相符的条目；扩展名/名字不合法的条目在这里**静默跳过**（是否整面拒由 S4 判，
  *   预览不重复那套结构校验）。
  * - 跨包目录冲突：读 `rt2` 下其它 `*.media` 清单首行（`RT2MEDIA/1 dir=<dir>`）点名冲突包，
- *   跳过本次包自己的清单文件（[ModImportMediaAssets.conflictingPackageId] 的同口径只读复刻）。
+ *   跳过本次包自己的清单文件——**判据只有一份**：[ModImportMediaAssets.conflictingPackageId]
+ *   （E3 语义去重前预览有一份只读复刻，任一边改判据就会让「预览点名的占用包」与「导入拒导
+ *   点名的占用包」不一致）。
  *
  * ## packageId 的只读推导
  *
- * 冲突扫描要「跳过自身清单」，所以预览必须自己算出本次包身份，口径与 S4 注释里的两条算法
- * 逐条同形（[ModImportController.packageIdFor] / [ModImportController.assetPackageIdFor]，
- * 身份口径是 M2-4 冻结的哈希，不能在这里另发明一套）：
- * - 源包：`kojo-` + sha256(去重后 diskName 按 [ModStore.compareNames] 排序、`\n` 连成串) 前 4 字节；
- * - 纯资源包：`kojo-` + sha256(元数据自述包名) 前 4 字节。
+ * 冲突扫描要「跳过自身清单」，所以预览必须算出本次包身份。身份派生**只有一份实现**：
+ * [ModPackageIds.forSourceNames] / [ModPackageIds.forDeclaredPackageId]（:himera-runtime，E3 语义去重
+ * 时从预览与控制器两侧的副本下沉而来），预览与导入都只调它，不许在这里另发明一套哈希。
  * 单测用真控制器实例对拍这两个 id（反向证明见 ModImportPreviewTest）。
  */
 internal object ModImportPreview {
@@ -80,9 +78,9 @@ internal object ModImportPreview {
         return when (val gathered = gather(picked, copy)) {
             is Gathered.Failed -> Preview.Unavailable(gathered.reason)
             is Gathered.Ok -> {
-                val batch = BatchPreviewScan.of(gathered, limits, rt2Dir)
+                val batch = BatchPreviewScan.of(gathered, limits, rt2Dir, copy)
                 if (gathered.hasSources) {
-                    sourcePreview(gathered, rt2Dir, limits, batch)
+                    sourcePreview(gathered, rt2Dir, limits, copy, batch)
                 } else {
                     emptyPackPreview(gathered, rt2Dir, limits, copy, batch)
                 }
@@ -90,14 +88,8 @@ internal object ModImportPreview {
         }
     }
 
-    /** 源包身份：`kojo-` + sha256(去重后 diskName 排序 `\n` 连串) 前 4 字节（与 S4 同口径）。 */
-    fun sourcePackageId(diskNames: List<String>): String {
-        val joined = diskNames.distinct()
-            .sortedWith(Comparator { first, second -> ModStore.compareNames(first, second) })
-            .joinToString("\n")
-        val digest = MessageDigest.getInstance("SHA-256").digest(joined.toByteArray(Charsets.UTF_8))
-        return ModPackageInventory.PACKAGE_ID_PREFIX + digestPrefixHex(digest)
-    }
+    /** 源包身份：[ModPackageIds.forSourceNames] 的薄委托（预览与导入同一实现，见对象头 KDoc）。 */
+    fun sourcePackageId(diskNames: List<String>): String = ModPackageIds.forSourceNames(diskNames)
 
     /**
      * 预览的玩家面行（3–6 行 + 每条预警一行）：语言档只经 [copy] 进来，本函数不判语言。
@@ -128,8 +120,14 @@ internal object ModImportPreview {
         for (file in picked) {
             if (!ModZip.isZipName(file.displayName)) {
                 sourceNames += file.diskName
-                sourceUnits += SourceUnit(file.displayName, file.diskName, file.bytes.size.toLong())
-                items += GatheredItem(file.diskName, listOf(file.diskName), null, file.bytes.size.toLong())
+                sourceUnits += SourceUnit(file.displayName, file.diskName, file.bytes)
+                items += GatheredItem(
+                    file.diskName,
+                    listOf(file.diskName),
+                    null,
+                    file.bytes.size.toLong(),
+                    mapOf(file.diskName to file.bytes),
+                )
                 continue
             }
             archiveZips += file.bytes
@@ -140,14 +138,20 @@ internal object ModImportPreview {
             compiledModuleCount += entries.size - sources.size
             if (sources.isEmpty()) {
                 emptyZips += file
-                items += GatheredItem(file.displayName, emptyList(), file.bytes, file.bytes.size.toLong())
+                items += GatheredItem(file.displayName, emptyList(), file.bytes, file.bytes.size.toLong(), emptyMap())
             } else {
                 val names = sources.map { diskNameOf(it.name) }
                 sourceNames += names
                 for (entry in sources) {
-                    sourceUnits += SourceUnit(entry.name, diskNameOf(entry.name), entry.bytes.size.toLong())
+                    sourceUnits += SourceUnit(entry.name, diskNameOf(entry.name), entry.bytes)
                 }
-                items += GatheredItem(file.displayName, names, file.bytes, file.bytes.size.toLong())
+                items += GatheredItem(
+                    file.displayName,
+                    names,
+                    file.bytes,
+                    file.bytes.size.toLong(),
+                    sources.associate { diskNameOf(it.name) to it.bytes },
+                )
             }
         }
         return Gathered.Ok(
@@ -157,6 +161,9 @@ internal object ModImportPreview {
             compiledModuleCount,
             items,
             dedupedSourceBytes(sourceUnits),
+            // A2/A3：同名源冲突的字节级判据（与导入侧同一个 `ModPackageIdentity.overwritesArchived`）
+            // 要拿「本次这份源实际会写什么」，所以按导入侧同序去重后把字节留下。
+            dedupedSourceBytesByName(sourceUnits),
         )
     }
 
@@ -168,14 +175,15 @@ internal object ModImportPreview {
      * 谁胜出取决于排序；预览若按选中顺序去重，边界上会和导入算出不同的合计（一两个文件的
      * 大小差），B4 的「两端同一判据」就名不副实。
      */
-    private fun dedupedSourceBytes(units: List<SourceUnit>): Long {
+    private fun dedupedSourceBytes(units: List<SourceUnit>): Long =
+        dedupedSourceBytesByName(units).values.sumOf { it.size.toLong() }
+
+    /** 按导入侧同序去重后的「落盘名 → 本次字节」（先到者胜；同名源冲突判据的唯一输入）。 */
+    private fun dedupedSourceBytesByName(units: List<SourceUnit>): Map<String, ByteArray> {
         val sorted = units.sortedWith { a, b -> ModStore.compareNames(a.displayName, b.displayName) }
-        val seenDiskNames = HashSet<String>()
-        var total = 0L
-        for (unit in sorted) {
-            if (seenDiskNames.add(unit.diskName)) total += unit.bytes
-        }
-        return total
+        val out = LinkedHashMap<String, ByteArray>()
+        for (unit in sorted) out.putIfAbsent(unit.diskName, unit.data)
+        return out
     }
 
     /** 只把源 / 已编译条目字节读进堆；坏 zip / 闸门拒绝 ⇒ [Unpacked.Failed]（不抛）。 */
@@ -196,20 +204,20 @@ internal object ModImportPreview {
         gathered: Gathered.Ok,
         rt2Dir: File,
         limits: Limits,
+        copy: ModImportCopy,
         batch: BatchPreview,
     ): Preview {
         val names = gathered.sourceNames.distinct()
         val meta = packMetaOf(gathered.archiveZips)
-        // C1：身份与导入侧**同一处解析**（[ModPackageIdentity.resolve]）——作者自述包名能找回
-        // 盘上身份时，预览的「已装旧版 / 将替换」读数也必须读那个身份，否则会出现
-        // 「预览说首次安装、导入说替换」的两套口径（B4 同源纪律）。
         val contentId = sourcePackageId(names)
-        val identity = ModPackageIdentity.resolve(rt2Dir, contentId, meta.packageId, names)
-        val faces = FaceContext(
-            if (identity is ModPackageIdentity.Resolution.Resolved) identity.diskId else contentId,
-            rt2Dir,
-            limits,
+        // A2/A3：身份与导入侧**同一处解析**（[ModPackageIdentity.resolve]），「同名源是否真覆盖」
+        // 用同一个字节级判据；解析出冲突时不再静默降级——身份仍取内容哈希供读数，同时出阻断级
+        // 预警（文案 = 导入侧 `sourceNameConflictFormat` 原文）。
+        val identity = resolveIdentity(
+            IdentityInput(rt2Dir, contentId, meta.packageId, names, gathered.sourceBytesByName),
+            copy,
         )
+        val faces = FaceContext(identity.diskId, rt2Dir, limits, copy)
         val assets = assetsFace(gathered.archiveZips, faces)
         val media = mediaFace(gathered.archiveZips, meta.resources, faces)
         val code = CodeFace(
@@ -222,6 +230,8 @@ internal object ModImportPreview {
             ignoredCompiledModules = gathered.compiledModuleCount,
         )
         val warnings = ArrayList<PreviewWarning>()
+        // A3：跨包同名源冲突先上屏（阻断级：导入侧同一判据会整包拒导）。
+        identity.conflict?.let { warnings += it }
         // C2：装前体检——缺前置包 / 依赖声明非法都在这一屏亮出来（导入侧用**同一判据**拒绝，
         // 见 requiresFailureMessage；这里只提示，玩家仍可点导入，届时会给明确的拒绝文案）。
         meta.requiresProblem?.let { problem -> warnings += PreviewWarning.RequiresInvalid(problem) }
@@ -239,7 +249,7 @@ internal object ModImportPreview {
         }
         warnings += faces.warnings
         if (gathered.compiledModuleCount > 0) warnings += PreviewWarning.IgnoredCompiled(gathered.compiledModuleCount)
-        return Preview.Ready(code, assets, media, warnings + batch.warnings, batch.packages)
+        return Preview.Ready(code, assets, media, (warnings + batch.warnings).distinct(), batch.packages)
     }
 
     /**
@@ -260,11 +270,11 @@ internal object ModImportPreview {
             val scan = runCatching { ModDexPackImport.scan(item.bytes) }.getOrNull()
             (scan as? DexPackScan.Match)?.shape
         } ?: return assetPackPreview(gathered, rt2Dir, limits, copy, batch)
-        val faces = FaceContext(shape.packageId, rt2Dir, limits)
+        val faces = FaceContext(shape.packageId, rt2Dir, limits, copy)
         val assets = assetsFace(gathered.archiveZips, faces)
         val media = mediaFace(gathered.archiveZips, null, faces)
         val code = CodeFace(0, 0, 0, gathered.compiledModuleCount, shape.packageId)
-        return Preview.Ready(code, assets, media, faces.warnings + batch.warnings, batch.packages)
+        return Preview.Ready(code, assets, media, (faces.warnings + batch.warnings).distinct(), batch.packages)
     }
 
     /**
@@ -281,26 +291,27 @@ internal object ModImportPreview {
         val carrier = AssetPackCarrier.of(gathered.emptyZips)
             ?: return Preview.Unavailable(AssetPackCarrier.missingReason(gathered.emptyZips, copy))
         val packageId = ModImportController.assetPackageIdFor(carrier.declaredPackageId)
-        val faces = FaceContext(packageId, rt2Dir, limits)
+        val faces = FaceContext(packageId, rt2Dir, limits, copy)
         val assets = assetsFace(gathered.archiveZips, faces)
         val media = mediaFace(gathered.archiveZips, carrier.resources, faces)
         val code = CodeFace(0, 0, 0, gathered.compiledModuleCount)
-        return Preview.Ready(code, assets, media, faces.warnings + batch.warnings, batch.packages)
+        return Preview.Ready(code, assets, media, (faces.warnings + batch.warnings).distinct(), batch.packages)
     }
 
     // ------------------------------------------------------------------ 资源面 / 媒体面
 
-    /** 三面共用的只读上下文：包身份、rt2 目录、限额与预警收集器。 */
+    /** 三面共用的只读上下文：包身份、rt2 目录、限额、语言档与预警收集器。 */
     private class FaceContext(
         val packageId: String,
         val rt2Dir: File,
         val limits: Limits,
+        val copy: ModImportCopy,
         val warnings: MutableList<PreviewWarning> = ArrayList(),
     )
 
     /** `.assets` 面：只数 S4 会采信的条目（合法来源目录名 + 合法相对名 + 同来源先到先得）。 */
     private fun assetsFace(archiveZips: List<ByteArray>, faces: FaceContext): AssetsFace {
-        val scan = AssetPreviewScan(faces.packageId, faces.limits)
+        val scan = AssetPreviewScan(faces.packageId, faces.limits, faces.copy)
         for (zip in archiveZips) {
             val entries = ModZip.entriesWhere(zip) { name ->
                 name.contains(ModImportAssets.ASSET_DIR_SUFFIX + "/")
@@ -315,18 +326,65 @@ internal object ModImportPreview {
     private fun mediaFace(archiveZips: List<ByteArray>, dirName: String?, faces: FaceContext): MediaFace? {
         val dir = dirName?.takeIf { it.isNotEmpty() && ModImportAssets.isLegalSingleSegmentName(it) }
         if (dir == null) return null
-        MediaManifestScan.conflictingPackageId(faces.rt2Dir, faces.packageId, dir)?.let { owner ->
+        ModImportMediaAssets.conflictingPackageId(faces.rt2Dir, faces.packageId, dir)?.let { owner ->
             faces.warnings += PreviewWarning.MediaDirConflict(dir, owner)
         }
-        val scan = MediaPreviewScan(dir, faces.limits.media)
+        val scan = MediaPreviewScan(dir, faces.limits.media, faces.copy)
         for (zip in archiveZips) {
-            val entries = ModZip.entriesWhere(zip) { name -> mediaRootOf(name) != null }
+            val entries = ModZip.entriesWhere(zip) { name -> ModImportMediaAssets.treeRootOf(name) != null }
             for (entry in entries) scan.accept(entry)
         }
         faces.warnings += scan.warnings()
         return scan.face()
     }
 }
+
+/**
+ * A2/A3：一次身份解析的输入（参数打包：detekt 的函数参数上限是 5，六个参数会让新代码直接判红）。
+ */
+private class IdentityInput(
+    val rt2Dir: File,
+    val contentId: String,
+    val declaredId: String?,
+    val names: List<String>,
+    val sourceBytesByName: Map<String, ByteArray>,
+)
+
+/**
+ * A2/A3：源包身份解析的**唯一读点**（整批读数与逐包摘要都走这里）。
+ *
+ * 与导入侧逐字同判据：
+ * - 「同名源是否真覆盖」= [ModPackageIdentity.overwritesArchived]（字节级：同字节重写不算覆盖）；
+ * - 命中作者身份台账 ⇒ 复用盘上身份；
+ * - 冲突 ⇒ **不静默降级**：身份仍取内容哈希供读数，同时返回阻断级预警（文案 = 导入侧
+ *   `sourceNameConflictFormat` 原文），调用方负责上屏且不再读那个身份的旧版读数。
+ */
+private fun resolveIdentity(input: IdentityInput, copy: ModImportCopy): IdentityRead {
+    val modsDir = input.rt2Dir.parentFile ?: input.rt2Dir
+    val resolution = ModPackageIdentity.resolve(
+        rt2Dir = input.rt2Dir,
+        contentId = input.contentId,
+        declaredId = input.declaredId,
+        sourceNames = input.names,
+        overwritesArchived = ModPackageIdentity.overwritesArchived(modsDir, input.sourceBytesByName),
+    )
+    return when (resolution) {
+        is ModPackageIdentity.Resolution.Resolved -> IdentityRead(resolution.diskId, null)
+        is ModPackageIdentity.Resolution.Conflict -> IdentityRead(
+            input.contentId,
+            PreviewWarning.SourceNameConflict(
+                copy.fill(
+                    copy.sourceNameConflictFormat,
+                    resolution.sourceName,
+                    resolution.ownerDeclaredId ?: resolution.ownerDiskId,
+                ),
+            ),
+        )
+    }
+}
+
+/** [resolveIdentity] 的结论：[diskId] 供读数，[conflict] 非空 = 导入侧会整包拒导。 */
+private class IdentityRead(val diskId: String, val conflict: PreviewWarning.SourceNameConflict?)
 
 /**
  * [Preview.Ready] 的玩家面行（面行 + 批摘要行 + 每条预警一行）：语言档只经 [copy] 进来，
@@ -459,6 +517,11 @@ private object PreviewLineRenderer {
                     warning.mediaDirName,
                     warning.ownerPackageId,
                 )
+                is PreviewWarning.SourceNameConflict -> warning.message
+                is PreviewWarning.AssetsConflict -> warning.message
+                is PreviewWarning.AssetsNotice -> warning.message
+                is PreviewWarning.MediaExtensionRejected -> warning.message
+                is PreviewWarning.MediaNotice -> warning.message
                 is PreviewWarning.BatchMediaDirConflict -> copy.fill(
                     copy.previewBatchDirConflictFormat,
                     warning.firstName,
@@ -569,8 +632,10 @@ data class MediaFace(
 data class ExtensionCount(val extension: String, val count: Int)
 
 /**
- * 预览预警：**只提示、不拦截**（真判据在 S4，见 [ModImportPreview] 类 KDoc 的分工）。
- * 每条都带足够点名信息，玩家能自己决定要不要继续导入。
+ * 预览预警：**预览本身不拦截**（真判据在 S4，见 [ModImportPreview] 类 KDoc 的分工），但其中几条
+ * 与导入侧是**同一硬拒判据**（跨包同名源、`.assets` 跨来源同名、媒体白名单外扩展名、源超预算、
+ * 缺前置包）：这些的文案直接取导入侧模板原文，玩家在预览里读到的就是导入失败时会看到的那句，
+ * 预览不再把「导入必拒」静默成「可以导入」。
  */
 sealed interface PreviewWarning {
     /** 单个文件或单棵树累计超过 S4 上限：[subject] 是超额物（条目名 / 树路径 / 目录路径）。 */
@@ -581,6 +646,26 @@ sealed interface PreviewWarning {
 
     /** 跨包目录冲突：`<dir>` 已被 [ownerPackageId] 声明，导入时 S4 会整包拒导。 */
     data class MediaDirConflict(val mediaDirName: String, val ownerPackageId: String) : PreviewWarning
+
+    /**
+     * A3：本次源清单与**别的**已装包同名且字节不同 ⇒ 导入侧整包拒导（`IDENTITY`）。
+     *
+     * [message] 直接用导入侧 `sourceNameConflictFormat` 的成品文案（同一模板、同一语言档），
+     * 玩家在预览里看到的句子就是导入失败时的那句——预览不再把 `Conflict` 静默降级成「能用」。
+     */
+    data class SourceNameConflict(val message: String) : PreviewWarning
+
+    /** B1：`.assets` 跨来源同名 ⇒ 导入侧整包拒导（`AssetConflictException`）；文案同导入侧模板。 */
+    data class AssetsConflict(val message: String) : PreviewWarning
+
+    /** B2/B3：`.assets` 同来源重名或条目名非法（导入侧只跳过 + WARN，不拦导入）。 */
+    data class AssetsNotice(val message: String) : PreviewWarning
+
+    /** C2：媒体面出现白名单外的扩展名 ⇒ 导入侧**媒体面整体不导入**；文案同导入侧模板。 */
+    data class MediaExtensionRejected(val message: String) : PreviewWarning
+
+    /** 媒体面条目名非法 / 重名（导入侧只跳过 + WARN）。 */
+    data class MediaNotice(val message: String) : PreviewWarning
 
     /**
      * 同批目录共用：[firstName] 与 [secondName] 都在本批里声明了 [mediaDirName]。
@@ -632,6 +717,8 @@ private sealed interface Gathered {
          * 源面预算预警只读它，不在渲染层重算。
          */
         val sourceBytes: Long,
+        /** A3：去重后的「落盘名 → 本次字节」，供同名源冲突判据与导入侧对同一份输入。 */
+        val sourceBytesByName: Map<String, ByteArray>,
     ) : Gathered {
         val hasSources: Boolean
             get() = sourceNames.isNotEmpty()
@@ -644,7 +731,10 @@ private sealed interface Gathered {
  * 一个源条目（D4 源面预算的累加单位）：[displayName] 是排序键（zip 内相对路径 / 散装文件名），
  * [diskName] 是落盘名（去重键），[bytes] 是解压后字节数。
  */
-private class SourceUnit(val displayName: String, val diskName: String, val bytes: Long)
+private class SourceUnit(val displayName: String, val diskName: String, val data: ByteArray) {
+    val bytes: Long
+        get() = data.size.toLong()
+}
 
 /**
  * 一个被选中的包（逐包摘要的数据源）：zip 自带字节，非 zip 只有一个源文件。
@@ -657,6 +747,8 @@ private class GatheredItem(
     val zipBytes: ByteArray?,
     /** 选中文件的原始字节数（B7；zip = 整包字节、非 zip = 文件字节）。 */
     val fileBytes: Long,
+    /** A3：该包自身源条目的「落盘名 → 字节」（同名源冲突判据与导入侧对同一份输入）。 */
+    val sourceBytesByName: Map<String, ByteArray>,
 )
 
     /** 批预览的逐包读数与批内预警（[Gathered.Ok] 的派生面，与整批合并读数分开）。 */
@@ -669,9 +761,11 @@ private class GatheredItem(
  * 身份口径与整批同源（源包走源哈希、纯资源包走自述包名哈希），不另发明一套。
  */
 private object BatchPreviewScan {
-    fun of(gathered: Gathered.Ok, limits: ModImportPreview.Limits, rt2Dir: File): BatchPreview {
-        val packages = gathered.items.map { face(it, limits, rt2Dir) }
-        return BatchPreview(packages, dirConflicts(packages))
+    fun of(gathered: Gathered.Ok, limits: ModImportPreview.Limits, rt2Dir: File, copy: ModImportCopy): BatchPreview {
+        val warnings = ArrayList<PreviewWarning>()
+        val packages = gathered.items.map { face(it, limits, rt2Dir, copy, warnings) }
+        warnings += dirConflicts(packages)
+        return BatchPreview(packages, warnings)
     }
 
     /**
@@ -679,7 +773,13 @@ private object BatchPreviewScan {
      * 盘上同包旧产物读数（KI-8）：packageId 算得出来时读 `mods/rt2/<id>.manifest` 的版本与
      * 文件 mtime（旧版导入时间），月更重导前玩家先看到「装了会替换什么」。
      */
-    private fun face(item: GatheredItem, limits: ModImportPreview.Limits, rt2Dir: File): PackageFace {
+    private fun face(
+        item: GatheredItem,
+        limits: ModImportPreview.Limits,
+        rt2Dir: File,
+        copy: ModImportCopy,
+        warnings: MutableList<PreviewWarning>,
+    ): PackageFace {
         val zip = item.zipBytes
         if (zip == null) {
             return installedFace(
@@ -697,27 +797,35 @@ private object BatchPreviewScan {
         }
         val meta = packMetaOf(listOf(zip))
         val names = item.sourceNames.distinct()
-        // C1：源包身份与导入侧同源解析（作者自述包名能找回盘上身份时按它读旧版读数）。
-        val packageId = when {
-            names.isNotEmpty() -> {
-                val contentId = ModImportPreview.sourcePackageId(names)
-                (ModPackageIdentity.resolve(rt2Dir, contentId, meta.packageId, names)
-                    as? ModPackageIdentity.Resolution.Resolved)?.diskId ?: contentId
-            }
-            else -> meta.packageId?.takeIf { meta.trusted }?.let { ModImportController.assetPackageIdFor(it) }
+        // A2/A3：与导入侧同一解析 + 同一「真覆盖」判据；冲突**上屏**而不是静默降级成 contentId。
+        val identity = if (names.isEmpty()) {
+            null
+        } else {
+            resolveIdentity(
+                IdentityInput(
+                    rt2Dir,
+                    ModImportPreview.sourcePackageId(names),
+                    meta.packageId,
+                    names,
+                    item.sourceBytesByName,
+                ),
+                copy,
+            )
         }
-        return installedFace(
-            base = PackageFace(
-                displayName = item.displayName,
-                packageId = packageId,
-                version = meta.declaredVersion?.takeIf { meta.trusted },
-                sourceFileCount = item.sourceNames.distinct().size,
-                assetEntryCount = assetEntryCount(zip, packageId, limits),
-                mediaDirName = meta.resources,
-                fileBytes = item.fileBytes,
-            ),
-            rt2Dir = rt2Dir,
+        identity?.conflict?.let { warnings += it }
+        val packageId = identity?.diskId
+            ?: meta.packageId?.takeIf { meta.trusted }?.let { ModImportController.assetPackageIdFor(it) }
+        val base = PackageFace(
+            displayName = item.displayName,
+            packageId = packageId,
+            version = meta.declaredVersion?.takeIf { meta.trusted },
+            sourceFileCount = item.sourceNames.distinct().size,
+            assetEntryCount = assetEntryCount(zip, packageId, limits),
+            mediaDirName = meta.resources,
+            fileBytes = item.fileBytes,
         )
+        // 冲突时盘上那个身份不属本包：读它的 manifest 会给出错的「将替换 vX」，所以不读旧版读数。
+        return if (identity?.conflict != null) base else installedFace(base, rt2Dir)
     }
 
     /**
@@ -784,10 +892,20 @@ private sealed interface Unpacked {
     class Failed(val reason: String) : Unpacked
 }
 
-/** `.assets` 扫描累加器：只读条目字节大小，不写盘。 */
-private class AssetPreviewScan(private val packageId: String, private val limits: ModImportPreview.Limits) {
+/**
+ * `.assets` 扫描累加器：只读条目字节大小，不写盘。
+ *
+ * 告警面与导入侧 `ModImportAssets` **同判据同模板**（E3 语义去重）：条目名非法 / 同来源重名只
+ * 提示；**跨来源同名**在导入侧是整包拒导，预览必须提前说出来（不然就是「预览说能导、导入被拒」）。
+ */
+private class AssetPreviewScan(
+    private val packageId: String,
+    private val limits: ModImportPreview.Limits,
+    private val copy: ModImportCopy = ModImportCopy.ZH,
+) {
     private val marker = ModImportAssets.ASSET_DIR_SUFFIX + "/"
     private val prefixes = HashMap<String, String>()
+    private val notices = ArrayList<PreviewWarning>()
     private var entryCount = 0
     private var totalBytes = 0L
     private var overLimitName: String? = null
@@ -800,10 +918,30 @@ private class AssetPreviewScan(private val packageId: String, private val limits
         val markerAt = entry.name.indexOf(marker)
         val sourcePrefix = if (markerAt > 0) entry.name.substring(0, markerAt) else ""
         val relative = entry.name.substring(markerAt + marker.length)
-        val accepted = ModImportAssets.isLegalSingleSegmentName(sourcePrefix) &&
-            ModImportAssets.isValidResourceName(relative) &&
-            prefixes.putIfAbsent(relative, sourcePrefix) == null
-        if (!accepted) return
+        if (!ModImportAssets.isLegalSingleSegmentName(sourcePrefix) ||
+            !ModImportAssets.isValidResourceName(relative)
+        ) {
+            notices += PreviewWarning.AssetsNotice(
+                copy.fill(copy.resourceEntryInvalidNameFormat, entry.name),
+            )
+            return
+        }
+        val existing = prefixes[relative]
+        if (existing != null) {
+            notices += if (existing == sourcePrefix) {
+                PreviewWarning.AssetsNotice(copy.fill(copy.resourceEntryDuplicateFormat, entry.name))
+            } else {
+                PreviewWarning.AssetsConflict(
+                    copy.fill(
+                        copy.resourcePrefixConflictFormat,
+                        relative,
+                        listOf(existing, sourcePrefix).joinToString(copy.nameListSeparator),
+                    ),
+                )
+            }
+            return
+        }
+        prefixes[relative] = sourcePrefix
         val size = entry.bytes.size.toLong()
         entryCount += 1
         totalBytes += size
@@ -814,7 +952,7 @@ private class AssetPreviewScan(private val packageId: String, private val limits
     }
 
     fun warnings(): List<PreviewWarning> {
-        val out = ArrayList<PreviewWarning>()
+        val out = ArrayList(notices)
         overLimitName?.let { out += PreviewWarning.OverLimit(it, limits.assetFileBytes, overLimitBytes) }
         if (totalBytes > limits.assetTotalBytes) {
             out += PreviewWarning.OverLimit(assetDirPath, limits.assetTotalBytes, totalBytes)
@@ -829,35 +967,38 @@ private class AssetPreviewScan(private val packageId: String, private val limits
 private class MediaPreviewScan(
     private val dirName: String,
     private val limits: ModImportMediaAssets.MediaLimits,
+    private val copy: ModImportCopy = ModImportCopy.ZH,
 ) {
     private val resource = MediaUsage(limits.maxResourceFileBytes)
     private val sound = MediaUsage(limits.maxSoundFileBytes)
     private val seen = HashSet<String>()
     private val extensionCounts = LinkedHashMap<String, Int>()
+    private val notices = ArrayList<PreviewWarning>()
 
     fun accept(entry: ModZip.Entry) {
-        val root = mediaRootOf(entry.name)
-        val relative = root?.let { relativeNameUnder(entry.name, it) }
-        if (root == null || relative == null) return
-        if (!ModImportAssets.isValidResourceName(relative) || !seen.add(entry.name)) return
-        val extension = extensionOf(relative)
-        if (extension in allowedExtensionsOf(root)) {
+        val ref = ModImportMediaAssets.classifyMediaEntry(entry.name, dirName)
+        if (ref == null) {
+            return
+        } else if (!ModImportAssets.isValidResourceName(ref.relativeName)) {
+            notices += PreviewWarning.MediaNotice(copy.fill(copy.mediaEntryInvalidNameFormat, entry.name))
+        } else if (!seen.add(entry.name)) {
+            notices += PreviewWarning.MediaNotice(copy.fill(copy.mediaEntryDuplicateFormat, entry.name))
+        } else if (!ModImportMediaAssets.isAllowedResource(ref.root, ref.relativeName)) {
+            // C2：导入侧遇到白名单外扩展名置 `rejected`（媒体面整体不导入），预览必须同结论。
+            val allowed = ModImportMediaAssets.allowedExtensionsOf(ref.root).joinToString(copy.nameListSeparator)
+            notices += PreviewWarning.MediaExtensionRejected(
+                copy.fill(copy.mediaExtensionRejectedFormat, entry.name, allowed),
+            )
+        } else {
+            val extension = ModImportMediaAssets.extensionOf(ref.relativeName)
             extensionCounts[extension] = (extensionCounts[extension] ?: 0) + 1
-            val usage = if (root == ModImportMediaAssets.RESOURCE_ROOT) resource else sound
+            val usage = if (ref.root == ModImportMediaAssets.RESOURCE_ROOT) resource else sound
             usage.add(entry.name, entry.bytes.size.toLong())
         }
     }
 
-    /** `<root><dir>/<relative>` 的 `<relative>`；第二段与声明 `<dir>` 不同 ⇒ null（S4 同口径）。 */
-    private fun relativeNameUnder(name: String, root: String): String? {
-        val rest = name.substring(root.length)
-        val slash = rest.indexOf('/')
-        val dir = if (slash > 0) rest.substring(0, slash) else ""
-        return if (dir == dirName) rest.substring(slash + 1) else null
-    }
-
     fun warnings(): List<PreviewWarning> {
-        val out = ArrayList<PreviewWarning>()
+        val out = ArrayList(notices)
         resource.overLimitName?.let {
             out += PreviewWarning.OverLimit(it, limits.maxResourceFileBytes, resource.overLimitBytes)
         }
@@ -949,62 +1090,8 @@ private object AssetPackCarrier {
     }
 }
 
-/** `rt2` 下其它 `*.media` 清单的只读扫描（[ModImportMediaAssets] 私有实现的同口径复刻，不写盘）。 */
-private object MediaManifestScan {
-    fun conflictingPackageId(rt2Dir: File, packageId: String, dirName: String): String? {
-        val ownName = packageId + ModImportMediaAssets.MEDIA_MANIFEST_SUFFIX
-        return rt2Dir.listFiles().orEmpty()
-            .filter {
-                it.isFile &&
-                    it.name != ownName &&
-                    it.name.endsWith(ModImportMediaAssets.MEDIA_MANIFEST_SUFFIX)
-            }
-            .sortedBy { it.name }
-            .firstOrNull { declaredMediaDirOf(it) == dirName }
-            ?.name
-            ?.removeSuffix(ModImportMediaAssets.MEDIA_MANIFEST_SUFFIX)
-    }
-
-    private fun declaredMediaDirOf(manifestFile: File): String? {
-        val prefix = ModImportMediaAssets.MANIFEST_VERSION + " " + ModImportMediaAssets.MANIFEST_DIR_KEY
-        val firstLine = runCatching { manifestFile.readLines().firstOrNull() }.getOrNull()
-        return firstLine?.takeIf { it.startsWith(prefix) }
-            ?.removePrefix(prefix)
-            ?.trim()
-            ?.takeIf { ModImportAssets.isLegalSingleSegmentName(it) }
-    }
-}
-
 /** `.assets` 目录在 gameRoot 下的前缀（`mods/rt2/<packageId>.assets`）。 */
 private const val PACKAGE_DIR_PREFIX: String = "mods/rt2/"
-
-/** 包身份哈希的前缀字节数与十六进制笔画（与 [ModImportController] 的冻结口径同值）。 */
-private const val PACKAGE_ID_BYTES: Int = 4
-private const val PACKAGE_ID_HEX: String = "0123456789abcdef"
-private const val BYTE_MASK: Int = 0xFF
-private const val NIBBLE_MASK: Int = 0x0F
-private const val NIBBLE_BITS: Int = 4
-
-/** 图/文白名单（S4 同源：ADR-014 D6 只 `.txt`，CSV 是引擎装载面）。 */
-private val RESOURCE_EXTENSIONS: Set<String> = setOf("png", "jpg", "jpeg", "webp", "txt")
-
-/** 音频白名单（S4 同源：ADR-014 D6 一期只这三档）。 */
-private val SOUND_EXTENSIONS: Set<String> = setOf("mp3", "ogg", "wav")
-
-/** 条目名所属的媒体树根；两棵树都不是 ⇒ null（S4 静默忽略的同一判据）。 */
-private fun mediaRootOf(name: String): String? = when {
-    name.startsWith(ModImportMediaAssets.RESOURCE_ROOT) -> ModImportMediaAssets.RESOURCE_ROOT
-    name.startsWith(ModImportMediaAssets.SOUND_ROOT) -> ModImportMediaAssets.SOUND_ROOT
-    else -> null
-}
-
-/** 某棵树的扩展名白名单（S4 同源；调用方已保证 [root] 是两棵树之一）。 */
-private fun allowedExtensionsOf(root: String): Set<String> =
-    if (root == ModImportMediaAssets.RESOURCE_ROOT) RESOURCE_EXTENSIONS else SOUND_EXTENSIONS
-
-/** 扩展名小写化（S4 同口径：大小写不敏感）。 */
-private fun extensionOf(relativeName: String): String =
-    relativeName.substringAfterLast('.', "").lowercase(Locale.ROOT)
 
 /** zip 条目落盘名（`ModImportController` 的 `PickedModFile.diskName` 对 zip 条目的同口径）。 */
 private fun diskNameOf(entryName: String): String = entryName.substringAfterLast('/')
@@ -1023,14 +1110,3 @@ private fun unpackReason(file: PickedModFile, error: Throwable, copy: ModImportC
 /** 异常原话（与控制器 `detailText` 同口径：没有 message 也不许抛二次异常）。 */
 private fun detailText(error: Throwable): String =
     error.message ?: error::class.simpleName ?: "null"
-
-/** sha256 前 [PACKAGE_ID_BYTES] 字节按高位先出转十六进制（与 [ModImportController.packageIdFor] 逐位同形）。 */
-private fun digestPrefixHex(digest: ByteArray): String {
-    val out = StringBuilder()
-    for (index in 0 until PACKAGE_ID_BYTES) {
-        val value = digest[index].toInt() and BYTE_MASK
-        out.append(PACKAGE_ID_HEX[(value shr NIBBLE_BITS) and NIBBLE_MASK])
-        out.append(PACKAGE_ID_HEX[value and NIBBLE_MASK])
-    }
-    return out.toString()
-}

@@ -62,7 +62,7 @@ class ModImportEngineApiHintTest {
         )
         assertTrue("要求版本要上屏：$warning", warning.contains("v$future"))
         assertTrue("当前版本要上屏：$warning", warning.contains("v${ModApi.VERSION}"))
-        assertTrue("要被拒载这件事要上屏：$warning", warning.contains("拒载"))
+        assertTrue("要被拒载这件事要上屏：$warning", warning.contains("无法运行"))
         assertEquals(
             "并入 parseWarnings 恰一次",
             1,

@@ -165,7 +165,7 @@ class ModLateActiveVisibilityE2ETest {
     /** 内置 RT2 manifest 全量写进临时游戏根（CharacterMod 的 onEnable 需要真声明面）。 */
     private fun writeBuiltinManifests(root: Path) {
         for (packageId in ModCarrierRegistry.providers(noMarkersRoot()).map { it.first }) {
-            val manifest = File("src/main/assets/mods/rt2/$packageId.manifest")
+            val manifest = File("src/main/assets-samples/mods/rt2/$packageId.manifest")
             assertTrue("内置 RT2 manifest 缺席：${manifest.path}", manifest.isFile)
             Files.write(root.resolve("mods").resolve("rt2").resolve(manifest.name), manifest.readBytes())
         }
@@ -294,6 +294,7 @@ class ModLateActiveVisibilityE2ETest {
 
     @Test
     fun `回滚态重装成功必须补注入仲裁driver`() {
+        assumeBuiltinCarriers()
         val root = tempGameRoot()
         writeBuiltinManifests(root)
         val others = ModCarrierRegistry.providers(noMarkersRoot())

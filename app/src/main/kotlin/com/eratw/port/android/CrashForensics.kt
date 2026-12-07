@@ -155,8 +155,14 @@ internal object CrashForensics {
             // 「想显示错误」变成「更快地崩」。顺序仍是取证 → 崩溃屏 → 交回 previous。
             runCatching { surfaceCrashScreen(context, thread, e, reported) }
                 .onFailure { Log.w(MainActivity.TAG, "崩溃屏没起来（取证已落盘，交回系统处理器）", it) }
-            previous?.uncaughtException(thread, e)
-                ?: Runtime.getRuntime().exit(2)
+            // 交回旧处理器这一步**不许被自己的异常吞掉**：旧处理器是系统对话框那条路，它自己
+            // 抛（ActivityThread 在某种状态下确实会抛 OOM / NPE）时，旧写法直接跳出本处理器，
+            // `exit(2)` 永不执行 ⇒ 崩溃线程被「接住又没接住」，进程既没死也没人接管（假死），
+            // 而日志里只剩一条「处理器里抛出异常」。这里改成「尽力交回，交不回就自己退」。
+            val handedBack = runCatching { previous?.uncaughtException(thread, e) }.isSuccess
+            if (previous == null || !handedBack) {
+                runCatching { Runtime.getRuntime().exit(2) }
+            }
         }
         installedCrashHandler = handler
         Thread.setDefaultUncaughtExceptionHandler(handler)

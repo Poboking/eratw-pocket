@@ -87,11 +87,17 @@ internal sealed interface LoadOutcome {
         override val runtimePackageId: String? = null,
     ) : LoadOutcome
 
-    /** ABI 双闸拒绝（ADR-013 D2）：meta 声明面超前或落在 compat 表登记的 breaking 区间。 */
+    /**
+     * ABI 双闸拒绝（ADR-013 D2）：meta 声明面超前或落在 compat 表登记的 breaking 区间。
+     *
+     * [requiredApi] 原样转述 [ModDexGate.Verdict.Rejected.requiredApi]（本类不重算判据）：
+     * 装载侧据此投影「引擎太旧 + 版本缺口」给玩家提示，缺省 null = 该笔拒绝读不出要求面。
+     */
     data class Rejected(
         override val diskPackageId: String,
         val reason: String,
         override val runtimePackageId: String? = null,
+        val requiredApi: Int? = null,
     ) : LoadOutcome
 
     /** 没有按运行期身份找到信任标记（ADR-013 D3）：未信任不建 ClassLoader。 */
@@ -230,7 +236,8 @@ internal class ModDexLoader(
     ): LoadOutcome {
         val verdict = gate(meta, engineApiVersion, compat)
         return when {
-            verdict is ModDexGate.Verdict.Rejected -> LoadOutcome.Rejected(diskPackageId, verdict.reason)
+            verdict is ModDexGate.Verdict.Rejected ->
+                LoadOutcome.Rejected(diskPackageId, verdict.reason, requiredApi = verdict.requiredApi)
             !dexLoaderEnabled -> LoadOutcome.Disabled(diskPackageId, REASON_MASTER_SWITCH_OFF)
             !ModEnablement.isValidPackageId(diskPackageId) ->
                 LoadOutcome.InvalidPackage(diskPackageId, REASON_PACKAGE_ID_INVALID)

@@ -76,7 +76,7 @@ class ModImportPreviewTest {
         // 判据强度不降：既要求告警**出现**（含新词），也要求旧误导句**不出现**。
         assertTrue(
             "混装包的已编译模块必须出忽略告警（玩家面不得出现 .erbm 扩展名）：$lines",
-            lines.any { it.contains("已编译模块") && it.contains("不参与导入") },
+            lines.any { it.contains("已编译模块") && it.contains("不会参与本次导入") },
         )
         assertTrue(
             "被忽略的已编译模块不得再说「可直接运行的编译模块」：$lines",
@@ -305,9 +305,9 @@ class ModImportPreviewTest {
         val ja = ModImportPreview.previewLines(ready, ModImportCopy.JA)
         assertEquals("三档行数必须一致", zh.size, en.size)
         assertEquals(zh.size, ja.size)
-        assertTrue("ZH 代码面行：$zh", zh.first().contains("代码面"))
-        assertTrue("EN 代码面行：$en", en.first().contains("Code"))
-        assertTrue("JA 代码面行：$ja", ja.first().contains("コード面"))
+        assertTrue("ZH 代码面行：$zh", zh.first().contains("脚本内容"))
+        assertTrue("EN 代码面行：$en", en.first().contains("Scripts"))
+        assertTrue("JA 代码面行：$ja", ja.first().contains("スクリプト内容"))
         assertTrue("ZH 媒体行要点名目录：$zh", zh.any { it.contains("demo") })
         assertTrue("ZH 扩展名行要有条目数：$zh", zh.any { line -> line.contains("png") && line.contains("条") })
 
@@ -334,14 +334,14 @@ class ModImportPreviewTest {
         val picked = sizes.mapIndexed { i, bytes -> PickedModFile("BIG_$i.ERB", ByteArray(bytes) { 120.toByte() }) }
 
         val lines = ModImportPreview.previewLines(readyOf(previewOf(picked, tmp)), ModImportCopy.ZH)
-        val warning = lines.firstOrNull { it.contains("源面上限") }
+        val warning = lines.firstOrNull { it.contains("源文件总大小") }
             ?: throw AssertionError("预览必须提前预警源面预算：$lines")
         assertTrue("预警要带实际合计：$warning", warning.contains("20.0"))
         assertTrue(
             "预警的上限读数必须与导入闸同源：$warning",
             warning.contains(ModImportLimits.mibText(ModImportLimits.SOURCE_TOTAL_BYTES)),
         )
-        assertTrue("必须说清导入时会被拒（不是暗示）: $warning", warning.contains("导入时会被拒绝"))
+        assertTrue("必须说清导入会失败（不是暗示）: $warning", warning.contains("导入会失败"))
 
         // 反向面：预算内的同一批（缩到 3 MiB）不得出这条预警。
         val small = listOf(PickedModFile("BIG_0.ERB", ByteArray(3 * 1024 * 1024) { 120.toByte() }))

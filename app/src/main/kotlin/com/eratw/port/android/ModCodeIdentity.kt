@@ -4,12 +4,9 @@ import com.eratw.port.android.market.JsonNumber
 import com.eratw.port.android.market.JsonObject
 import com.eratw.port.android.market.JsonString
 import com.eratw.port.android.market.MarketJson
+import com.eratw.port.platform.storage.AtomicFiles
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
-import java.nio.file.AtomicMoveNotSupportedException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 
 /**
  * 代码包运行期身份侧车的读取结论（[ModCodeIdentity.read] 的返回）。
@@ -70,12 +67,6 @@ internal object ModCodeIdentity {
     /** 侧车字节上限：两行 ASCII 包名远小于它；超限直接判坏档（不读进堆）。 */
     internal const val MAX_SIDECAR_BYTES: Long = 256L
 
-    /** 原子写临时文件名前缀；GC 残留判据按 `.tmp` 形状兜底，故用点前缀 + `.tmp` 结尾。 */
-    private const val TEMP_PREFIX: String = ".codeid-"
-
-    /** 原子写临时文件名后缀（与 [ModSettingsStore] / [ModCodeStore] 的残留判据同形状）。 */
-    private const val TEMP_SUFFIX: String = ".tmp"
-
     /** 行数 = 头 + 包名 + 空尾行（末尾换行切出来是三个元素）。 */
     private const val LINE_COUNT: Int = 3
 
@@ -96,18 +87,10 @@ internal object ModCodeIdentity {
             throw IOException("无法创建 rt2 目录：${rt2Dir.absolutePath}")
         }
         val target = File(rt2Dir, fileName(diskPackageId))
-        val tmp = File.createTempFile(TEMP_PREFIX, TEMP_SUFFIX, rt2Dir)
-        val outcome = runCatching {
-            FileOutputStream(tmp).use { out ->
-                out.write((HEADER_LINE + "\n" + runtimePackageId + "\n").toByteArray(Charsets.UTF_8))
-                out.flush()
-                out.fd.sync()
-            }
-            moveReplacing(tmp, target)
-        }
-        if (outcome.isFailure) {
-            runCatching { Files.deleteIfExists(tmp.toPath()) }
-            throw IOException("代码身份侧车写入失败：${target.absolutePath}", outcome.exceptionOrNull())
+        val body = (HEADER_LINE + "\n" + runtimePackageId + "\n").toByteArray(Charsets.UTF_8)
+        // 临时件 + fsync + 三级换名的唯一实现是 AtomicFiles；这里只把 false 翻成带路径的 IOException。
+        if (!AtomicFiles.writeBytes(target, body)) {
+            throw IOException("代码身份侧车写入失败：${target.absolutePath}")
         }
     }
 
@@ -135,16 +118,6 @@ internal object ModCodeIdentity {
         if (!file.exists()) return true
         file.setWritable(true)
         return file.delete()
-    }
-
-    /** 原子替换：优先 ATOMIC_MOVE；文件系统不支持（部分虚机盘）时退回 REPLACE_EXISTING。 */
-    private fun moveReplacing(tmp: File, target: File) {
-        val moved = runCatching {
-            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
-        }.getOrElse { failure ->
-            if (failure is AtomicMoveNotSupportedException) null else throw failure
-        }
-        if (moved == null) Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
     }
 }
 

@@ -85,16 +85,27 @@ class HybridFrameBudgetTrackerTest {
     }
 
     /**
-     * 控制器接线：关态一帧都不记；开态每帧都记（含静止缓存帧），且真实夹具远低于 16ms。
+     * 控制器接线：关态一帧都不记；开态每帧都记（含静止缓存帧），且**记账值 = 注入时钟的差值**。
+     *
+     * 2026-11-29 改钉（规矩⑨）：
+     * - 旧语义：注入不了时钟，断言「真实夹具一帧 < 16 ms 预算」（`snapshot.maxNanos < DEFAULT_BUDGET_NANOS`）；
+     *   该断言依赖真实耗时——全量并发负载下同一条用例三次读数 38.9 ms / 80.9 ms / 582 ms 互不相同，
+     *   由 `git stash` 退回基线代码仍红 ⇒ 判据本身不稳，不是产品回归。
+     * - 新语义：控制器注入定值时钟，断言**精确等于**注入的差值（5 ms）、且预算判定按记账值生效；
+     *   另加一条超预算场景（20 ms > 16 ms）断言 `overBudgetFrames` 与 `lastFrameWithinBudget`。
+     *   判据从「小于某个真实毫秒数」收紧成「等于注入值 + 超预算计数确定」。
+     * - 依据：阿尼 2026-11-29 裁定「判据不许依赖实际耗时数值」（同 `MarketServiceImplTest` 那次的
+     *   兄弟条款）；注入缝 = `HybridRenderController` 的 `nanoClock` 缺省 `System::nanoTime`。
      */
     @Test
     fun controllerAccountsOpenFramesOnlyAndStaysFarBelowTheBudget() {
-        val controller = HybridRenderController.createDefault()
+        val fiveMillis = 5_000_000L
+        val controller = HybridRenderController.createDefault(nanoClock = clockOf(frameNanos = fiveMillis))
         val screen = customTerminalScreen(2300)
         val metrics = testMetrics()
 
         controller.syncFrame(screen, "CUSTOM_TERMINAL", 1L, metrics)
-        assertEquals(0L, controller.frameBudgetSnapshot().totalFrames)
+        assertEquals("关态一帧都不记", 0L, controller.frameBudgetSnapshot().totalFrames)
 
         controller.setEnabled(true)
         var revision = 1L
@@ -104,13 +115,50 @@ class HybridFrameBudgetTrackerTest {
         }
         val snapshot = controller.frameBudgetSnapshot()
 
-        assertEquals(60L, snapshot.totalFrames)
+        assertEquals("开态每帧记一次", 60L, snapshot.totalFrames)
         assertEquals(60, snapshot.windowSamples)
-        assertTrue(snapshot.maxNanos > 0L)
-        assertTrue("max=" + snapshot.maxNanos, snapshot.maxNanos < HybridFrameBudgetTracker.DEFAULT_BUDGET_NANOS)
-        assertTrue("p95=" + snapshot.p95Nanos, snapshot.p95Nanos < HybridFrameBudgetTracker.DEFAULT_BUDGET_NANOS)
+        assertEquals("记账值必须精确等于注入的帧耗时（不再读真实墙钟）", fiveMillis, snapshot.lastNanos)
+        assertEquals(fiveMillis, snapshot.maxNanos)
+        assertEquals(fiveMillis, snapshot.p95Nanos)
         assertTrue(snapshot.lastFrameWithinBudget)
         assertEquals(0L, snapshot.overBudgetFrames)
+    }
+
+    /**
+     * 超预算帧必须被**确定性**记账（20 ms > 16 ms 预算）：这是「预算判定没被搬丢」的判据。
+     *
+     * 反向证明锚：把 `HybridFrameBudgetTracker.record` 里的 `sample > budgetNanos` 分支摘掉
+     * ⇒ 本用例必红（`overBudgetFrames` 变 0）。
+     */
+    @Test
+    fun controllerCountsOverBudgetFramesDeterministically() {
+        val overBudget = HybridFrameBudgetTracker.DEFAULT_BUDGET_NANOS + 4_000_000L
+        val controller = HybridRenderController.createDefault(nanoClock = clockOf(frameNanos = overBudget))
+        val screen = customTerminalScreen(2300)
+        val metrics = testMetrics()
+
+        controller.setEnabled(true)
+        controller.syncFrame(screen, "CUSTOM_TERMINAL", 1L, metrics)
+        val snapshot = controller.frameBudgetSnapshot()
+
+        assertEquals(1L, snapshot.totalFrames)
+        assertEquals("超过 16ms 预算的帧必须计入超预算数", 1L, snapshot.overBudgetFrames)
+        assertEquals(1f, snapshot.overBudgetRatio, 0.0001f)
+        assertFalse("最近一帧超出预算", snapshot.lastFrameWithinBudget)
+    }
+
+    /**
+     * 定值时钟：每次读数前进 [frameNanos]。
+     *
+     * `syncFrame` 每帧取两次时钟（进入 / 记账），所以差值恒等于 [frameNanos]——与机器快慢无关。
+     */
+    private fun clockOf(frameNanos: Long): () -> Long {
+        var now = 0L
+        return {
+            val reading = now
+            now += frameNanos
+            reading
+        }
     }
 
     /** 角色定制屏夹具（CUSTOM_TERMINAL 真帧结构：两行步进读数 + 编辑按钮行）。 */

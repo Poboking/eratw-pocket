@@ -44,9 +44,6 @@ internal object ModContextFaceAuditFixture {
     /** 设置项声明默认值。 */
     const val KNOB_DEFAULT: Long = 7L
 
-    /** ModContext.kt 作者面属性数（真源 interface ModContext 的 val 个数）。 */
-    const val FACE_COUNT: Int = 24
-
     /** hook 探针目标函数键（manifest hooks 段声明）。 */
     const val HOOK_TARGET: String = "TARGET"
 
@@ -85,6 +82,9 @@ internal object ModContextFaceAuditFixture {
         "roster",
         "events",
         "hooks",
+        "kojoRoute",
+        "lexicon",
+        "milestones",
         "phases",
         "jobs",
         "interactions",
@@ -100,6 +100,8 @@ internal object ModContextFaceAuditFixture {
         "resources",
         "strings",
         "audio",
+        "render",
+        "sceneSignal",
         "ui",
     )
 
@@ -167,10 +169,10 @@ internal object ModContextFaceAuditFixture {
         )
 
     private fun sourceFile(): File = listOf(
-        File("../mod-api/src/main/kotlin/com/eratw/port/modapi/ModContext.kt"),
-        File("mod-api/src/main/kotlin/com/eratw/port/modapi/ModContext.kt"),
+        File("../himera-api/src/main/kotlin/com/eratw/port/modapi/ModContext.kt"),
+        File("himera-api/src/main/kotlin/com/eratw/port/modapi/ModContext.kt"),
     ).firstOrNull { it.isFile }
-        ?: error("找不到 mod-api 的 ModContext.kt 真源")
+        ?: error("找不到 himera-api 的 ModContext.kt 真源")
 
     private class ProbeMod(private val block: (ModContext) -> Unit) : EraMod {
 

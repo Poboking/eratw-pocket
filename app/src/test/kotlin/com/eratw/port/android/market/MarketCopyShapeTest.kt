@@ -31,12 +31,10 @@ class MarketCopyShapeTest {
         "subtitle" to MarketCopy::subtitle,
         "closeButton" to MarketCopy::closeButton,
         "pullButton" to MarketCopy::pullButton,
+        "publishButton" to MarketCopy::publishButton,
         "serviceMissing" to MarketCopy::serviceMissing,
-        "kindKojo" to MarketCopy::kindKojo,
-        "kindDict" to MarketCopy::kindDict,
-        "kindTemplate" to MarketCopy::kindTemplate,
-        "kindMod" to MarketCopy::kindMod,
         "filterAll" to MarketCopy::filterAll,
+        "kindKojo" to MarketCopy::kindKojo,
         "rowMetaFormat" to MarketCopy::rowMetaFormat,
         "detailTitle" to MarketCopy::detailTitle,
         "detailLicenseFormat" to MarketCopy::detailLicenseFormat,
@@ -45,6 +43,7 @@ class MarketCopyShapeTest {
         "detailFilesFormat" to MarketCopy::detailFilesFormat,
         "minAppVersionFormat" to MarketCopy::minAppVersionFormat,
         "actionInstall" to MarketCopy::actionInstall,
+        "actionBusy" to MarketCopy::actionBusy,
         "actionUpdate" to MarketCopy::actionUpdate,
         "updateUpdatableFormat" to MarketCopy::updateUpdatableFormat,
         "updateAheadFormat" to MarketCopy::updateAheadFormat,
@@ -65,6 +64,16 @@ class MarketCopyShapeTest {
         "installDoneFormat" to MarketCopy::installDoneFormat,
         "updateDoneFormat" to MarketCopy::updateDoneFormat,
         "updateChainDoneFormat" to MarketCopy::updateChainDoneFormat,
+        // 官方资源包（只下载不上传）：+kindResource 与下面九条专用链文案。
+        "resourceInstallButton" to MarketCopy::resourceInstallButton,
+        "resourceUpdateButton" to MarketCopy::resourceUpdateButton,
+        "resourceImported" to MarketCopy::resourceImported,
+        "resourceVerifying" to MarketCopy::resourceVerifying,
+        "resourceImportingText" to MarketCopy::resourceImportingText,
+        "resourceImportDoneFormat" to MarketCopy::resourceImportDoneFormat,
+        "resourceImportEmptyFormat" to MarketCopy::resourceImportEmptyFormat,
+        "resourceImportFailedFormat" to MarketCopy::resourceImportFailedFormat,
+        "resourceNotArchiveFormat" to MarketCopy::resourceNotArchiveFormat,
         "rejectSchemaVersion" to MarketCopy::rejectSchemaVersion,
         "rejectKindInvalid" to MarketCopy::rejectKindInvalid,
         "rejectIdInvalid" to MarketCopy::rejectIdInvalid,
@@ -101,6 +110,9 @@ class MarketCopyShapeTest {
         "installedSourceContainer" to MarketCopy::installedSourceContainer,
         "installedSourceFolder" to MarketCopy::installedSourceFolder,
         "installedDigestFormat" to MarketCopy::installedDigestFormat,
+        // C3 双状态：+installedGameEffective/installedGameNotEffective 两键。
+        "installedGameEffective" to MarketCopy::installedGameEffective,
+        "installedGameNotEffective" to MarketCopy::installedGameNotEffective,
         "indexLoading" to MarketCopy::indexLoading,
         "statusAbsent" to MarketCopy::statusAbsent,
         "statusInvalidFormat" to MarketCopy::statusInvalidFormat,
@@ -129,6 +141,7 @@ class MarketCopyShapeTest {
         "bridgeBusyFormat" to MarketCopy::bridgeBusyFormat,
         "bridgeRejectedRt2BusyFormat" to MarketCopy::bridgeRejectedRt2BusyFormat,
         "bridgeOkFormat" to MarketCopy::bridgeOkFormat,
+        "bridgeHotOkFormat" to MarketCopy::bridgeHotOkFormat,
         "bridgeEmptyPack" to MarketCopy::bridgeEmptyPack,
         "bridgeNotFound" to MarketCopy::bridgeNotFound,
         "bridgeFailedFormat" to MarketCopy::bridgeFailedFormat,
@@ -147,6 +160,26 @@ class MarketCopyShapeTest {
         "cardFavoritesFormat" to MarketCopy::cardFavoritesFormat,
         "cardNotSynced" to MarketCopy::cardNotSynced,
         "cardPacksLabel" to MarketCopy::cardPacksLabel,
+        // WORKSHOP-1：整屏两档 + 搜索 / 排序 / 已下载 / 待启用十五键。
+        "workshopTitle" to MarketCopy::workshopTitle,
+        "workshopBrowseTab" to MarketCopy::workshopBrowseTab,
+        "workshopLibraryTab" to MarketCopy::workshopLibraryTab,
+        "workshopBack" to MarketCopy::workshopBack,
+        "workshopSearchHint" to MarketCopy::workshopSearchHint,
+        "workshopSortLabel" to MarketCopy::workshopSortLabel,
+        "workshopSortDownloads" to MarketCopy::workshopSortDownloads,
+        "workshopSortName" to MarketCopy::workshopSortName,
+        "workshopSortSize" to MarketCopy::workshopSortSize,
+        "filterDownloaded" to MarketCopy::filterDownloaded,
+        "workshopEmptySearchFormat" to MarketCopy::workshopEmptySearchFormat,
+        "workshopEntrySummaryFormat" to MarketCopy::workshopEntrySummaryFormat,
+        "workshopPendingFormat" to MarketCopy::workshopPendingFormat,
+        "workshopGamePending" to MarketCopy::workshopGamePending,
+        "workshopGameActive" to MarketCopy::workshopGameActive,
+        // WORKSHOP-POLISH：搜索清空 / 空结果恢复 / 空库去处三键。
+        "workshopClearSearch" to MarketCopy::workshopClearSearch,
+        "workshopClearFilters" to MarketCopy::workshopClearFilters,
+        "workshopLibraryEmptyAction" to MarketCopy::workshopLibraryEmptyAction,
     )
 
     /** 中文与日文共用同一写法是正字法事实、不是漏翻的键（同形汉字词 / 全角括号槽模板）。 */
@@ -154,15 +187,39 @@ class MarketCopyShapeTest {
 
     @Test
     fun `三档条目数相等且与显式键清单对账`() {
-        // data class 的 toString 逐个列构造属性：1 个 lang + 114 条键 = 115 个 '='
+        // data class 的 toString 逐个列构造属性：1 个 lang + 141 条键 = 142 个 '='
         // （CONTRACT-MKM-W6 缝 1/2：+pullCachedNote、+updateLatestDiverged，updateAhead 改
         // updateAheadFormat 带版本槽；W5-GC 余项：+sweepButton/sweepBusy/sweepDoneFormat/
         // sweepNothing/sweepFailedFormat 五键；MKM-STATS-UI：+filterFavorites/
         // downloadCountFormat/favoriteAdd/favoriteAdded/cardFavoritesFormat/cardNotSynced/
-        // cardPacksLabel 七键；A-4：+bridgeRejectedRt2BusyFormat）。表里的值不许带 '=' 字符
+        // cardPacksLabel 七键；A-4：+bridgeRejectedRt2BusyFormat；C3 双状态：
+        // +installedGameEffective/installedGameNotEffective 两键；MARKET-PUBLISH：+publishButton；
+        // HOTKOJO：+bridgeHotOkFormat）。
+        // CONTRACT-ASSETVAULT：+kindResource/resourceInstallButton/resourceUpdateButton/
+        // resourceImported/resourceVerifying/resourceImportingText/resourceImportDoneFormat/
+        // resourceImportEmptyFormat/resourceImportFailedFormat/resourceNotArchiveFormat 十键。
+        // 2026-12-04 RAW-KIND：kind 人读名五键（kindKojo/Dict/Template/Mod/Resource）移除——
+        // 徽章、组标题、过滤 chips 一律显示契约原始值，151→146。
+        // 2026-12-05 PUBLISH-POLISH：只恢复 kojo-pack 一个中文标签（玩家几乎只发这类包），146→147。
+        // 2026-12-05 WORKSHOP-PLAIN：+actionBusy（忙态行按钮文案，单飞闸禁用要说出口），147→148。
+        // 表里的值不许带 '=' 字符
         // （有就换一种计数法，别硬绕）。
-        assertEquals(119, keys.size)
-        CopyShapeGate.assertKeyCount("MarketCopy", copies, keys, expectedPerCopy = 120)
+        assertEquals(148, keys.size)
+        CopyShapeGate.assertKeyCount("MarketCopy", copies, keys, expectedPerCopy = 149)
+    }
+
+    @Test
+    fun `kind 显示名只给 kojo-pack 中文标签`() {
+        assertEquals("口上包", MarketCopy.ZH.kindName(MarketContract.KIND_KOJO))
+        assertEquals("Kojo pack", MarketCopy.EN.kindName(MarketContract.KIND_KOJO))
+        assertEquals("口上パック", MarketCopy.JA.kindName(MarketContract.KIND_KOJO))
+        for (copy in copies) {
+            assertEquals(
+                "${copy.lang}：其余 kind 仍原样显示契约机器值",
+                MarketContract.KIND_DICT,
+                copy.kindName(MarketContract.KIND_DICT),
+            )
+        }
     }
 
     @Test

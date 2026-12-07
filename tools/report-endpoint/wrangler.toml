@@ -4,7 +4,38 @@ name = "eratw-report-endpoint"
 main = "worker.js"
 compatibility_date = "2026-10-01"
 
+# 自定义域（2026-10-30）：workers.dev 在大陆被 DNS 投毒 ⇒ 玩家报告送不出去，
+# 挂自有域名走 Cloudflare 边缘（海外节点，不需要备案）。
+# 前置：eratw-android.asia 已在 Cloudflare 上 Active（NS 指到 CF）之后 `wrangler deploy`
+# 才会创建这条 Custom Domain；deploy 时 zone 不在账号里会报错，属预期。
+# workers.dev 地址仍然并行有效，新老端点同一份 KV、同一把令牌。
+# 注意：routes 必须放在 [[kv_namespaces]] 之前 —— TOML 表头之后的键全归那张表
+# （2026-10-30 实测踩过：放表后变 kv_namespaces 的字段，deploy 报 unexpected field 且静默跳过）。
+# workers_dev = true 是必须的：wrangler v4 挂 custom_domain 时会默认停用 workers.dev，
+# 而已发出的旧包里烤的还是 workers.dev 地址，停了等于断他们的上报。
+workers_dev = true
+routes = [
+  { pattern = "eratw-android.asia", custom_domain = true },
+]
+
 [[kv_namespaces]]
 binding = "REPORTS"
 # wrangler kv namespace create REPORTS 输出的 id 填到这里（不要提交真实 id 到公开仓）：
 id = "TODO_REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+# 更新产物分发（R2 桶，2026-10 波）：公开只读，GET /updates/<file> 走这里。
+# 首次建桶：wrangler r2 bucket create eratw-updates（部署者账号做一次即可）
+[[r2_buckets]]
+binding = "UPDATES"
+bucket_name = "eratw-updates"
+
+# 市场发布面（2026-12 波）：POST /market/publish 把待审 zip 落到同一个桶的 market/ 前缀下。
+# 复用 UPDATES 而不新开桶：一次建桶都没有，且两类对象前缀互不相交（更新面已拒收 market/）。
+[vars]
+# 注册表仓（owner/repo）。留空 = 发布通道关闭，端点回 503 并说明缺什么。
+MARKET_REPO = "Poboking/eratw-market"
+
+# 还需要的 secret（wrangler secret put，不进本文件）：
+#   GITHUB_MARKET_TOKEN —— fine-grained PAT，仅授 Poboking/eratw-market 的
+#                          Contents: Read and write + Pull requests: Read and write。
+#                           不配 ⇒ /market/publish 回 503「发布通道尚未配置」，其余面不受影响。

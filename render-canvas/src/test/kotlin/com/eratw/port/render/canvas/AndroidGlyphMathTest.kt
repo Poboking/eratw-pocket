@@ -39,6 +39,16 @@ class AndroidGlyphMathTest {
         assertEquals(19, AndroidGlyphMath.clampBaseline(12, 19) + AndroidGlyphMath.descentPx(12, 19))
     }
 
+    /** R24：负行高是坏度量，几何必须夹回零而不是让 `IntArray(负面积)` 抛异常。 */
+    @Test
+    fun `负行高不抛且几何归零`() {
+        val box = AndroidGlyphMath.targetBox(18, -5)
+        assertEquals(0, box.heightPx)
+        assertEquals(0, AndroidGlyphMath.bitmapFor(18, -5).size)
+        assertEquals(0, AndroidGlyphMath.clampBaseline(12, -5))
+        assertEquals(0, AndroidGlyphMath.descentPx(0, -5))
+    }
+
     @Test
     fun `样式位粗斜进字型 删除线与下划线给手画线`() {
         assertEquals(1, AndroidGlyphMath.STYLE_BOLD)

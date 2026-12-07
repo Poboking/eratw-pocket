@@ -1,0 +1,7 @@
+RT2SCREENS/1
+package example.status_skin
+count 1
+screen status.skin
+match * 4 0
+claim panel "" -1 panel 10 swallow info_card 6
+end

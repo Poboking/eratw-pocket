@@ -76,6 +76,10 @@ class UpdateNotifyCopyTest {
         "channelResultName" to UpdateCopy::channelResultName,
         "apkReadyTitle" to UpdateCopy::apkReadyTitle,
         "assetsReadyTitle" to UpdateCopy::assetsReadyTitle,
+        "modPatchLabel" to UpdateCopy::modPatchLabel,
+        "modPatchReadyTitle" to UpdateCopy::modPatchReadyTitle,
+        "modPatchDoneText" to UpdateCopy::modPatchDoneText,
+        "modPatchFailedText" to UpdateCopy::modPatchFailedText,
         "assetsRegisterFailedTitle" to UpdateCopy::assetsRegisterFailedTitle,
         "assetsRegisterProblemLine" to UpdateCopy::assetsRegisterProblemLine,
         "cancelledNotifyTitle" to UpdateCopy::cancelledNotifyTitle,
@@ -113,9 +117,11 @@ class UpdateNotifyCopyTest {
         // （techRejectedFallbackLineFormat / techRejectedSkipLineFormat，三档同加，只进展开层）⇒ 152 → 154。
         // 2026-11-15 「下载完无反应」修复把已核对整包的读数行与安装按钮 2 条新键收进表
         // （stagedApkLine / installStagedApk，三档同加）⇒ 154 → 156。
-        // 对账走共享形状闸（T-3 抽取）；本测试的键清单是 U3b 子集（56 条），与总数的关系在这钉。
-        assertEquals("U3b 追加的键数变了（现有 56 条）", 56, u3bKeys.size)
-        CopyShapeGate.assertKeyCount("UpdateCopy", copies, u3bKeys.toMap(), expectedPerCopy = 156)
+        // PATCH-AUTO（2026-12-07）把官方 mod 修复补丁的 4 条新键收进表
+        // （modPatchLabel / modPatchReadyTitle / modPatchDoneText / modPatchFailedText，三档同加）⇒ 156 → 160。
+        // 对账走共享形状闸（T-3 抽取）；本测试的键清单是 U3b 子集（60 条），与总数的关系在这钉。
+        assertEquals("U3b 追加的键数变了（现有 60 条）", 60, u3bKeys.size)
+        CopyShapeGate.assertKeyCount("UpdateCopy", copies, u3bKeys.toMap(), expectedPerCopy = 160)
     }
 
     @Test
@@ -251,7 +257,7 @@ class UpdateNotifyCopyTest {
     @Test
     fun `看不见通知栏时三语都不许承诺那条通知`() {
         val promises = mapOf(
-            SettingsLanguage.ZH to "点这条通知",
+            SettingsLanguage.ZH to "点击此通知",
             SettingsLanguage.EN to "this notification",
             SettingsLanguage.JA to "この通知",
         )
@@ -312,7 +318,8 @@ class UpdateNotifyCopyTest {
         // 各一条、系统时限 onTimeout 收尾一条、时限暂停通知与销毁兜底通知发不出去各一条。
         // 都只进 logcat，不面向玩家。
         // 19：L5（2026-11-06）新增两条取证 ——「通知不可见时直接交给安装器」与「停止下载意图没投出去」。
-        assertEquals("logcat 面的汉字字面量数量变了（那是取证面，不许翻成三语）", 19, logLiterals("UpdateDownloadService.kt").size)
+        // 20：PATCH-AUTO（2026-12-07）新增一条 ——「mod 补丁成单缺条目读数，跳过应用」（只进 logcat）。
+        assertEquals("logcat 面的汉字字面量数量变了（那是取证面，不许翻成三语）", 20, logLiterals("UpdateDownloadService.kt").size)
         assertEquals("进度判读层不该有 logcat 汉字", 0, logLiterals("UpdateProgressText.kt").size)
         assertEquals(
             "只进 logcat 的异常消息只许这一条",
@@ -426,7 +433,7 @@ class UpdateNotifyCopyTest {
         // 文案与实现一致：通知看不见那一档不许再教玩家「去设置开通知 / 再点一次下载」——
         // 现在这一步已经由服务直接做了；「点这条通知」只属于看得见的那一档。
         val invisiblePromises = mapOf(
-            SettingsLanguage.ZH to "点这条通知",
+            SettingsLanguage.ZH to "点击此通知",
             SettingsLanguage.EN to "this notification",
             SettingsLanguage.JA to "この通知",
         )
@@ -684,7 +691,7 @@ class UpdateNotifyCopyTest {
 
         /** 「约 X 后下完」那一格在三语里各长什么样：判「有没有多一句/少一句」就按这个找。 */
         val etaMarks = mapOf(
-            SettingsLanguage.ZH to "后下完",
+            SettingsLanguage.ZH to "预计还需",
             SettingsLanguage.EN to " to finish",
             SettingsLanguage.JA to "で完了の見込み",
         )

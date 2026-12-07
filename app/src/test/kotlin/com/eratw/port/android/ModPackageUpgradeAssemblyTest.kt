@@ -24,7 +24,7 @@ import org.junit.Assert.assertTrue
 /**
  * ModDX2-A（包版本升级迁移回调）的 app 装配线判据：版本对账 + 记账键接线对**真装配链**断言。
  *
- * 宿主派发缝的多 mod 语义与台架作者面在 `:mod-testing` 的 `PackageUpgradeNotifyTest`；
+ * 宿主派发缝的多 mod 语义与台架作者面在 `:himera-testing` 的 `PackageUpgradeNotifyTest`；
  * 本套只断装配侧独有的事实：attach 灌入的版本读数、记账键的真实落位（per-package storage
  * 分段）、回调序（onSaveLoaded 之后）、读档拒载包不派发、关态零接触与侧车零漂移。
  */

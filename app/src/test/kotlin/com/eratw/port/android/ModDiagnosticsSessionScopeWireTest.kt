@@ -52,8 +52,10 @@ class ModDiagnosticsSessionScopeWireTest {
         assertTrue("找不到 assembleSession 定义，哨兵失效：${candidatesOf("GameHost.kt")}", assembleAt >= 0)
         val resetAt = src.indexOf("ModManageDiagnostics.reset()")
         assertTrue("GameHost 里找不到会话归零调用（失败行会跨会话残留）", resetAt > assembleAt)
-        val chainAt = src.indexOf("ModChainAssembly.assembleWithCatalog(")
-        val attachAt = src.indexOf("ModRuntimeAssembly.attach(")
+        // 链装配在热点重建里也有调用点；本哨兵只判 assembleSession 这一段内的顺序，
+        // 故起点从 assembleAt 之后找。
+        val chainAt = src.indexOf("ModChainAssembly.assembleWithCatalog(", assembleAt)
+        val attachAt = src.indexOf("ModRuntimeAssembly.attach(", assembleAt)
         assertTrue("找不到链装配调用点，哨兵失效", chainAt > 0)
         assertTrue("找不到运行时 attach 调用点，哨兵失效", attachAt > 0)
         assertTrue(
@@ -126,7 +128,7 @@ class ModDiagnosticsSessionScopeWireTest {
             as? ModImportOutcome.Failed ?: throw AssertionError("条目数越过上限必须整包拒导")
         assertEquals("拒导折成导入失败面", ModImportFailureKind.STORAGE, failed.kind)
         assertTrue("失败文案要点名 zip：${failed.message}", failed.message.contains("huge-pack.ZIP"))
-        assertTrue("失败文案要点名拒因：${failed.message}", failed.message.contains("条目数超过上限"))
+        assertTrue("失败文案要点名拒因：${failed.message}", failed.message.contains("文件数量超过上限"))
         assertTrue(
             "拒因属于导入面，不进会话诊断面（否则设置页会把导入失败错标成装载失败）",
             ModManageDiagnostics.snapshot().isEmpty(),

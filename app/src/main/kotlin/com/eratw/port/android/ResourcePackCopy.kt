@@ -195,15 +195,20 @@ data class ResourcePackCopy(
         val ZH: ResourcePackCopy = ResourcePackCopy(
             lang = SettingsLanguage.ZH,
             backgroundTitle = "导入背景图片",
-            backgroundIntro = "直接选图片（可多选）或整个文件夹，不用打包。图片会放进 resources/背景图/；没有现成 CSV 索引时按文件名自动生成 自动索引.csv。官方背景图包请选整个包或 zip：只选子文件夹会丢掉 BGI.csv，自动索引的文件名和游戏要的「地点_季节_时间」对不上，图片就不会显示。选到带 resources/背景图/ 层的文件夹会保留子目录。图片重启游戏后生效。",
+            backgroundIntro =
+                "可以直接选择多张图片，也可以选择整个文件夹，无需提前打包。图片会导入到 resources/背景图/ 目录。如果没有现成的 CSV 索引文件，应用会根据文件名自动生成「自动索引.csv」。导入" +
+                    "官方背景图包时，请选择整个压缩包或完整文件夹；如果只选择其中的子文件夹，可能会漏掉 BGI.csv，自动生成的索引也可能与游戏需要的「地点_季节_时间」格式不一致，导致图片无法显示。选择包含 " +
+                    "resources/背景图/ 目录的文件夹时，会保留原有目录结构。导入后需要重启游戏。",
             backgroundPickFiles = "选择图片",
             backgroundPickFolder = "选择文件夹",
             bgmTitle = "导入 BGM",
-            bgmIntro = "直接选 .mp3（可多选）或整个文件夹，不用打包。会放进 sound/游戏bgm/<地点>/，名字不是 0-9 的自动编号；选地点文件夹用文件夹名当地点，选合集时第一层目录名当地点。BGM 下次播放时生效。",
+            bgmIntro =
+                "可以直接选择多首 MP3 音频，也可以选择整个文件夹，无需提前打包。音频会导入到 sound/游戏bgm/ 对应的地点目录中。文件名不是 0～9 的曲目会自动编号。选择地点文件夹时，会使用文件" +
+                    "夹名称作为地点名；选择合集文件夹时，会使用第一层子文件夹名称作为地点名。导入后，曲目会在下次播放时生效。",
             bgmPickFiles = "选择音频",
             bgmPickFolder = "选择文件夹",
             bgmLocationLabel = "地点名",
-            bgmLocationHint = "直接选音频时用这个地点名，留空放进「自定义」",
+            bgmLocationHint = "直接选择音频文件时，使用这里填写的地点名称；留空则归入「自定义」。",
             importingStageText = "正在导入素材…",
             progressScanningText = "正在扫描来源…",
             progressScanningCountFormat = "已发现 {0} 个文件",
@@ -211,63 +216,69 @@ data class ResourcePackCopy(
             progressCountFormat = "已写入 {0}/{1} 个文件 · {2}",
             progressCurrentFormat = "当前：{0}",
             progressIndexingText = "正在收尾（生成索引）…",
-            importBlockedText = "上一次导入或清理还没结束，这次没有开始。请等它完成后再试。",
-            importedSummaryFormat = "已导入 {0} 个文件（来源 {1} 个）；覆盖 {2} 个，跳过 {3} 项。",
-            importedPartialFormat = "已导入 {0} 个文件（成功 {1} 个来源，{2} 个来源失败）。",
+            importBlockedText = "上一次导入或清理操作尚未结束，本次没有开始。请等上一次操作完成后重试。",
+            importedSummaryFormat = "已导入 {0} 个文件（共读取 {1} 个来源）；覆盖 {2} 个，跳过 {3} 项。",
+            importedPartialFormat = "已导入 {0} 个文件；{1} 个来源导入成功，{2} 个来源导入失败。",
             importedNothingFormat = "没有导入任何素材。\n{0}",
-            failedNotZipFormat = "{0}：不是 zip / 7z 文件（素材包只收 .zip / .7z）",
-            failedReadFormat = "{0}：读不出来，或超过 {1} MiB 上限",
-            failedUnzipFormat = "{0}：素材包解包失败 —— {1}",
+            failedNotZipFormat = "{0}：不是支持的素材压缩包（仅支持常见压缩格式）",
+            failedReadFormat = "{0}：无法读取，或文件超过 {1} MiB 的大小限制",
+            failedUnzipFormat = "{0}：无法解压素材包 —— {1}",
             failedNoUsableEntriesFormat = "{0}：没有可用的素材条目",
-            unexpectedFormat = "素材导入发生未预期异常：{0}: {1}",
+            unexpectedFormat = "导入素材时发生意外错误：{0}：{1}",
             skippedLineFormat = "跳过：{0}",
             noteLineFormat = "提示：{0}",
             restartButton = "重启游戏生效",
             nameListSeparator = "、",
             unknownStorageError = "未知存储错误",
-            structureBgmOutsideFormat = "BGM 不在 游戏bgm 目录下：{0}（游戏不会把它当作地点曲目播放）",
-            structureImagesNoIndexFormat = "图片目录没有 CSV 索引：{0}（只放图片不会生效）",
-            structureEmptyCsvFormat = "CSV 是空文件：{0}（索引表为空，等同于没有索引）",
+            structureBgmOutsideFormat = "BGM 文件不在游戏bgm目录下：{0}（游戏无法将其识别为地点曲目）",
+            structureImagesNoIndexFormat = "图片目录缺少 CSV 索引文件：{0}（仅放入图片还无法在游戏中显示）",
+            structureEmptyCsvFormat = "CSV 索引文件为空：{0}（没有可用的图片索引）",
             structureUnrecognizedText =
-                "这个压缩包的结构认不出来，没有导入任何素材。请确认包里有 resources/、sound/、" +
-                    "背景图/ 或 游戏bgm/ 目录。",
-            autoIndexGeneratedFormat = "已按文件名写入索引：{0}。如果这是官方背景图包，请选整个包或 zip 重新导入：只选子文件夹会丢掉 BGI.csv，自动索引的文件名也和游戏要的「地点_季节_时间」对不上。",
-            autoRenamedFormat = "{0} 个文件名不是 0-9，已自动编号",
-            bgmFallbackLocationFormat = "这些曲目没有地点文件夹，已放进「{0}」",
-            bgmTracksOverflowFormat = "这个地点已有 0-9 共 10 首，多出的没有导入：{0}",
-            materialNoUsableFilesFormat = "{0}：没有可用的图片 / mp3，未导入任何文件",
-            backgroundIndexRowSkippedFormat = "文件名不能进索引（含逗号），已跳过：{0}",
-            materialIgnoredFilesFormat = "另有 {0} 个非素材文件（说明 / 占位）没有导入",
+                "无法识别这个压缩包的目录结构，没有导入任何素材。请确认其中包含 resources/、sound/、背景图/ 或 游戏bgm/ 目录。",
+            autoIndexGeneratedFormat = "已根据文件名生成索引：{0}。如果这是官方背景图包，请重新选择整个压缩包或完整" +
+                "文件夹。只选择子文件夹可能会漏掉 BGI.csv，自动生成的索引也可能与游戏需要的「地点_季节_时间」格式不一致。",
+            autoRenamedFormat = "有 {0} 个文件名不符合游戏要求，已自动编号。",
+            bgmFallbackLocationFormat = "这些曲目没有指定地点文件夹，已统一放入「{0}」。",
+            bgmTracksOverflowFormat = "该地点已经有 10 首曲目（编号 0～9），超出的曲目未导入：{0}",
+            materialNoUsableFilesFormat = "{0}：没有找到可用的图片或 MP3 音频，没有导入任何文件。",
+            backgroundIndexRowSkippedFormat = "文件名包含逗号，无法写入索引，已跳过：{0}",
+            materialIgnoredFilesFormat = "另有 {0} 个非素材文件（例如说明文件或占位文件）未导入。",
             materialImportFailedFormat = "{0}：导入失败 —— {1}",
             materialSelectionLabel = "选中的文件",
             hintLooksLikeKojoPack =
-                "这个包看起来是口上包，不是素材包。请到「补丁（MOD）导入」卡里导入。",
+                "这个压缩包看起来是口上包，不是素材包。请前往「补丁（Mod）导入」页面导入。",
             backgroundEnabledHint =
-                "要在游戏里看到背景图，还需在 DLC 设置开启「背景图补丁开关」，然后重启游戏。",
+                "导入背景图后，还需要在游戏的 DLC 设置中开启「背景图补丁开关」，并重启游戏，才能显示背景图。",
             bgmEnabledHint =
-                "要在游戏里听到 BGM，还需在 DLC 设置开启「音乐补丁开关」；曲目只按 上午/下午/晚上 " +
-                    "分目录时，再到音乐设置里点「更改音乐目录模式」切到差分模式。",
+                "导入 BGM 后，还需要在游戏的 DLC 设置中开启「音乐补丁开关」。如果曲目只按上午、下午和晚上分类，还需要在音乐设置中将目录模式切换为「差分模式」。",
             enableStepsTitle = "还差一步：在游戏里启用",
             clearBackgroundButton = "清除已导入的背景图",
             clearBgmButton = "清除已导入的 BGM",
             clearConfirmTitle = "清除已导入的素材",
-            clearConfirmBackgroundBody = "只删除 resources/背景图/ 下你导入的图片和索引（含自动生成的 自动索引.csv），游戏自带素材不会动。清除后需要重启游戏。",
-            clearConfirmBgmBody = "只删除 sound/ 下你导入的音频（含自动编号后的曲目），游戏自带素材不会动。清除后重启游戏即可。",
+            clearConfirmBackgroundBody = "只会删除你导入到 resources/背景图/ 目录中的图片和索引文件，包括自动生成的「自动索引.csv」。游戏自带的素材不会删除。清理后需要重启游戏。",
+            clearConfirmBgmBody = "只会删除你导入到 sound/ 目录中的音频，包括自动编号后的曲目。游戏自带的音频不会删除。清理后需要重启游戏。",
             clearConfirmOk = "清除",
             clearConfirmCancel = "取消",
             clearRunningText = "正在清理…",
-            clearSucceededFormat = "已清除 {0} 个导入文件（顺手清掉 {1} 个空目录）。",
-            clearNothingFormat = "没有找到需要清理的导入素材。",
-            clearRestoredFormat = "有 {0} 个被导入覆盖的游戏自带文件已还原。",
-            clearFailedFormat = "清理没做成：{0}",
-            clearRestartHint = "清理后要重启游戏才会生效。",
+            clearSucceededFormat = "已清除 {0} 个导入文件，并清理了 {1} 个空目录。",
+            clearNothingFormat = "没有找到需要清理的已导入素材。",
+            clearRestoredFormat = "已还原 {0} 个被导入文件覆盖的游戏原有文件。",
+            clearFailedFormat = "清理失败：{0}",
+            clearRestartHint = "清理完成后，需要重启游戏才能生效。",
         )
 
         /** English：结构与 [ZH] 逐条同形（同样几个读数），措辞另写，不抄中文。 */
         val EN: ResourcePackCopy = ResourcePackCopy(
             lang = SettingsLanguage.EN,
             backgroundTitle = "Import background images",
-            backgroundIntro = "Pick images (multiple selection) or a whole folder - no packing needed. Images go into resources/背景图/; when there is no CSV index yet, 自动索引.csv is generated from the file names. For official background packs, pick the whole pack or the zip: picking only a subfolder drops BGI.csv, and the auto index names will not match the 地点_季节_时间 keys the game queries, so nothing shows. Folders that already contain resources/背景图/ keep their subfolders. Images apply after a restart.",
+            backgroundIntro =
+                "Pick several images, or a whole folder - no need to pack them first. The images are " +
+                    "imported into resources/背景图/. If there is no CSV index file, the app generates " +
+                    "自动索引.csv from the file names. When importing an official background pack, choose " +
+                    "the whole archive or the complete folder: choosing only a subfolder may drop BGI.csv, " +
+                    "and the generated index may not match the 地点_季节_时间 format the game needs, so the " +
+                    "images may not show. A folder that already contains resources/背景图/ keeps its " +
+                    "directory structure. Restart the game after importing.",
             backgroundPickFiles = "Choose images",
             backgroundPickFolder = "Choose folder",
             bgmTitle = "Import BGM",
@@ -289,7 +300,7 @@ data class ResourcePackCopy(
             importedSummaryFormat = "Imported {0} files from {1} source(s); {2} overwritten, {3} skipped.",
             importedPartialFormat = "Imported {0} files; {1} source(s) succeeded, {2} failed.",
             importedNothingFormat = "Nothing was imported.\n{0}",
-            failedNotZipFormat = "{0}: not a zip/7z file (asset packs must be .zip or .7z)",
+            failedNotZipFormat = "{0}: not a supported asset archive (only common archive formats are supported)",
             failedReadFormat = "{0}: could not be read, or it exceeds the {1} MiB limit",
             failedUnzipFormat = "{0}: failed to unpack the asset pack - {1}",
             failedNoUsableEntriesFormat = "{0}: no usable asset entries",
@@ -346,7 +357,14 @@ data class ResourcePackCopy(
         val JA: ResourcePackCopy = ResourcePackCopy(
             lang = SettingsLanguage.JA,
             backgroundTitle = "背景画像を導入",
-            backgroundIntro = "画像（複数選択可）またはフォルダをそのまま選べます。固める必要はありません。画像は resources/背景图/ に配置し、CSV 索引が無ければファイル名から 自动索引.csv を自動生成します。公式の背景パックはパック全体または zip を選んでください。サブフォルダだけを選ぶと BGI.csv が欠け、自動索引の名前がゲームの問い合わせる「地点_季節_時間」と一致せず、画像が表示されません。resources/背景图/ を含むフォルダを選ぶと階層を保ったまま配置します。画像は再起動後に反映されます。",
+            backgroundIntro =
+                "画像を複数選ぶ、またはフォルダをそのまま選べます。事前に固める必要はありません。画像は " +
+                    "resources/背景图/ に導入します。既存の CSV 索引ファイルが無い場合は、ファイル名から " +
+                    "自动索引.csv をアプリが自動生成します。公式の背景パックを導入するときは、アーカイブ" +
+                    "全体またはフォルダ一式を選んでください。サブフォルダだけを選ぶと BGI.csv が欠ける" +
+                    "ことがあり、自動生成した索引もゲームが必要とする「地点_季節_時間」の形式と一致せず、" +
+                    "画像が表示されない場合があります。resources/背景图/ を含むフォルダを選んだ場合は" +
+                    "元の階層構造を保ちます。導入後はゲームの再起動が必要です。",
             backgroundPickFiles = "画像を選択",
             backgroundPickFolder = "フォルダを選択",
             bgmTitle = "BGM を導入",
@@ -368,7 +386,7 @@ data class ResourcePackCopy(
             importedSummaryFormat = "導入済み：{0} ファイル（{1} 個のソース、上書き {2}、スキップ {3}）。",
             importedPartialFormat = "{0} ファイルを導入（成功 {1} ソース、失敗 {2} ソース）。",
             importedNothingFormat = "素材は1つも導入されませんでした。\n{0}",
-            failedNotZipFormat = "{0}：zip / 7z ファイルではありません（素材パックは .zip / .7z のみ）",
+            failedNotZipFormat = "{0}：対応している素材アーカイブではありません（一般的な圧縮形式のみサポート）",
             failedReadFormat = "{0}：読み取れないか、上限 {1} MiB を超えています",
             failedUnzipFormat = "{0}：素材パックの展開に失敗しました —— {1}",
             failedNoUsableEntriesFormat = "{0}：使用できる素材エントリがありません",

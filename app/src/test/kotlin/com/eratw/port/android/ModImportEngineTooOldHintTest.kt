@@ -65,7 +65,7 @@ class ModImportEngineTooOldHintTest {
         )
         assertTrue("要求版本要上屏：$line", line.contains("v$future"))
         assertTrue("本机版本要上屏：$line", line.contains("v${ModApi.VERSION}"))
-        assertTrue("本机不会装载它要上屏：$line", line.contains("不会装载"))
+        assertTrue("本机不会装载它要上屏：$line", line.contains("无法装载"))
         assertTrue("提示单独一行，不并进 parseWarnings", detail.parseWarnings.isEmpty())
     }
 

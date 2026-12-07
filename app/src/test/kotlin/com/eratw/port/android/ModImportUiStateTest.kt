@@ -80,12 +80,12 @@ class ModImportUiStateTest {
 
     @Test
     fun `五类失败都有各自的报错页标题`() {
-        assertEquals("补丁编译失败（未落盘）", modImportFailureTitle(ModImportFailureKind.COMPILE))
-        assertEquals("补丁与游戏本体不符", modImportFailureTitle(ModImportFailureKind.IDENTITY))
-        assertEquals("存储失败", modImportFailureTitle(ModImportFailureKind.STORAGE))
-        assertEquals("压缩包需要解压密码", modImportFailureTitle(ModImportFailureKind.PASSWORD))
-        assertEquals("这个压缩包本机打不开", modImportFailureTitle(ModImportFailureKind.ARCHIVE))
-        assertEquals("内部错误", modImportFailureTitle(ModImportFailureKind.UNEXPECTED))
+        assertEquals("补丁处理失败（文件尚未保存）", modImportFailureTitle(ModImportFailureKind.COMPILE))
+        assertEquals("补丁与当前游戏版本不匹配", modImportFailureTitle(ModImportFailureKind.IDENTITY))
+        assertEquals("手机存储操作失败", modImportFailureTitle(ModImportFailureKind.STORAGE))
+        assertEquals("压缩包需要密码才能解压", modImportFailureTitle(ModImportFailureKind.PASSWORD))
+        assertEquals("无法在本机打开此压缩包", modImportFailureTitle(ModImportFailureKind.ARCHIVE))
+        assertEquals("发生意外错误", modImportFailureTitle(ModImportFailureKind.UNEXPECTED))
     }
 
     // ------------------------------------------------------------------
@@ -163,7 +163,7 @@ class ModImportUiStateTest {
             modImportCardSummary(ModImportUiState.Importing(2, "正在编译并落盘补丁…", null)),
         )
         assertEquals(
-            "上次导入成功：KOJO.patch（重启游戏后生效）",
+            "上次导入成功：KOJO.patch（重新启动游戏后生效）",
             modImportCardSummary(
                 ModImportUiState.Succeeded(
                     ImportedPatchDetail("KOJO.patch", 1, 7, "B_HELLO", listOf("KOJO.ERB"), emptyList()),
@@ -172,7 +172,7 @@ class ModImportUiStateTest {
             ),
         )
         assertEquals(
-            "上次导入失败：补丁编译失败（未落盘）",
+            "上次导入失败：补丁处理失败（文件尚未保存）",
             modImportCardSummary(ModImportUiState.Failed(ModImportFailureKind.COMPILE, "全文见报错页", null)),
         )
     }

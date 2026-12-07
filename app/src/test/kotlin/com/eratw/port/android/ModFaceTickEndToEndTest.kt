@@ -39,7 +39,7 @@ import org.junit.Test
  * tick 后恰一次」。
  *
  * 与既有测试的分工（别混）：
- * - `ModContextFaceAuditFixture`（DH 波）证明「24 个作者面在真装配下都能注册/可读」；
+ * - `ModContextFaceAuditFixture`（DH 波）证明「全部作者面在真装配下都能注册/可读」；
  * - 本文件证明「**注册成功 ≠ tick 时真会派发**」：注册只说明面可达，派发要靠真回合边界。
  * - 真 tick 唯一入口 = [ModRuntimeSession.onTurnBoundary]，其内部先逐 driver 调
  *   `driver.tickTurn(day, phasePlan, runJobs = false)` 派发相位，再对全链共享任务调度器

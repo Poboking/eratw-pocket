@@ -129,7 +129,7 @@ class ReportChannelBuildStampTest {
      * （testDebugUnitTest 读到 DEBUG=true，testReleaseUnitTest 读到 DEBUG=false），产物路径随它走。
      * 反编译 reference 树里没有 AGP 行为的 C# 锚（这是构建管线不是游戏语义）——该论断以实证收口：
      * 2026-11-20 钉 release 跑 testDebugUnitTest，唯一 resValues 对账格转 skipped（缺 release 产物走
-     * 假设失效分支，非任意异常，XML 读数 7/6 过 1 skipped 0 败见 BURN/PROGRESS.md）；
+     * 假设失效分支，非任意异常，XML 读数 7/6 过 1 skipped 0 败见内部读数归档）；
      * 还原本实现后同命令全绿，证明 DEBUG 位把路径带到了 debug 落点。
      *
      * 2026-11-25 HYGIENE1 复核（同工作树实测，不是推断）：`:app:testReleaseUnitTest` 跑完后

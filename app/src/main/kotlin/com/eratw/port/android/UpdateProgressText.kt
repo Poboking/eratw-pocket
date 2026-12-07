@@ -389,20 +389,24 @@ object UpdateProgressText {
      */
     fun failureAction(copy: UpdateCopy, kind: UpdateDownloadPlan.FailureKind?, problem: String = ""): String {
         val spaceShort = problem.contains(SPACE_PROBLEM_HINT)
-        return when {
-            kind == null && problem.isBlank() -> copy.actionUnknownLine
-            kind == null -> copy.actionAllSourcesLine
-            spaceShort -> copy.actionSpaceLine
-            else -> when (kind!!) {
-                UpdateDownloadPlan.FailureKind.Network -> copy.actionNetworkLine
-                UpdateDownloadPlan.FailureKind.HttpStatus -> copy.actionHttpStatusLine
-                UpdateDownloadPlan.FailureKind.MissingOnMirror -> copy.actionMissingLine
-                UpdateDownloadPlan.FailureKind.PlainHttp -> copy.actionPlainHttpLine
-                UpdateDownloadPlan.FailureKind.DigestMismatch -> copy.actionDigestLine
-                UpdateDownloadPlan.FailureKind.OversizeStream -> copy.actionOversizeLine
-                UpdateDownloadPlan.FailureKind.LocalFileSystem -> copy.actionLocalIoLine
-            }
+        // 用“带主语的 when”而不是 `when {}` + `kind!!`：`when (kind) { null -> ...; else -> ... }`
+        // 的 else 支天然把 kind 智能转成非空，编译器替我们守住「无类别」这一支，
+        // 那一声非空断言（它只证明「作者相信不为空」，不证明分支穷尽）就此消失。
+        return when (kind) {
+            null -> if (problem.isBlank()) copy.actionUnknownLine else copy.actionAllSourcesLine
+            else -> if (spaceShort) copy.actionSpaceLine else actionLine(copy, kind)
         }
+    }
+
+    /** 七类失败各自的「能做什么」；穷尽 `when`，新增一档编译即报（三语同条）。 */
+    private fun actionLine(copy: UpdateCopy, kind: UpdateDownloadPlan.FailureKind): String = when (kind) {
+        UpdateDownloadPlan.FailureKind.Network -> copy.actionNetworkLine
+        UpdateDownloadPlan.FailureKind.HttpStatus -> copy.actionHttpStatusLine
+        UpdateDownloadPlan.FailureKind.MissingOnMirror -> copy.actionMissingLine
+        UpdateDownloadPlan.FailureKind.PlainHttp -> copy.actionPlainHttpLine
+        UpdateDownloadPlan.FailureKind.DigestMismatch -> copy.actionDigestLine
+        UpdateDownloadPlan.FailureKind.OversizeStream -> copy.actionOversizeLine
+        UpdateDownloadPlan.FailureKind.LocalFileSystem -> copy.actionLocalIoLine
     }
 
     // ------------------------------------------------------------------

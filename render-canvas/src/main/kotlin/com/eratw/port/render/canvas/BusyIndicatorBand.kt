@@ -45,10 +45,12 @@ object BusyIndicatorBand {
      * 只在「有指示器且本页已跑满 [BusyIndicator.MIN_ELAPSED_MS]」时上屏。
      *
      * 阈值唯一定义在 core 的 `BusyIndicator.MIN_ELAPSED_MS`，宿主推点读的是同一个常量，
-     * 这里不另立第二把尺。
+     * 这里不另立第二把尺。读数经 [BusyIndicator.elapsedAt] 取**这一刻**的值：检查点形态
+     * （没有起点戳）原样返回；阻塞型调用窗内（带起点戳）按 UI 时钟推进，于是 VM 线程
+     * 停住时横带照常呼吸。
      */
     fun isVisible(indicator: BusyIndicator?): Boolean =
-        indicator != null && indicator.elapsedMs >= BusyIndicator.MIN_ELAPSED_MS
+        indicator != null && indicator.elapsedAt() >= BusyIndicator.MIN_ELAPSED_MS
 
     /**
      * 横带矩形：紧贴内容区下沿、高度恰好一行（行高取调用方既有 `lineHeightPx`）。
@@ -73,9 +75,20 @@ object BusyIndicatorBand {
         )
     }
 
+    /**
+     * 横带点击命中判定（ASYNC-C 第一期：点击横带 = 取消当前异步调用）。
+     *
+     * 纯几何、不碰 Android `MotionEvent`：调用方（`CanvasConsoleView.hitBusyBand`）先用
+     * 与绘制完全相同的口径算出 [rect]，再把触摸坐标（View 坐标系，像素）传进来。
+     * 命中只代表「点在横带矩形内」；是否真的消费这次点击由宿主按「当前是否有在飞异步调用」
+     * 决定（无调用时放行给普通点按，避免长页忙碌横带误吞点击）。
+     */
+    fun contains(rect: BusyBandRect, x: Float, y: Float): Boolean =
+        x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom
+
     /** 当前帧文案：`少女祈祷中` + 1..3 个点（每 [DOT_FRAME_MS] 进一帧）。 */
     fun text(indicator: BusyIndicator): String {
-        val elapsed = (indicator.elapsedMs - BusyIndicator.MIN_ELAPSED_MS).coerceAtLeast(0L)
+        val elapsed = (indicator.elapsedAt() - BusyIndicator.MIN_ELAPSED_MS).coerceAtLeast(0L)
         val frame = ((elapsed / DOT_FRAME_MS) % DOT_FRAMES).toInt() + 1
         return LABEL + ".".repeat(frame)
     }
@@ -85,7 +98,7 @@ object BusyIndicatorBand {
      * 再降回，不做整条消失 —— 指示器本身在动，不需要再闪断。
      */
     fun textAlpha(indicator: BusyIndicator): Int {
-        val phase = Math.floorMod(indicator.elapsedMs, BREATH_PERIOD_MS)
+        val phase = Math.floorMod(indicator.elapsedAt(), BREATH_PERIOD_MS)
         val half = BREATH_PERIOD_MS / 2L
         val t = if (phase <= half) phase.toDouble() / half else (BREATH_PERIOD_MS - phase).toDouble() / half
         return (MIN_ALPHA + (MAX_ALPHA - MIN_ALPHA) * t).toInt().coerceIn(MIN_ALPHA, MAX_ALPHA)

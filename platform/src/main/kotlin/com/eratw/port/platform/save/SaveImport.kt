@@ -332,7 +332,11 @@ object SaveImport {
                 Files.move(tmp, dst, StandardCopyOption.REPLACE_EXISTING)
                 true
             } finally {
-                Files.deleteIfExists(tmp)
+                // 清理**不许**改写主结果：`deleteIfExists` 真抛（Windows 上目标被占用 / 只读盘）时，
+                // 旧写法会让 finally 的异常顶掉已经成功的 `true`，再被外层 `catch (Exception) { false }`
+                // 折成「落盘失败」—— 档其实已经好了，玩家却看到「导入失败」并在重试时覆盖一次。
+                // 临时件删不掉是垃圾问题，不是结果问题：这里吞掉，交给启动残留 GC 收。
+                runCatching { Files.deleteIfExists(tmp) }
             }
         }
     } catch (_: Exception) {

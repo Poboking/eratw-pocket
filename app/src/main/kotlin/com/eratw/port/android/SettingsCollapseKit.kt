@@ -3,6 +3,7 @@ package com.eratw.port.android
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.eratw.port.android.ui.design.DisclosureStates
 import com.eratw.port.android.ui.design.DisclosureStyle
 import com.eratw.port.android.ui.design.ShellChevron
 import com.eratw.port.android.ui.design.ShellDisclosureHeader
@@ -44,19 +45,29 @@ internal fun ExpandChevron(expanded: Boolean, modifier: Modifier = Modifier) {
 }
 
 /**
- * 可折叠功能卡：标题行 + 常驻说明句 + 可折叠正文，默认展开、折叠态存活转屏。
+ * 可折叠功能卡：标题行 + 常驻说明句 + 可折叠正文，缺省展开、折叠态存活转屏。
  *
- * 形参表与语义与旧实现一致（`title` / `hint` / 末尾正文 lambda），实现见 [ShellDisclosureSection]。
+ * 形参表在旧实现（`title` / `hint` / 末尾正文 lambda）上只加了两个**可选**位：
+ * `initiallyExpanded`（长列表卡可默认收起，先给一行摘要）与 `states`（读屏展开态三语文案）。
+ * 两者缺省即旧行为，既有调用点零改动。
  */
 @Composable
 internal fun CollapsibleSettingsCard(
     title: String,
     hint: String?,
+    initiallyExpanded: Boolean = true,
+    states: DisclosureStates? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     ShellDisclosureSection(
         title = title,
-        style = DisclosureStyle(accent = LocalZoneAccent.current, hint = hint),
+        style = DisclosureStyle(
+            accent = LocalZoneAccent.current,
+            hint = hint,
+            initiallyExpanded = initiallyExpanded,
+            expandedStateDescription = states?.expanded,
+            collapsedStateDescription = states?.collapsed,
+        ),
         content = content,
     )
 }

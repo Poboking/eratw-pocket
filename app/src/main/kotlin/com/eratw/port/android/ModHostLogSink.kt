@@ -6,7 +6,7 @@ import com.eratw.port.modhost.ModHostLog
 /**
  * 把纯 JVM 的 [ModHostLog] 门面挂到 logcat 上（Wave 2A 壳层装配）。
  *
- * 为什么需要这一层：Mod 领域代码正在下沉到 `:mod-host`，那个模块铁律 4 禁止任何 android 包
+ * 为什么需要这一层：Mod 领域代码正在下沉到 `:himera-runtime`，那个模块铁律 4 禁止任何 android 包
  * import，于是领域层只往 [ModHostLog.sink] 发日志、不决定往哪儿写；「往 logcat 写」这条策略
  * 是本文件唯一的职责，装配点是进程入口 [EratwApplication.onCreate] 的一行调用。
  *

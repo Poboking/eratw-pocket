@@ -1,43 +1,54 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.policy.DisabledErbPatchCatalog
-import com.eratw.port.core.policy.ErbPatchPolicy
+import com.eratw.port.core.compat.NativePluginData
+import com.eratw.port.core.compat.NativePluginDescriptor
+import com.eratw.port.core.policy.NativePluginAssembly
 
 /**
- * app 侧的补丁策略**只读视图**（PLUGIN-POLICY，2026-11-07；第二轮改为整体禁载）。
+ * 清单里 `ai-chat` 的**稳定身份**（不拿展示名/文案键反查：改一句文案不该让插件消失）。
  *
- * ## 权威面已下沉到引擎
+ * 装配分派（[NativePluginWiring]）、面板注册表（[PluginConfigPanels]）、设置页测试连接
+ * 共用这一个常量；清单新增插件时在各自分派点加一项即可。
+ */
+internal const val NATIVE_PLUGIN_AI_CHAT = "ai-chat"
+
+/**
+ * app 侧的插件装配**只读视图**（PLUGIN-ASSEMBLY；2026-12-04 解耦重构后不再含禁载面）。
  *
- * 「哪些 ERB 补丁被整体禁载」的真相在 `:core-vm` 的 [DisabledErbPatchCatalog]，判定机制在
- * [ErbPatchPolicy]。`erbcc`（编译 PC 产物时按目录整体不装载脚本）与 app（运行期缺席位 +
- * 设置页列出）共用同一张表 —— 本对象不再自带数据，只做三件 app 专属的事：
- * 1. 给 [GameHost.wireCorpusNativeMethods] 一个稳定的本地名字，继续消费全目录打缺席位；
- * 2. 给设置页卡片一个稳定的本地名字，遍历全目录列出；
- * 3. 把目录 id 映射到 [PluginPolicyCopy] 的三语展示名（文案属 app，不进引擎）。
+ * 权威面 = `specs/native-plugins.input.yaml` → [NativePluginData]，装配判定由
+ * [NativePluginAssembly] 一个纯函数给出。**ERB 禁载与插件启用解耦**：禁载是独立机制
+ * （`specs/erb-disable.list` + erbcc `--erb-disable`，缺省零禁载，编译期一次性生效），
+ * 运行期 app 不知道也不需要知道禁载。本对象只做三件 app 专属的事：
+ * 1. 把 BuildConfig 的构建期启用串解析成集合；
+ * 2. 给 `GameHost.wireCorpusNativeMethods` 与 [NativePluginWiring] 一个稳定入口；
+ * 3. 把目录 id 转发到 [PluginConfigPanels.displayName] 取三语展示名（文案属 app，不进引擎）。
  *
- * ## 两代能力的分工
- *
- * - **编译期整体禁载（主手段）**：[ErbPatchPolicy] 命中的 `.ERB` 脚本零函数体进产物，
- *   补丁挂在 `@EVENTCOMEND` 的成员也一并失效；`.ERH` 变量头与空体标签占位按通用规则保留，
- *   以免主语料静态引用（`KOJO_MESSAGE.ERB:263 CALL AI_MESSAGE`）编译不过。见引擎侧 KDoc。
- * - **运行期缺席位（纵深防御）**：旧 `.erbc` / 玩家导入 mod / 后续新增同名 CALLSHARP
- *   仍由 `NativeMethodRegistry.markPolicyAbsent` 静默空转；目录外未知名字走官方形态
- *   （ADR-005 收窄不废除）。
- *
- * 本版不落盘、不开运行期开关（主人裁定）：要启用某补丁只能改 [DisabledErbPatchCatalog]
- * 重新出包，设置页卡片是只读说明，不是开关。
+ * 缺省启用串 = `"ai-chat"`（2026-12-04 主人令：取消缺省路径的 AI 对话补丁整体禁载）。
+ * Gradle 配置期读不到清单单源，BuildConfig 的这个缺省是字面量、清单新增插件时须同步；
+ * 要不启用任何插件，构建时显式带 `-PeratwNativePlugins=none`。erbcc 编译缺省 = 清单全量
+ * （`Main.kt`）。
  */
 object PluginPolicyCatalog {
 
-    /** 全目录（引擎侧数据的只读视图；顺序即设置页列出序）。 */
-    val all: List<ErbPatchPolicy.Entry> get() = DisabledErbPatchCatalog.all
-
-    /** 4.981 AI对话补丁条目（测试与文档用的稳定别名）。 */
-    val AI_CHAT: ErbPatchPolicy.Entry get() = DisabledErbPatchCatalog.AI_CHAT
+    /** 构建期启用集合（BuildConfig 唯一读数，不在运行期摸偏好表）。 */
+    val enabledIds: Set<String> get() = NativePluginAssembly.parseEnabledIds(BuildConfig.eratwNativePlugins)
 
     /**
-     * 目录内补丁的设置页展示名（id → [PluginPolicyCopy] 文案键）。**未映射直接炸** ——
-     * 目录新增条目漏加三语文案键属于验收红（AGENTS.md §6），不让裸 id 上屏冒充文案。
+     * 当前装配结果（编译期/运行期共读同一函数）。
+     *
+     * 每次访问都会重算。BuildConfig 在进程内恒定，所以 **Composable 里必须 `remember`**：
+     * 直调会跟着每一次重组重算。
      */
-    fun displayName(id: String, copy: PluginPolicyCopy): String = copy.nameFor(id)
+    val assembly: NativePluginAssembly.Result
+        get() = NativePluginAssembly.resolve(NativePluginData.PLUGINS, enabledIds)
+
+    /** 启用插件列表（设置页按它逐条渲染配置面）。 */
+    val active: List<NativePluginDescriptor> get() = assembly.activePlugins
+
+    /**
+     * 目录 id → 本档展示名。**未映射直接炸** —— 清单新增条目漏加三语文案键属于验收红
+     * （AGENTS.md §6），不让裸 id 上屏冒充文案。
+     */
+    fun displayName(id: String, copy: PluginPolicyCopy): String =
+        PluginConfigPanels.displayName(id, copy.lang)
 }

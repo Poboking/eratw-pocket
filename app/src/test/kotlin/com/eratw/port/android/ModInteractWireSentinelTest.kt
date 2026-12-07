@@ -17,8 +17,8 @@ class ModInteractWireSentinelTest {
         val candidates = listOf(
             File("src/main/kotlin/com/eratw/port/android/$relative"),
             File("../app/src/main/kotlin/com/eratw/port/android/$relative"),
-            File("../mod-host/src/main/kotlin/com/eratw/port/android/$relative"),
-            File("mod-host/src/main/kotlin/com/eratw/port/android/$relative"),
+            File("../himera-runtime/src/main/kotlin/com/eratw/port/android/$relative"),
+            File("himera-runtime/src/main/kotlin/com/eratw/port/android/$relative"),
         )
         val file = candidates.firstOrNull { it.isFile }
             ?: error("找不到 $relative（试过 ${candidates.joinToString()}）")
@@ -44,7 +44,12 @@ class ModInteractWireSentinelTest {
         assertTrue(session.contains("seams.uiSurface.refresh()"))
         assertTrue(
             "attach 必须在会话装配期把交互缝接上",
-            session.contains("bindHostSeams(session, host, scheduler, logSink, diagnostics)"),
+            // 2026-11-30 改钉（FAMILY-READY M4 批次 3）：`bindHostSeams` 增加第 6 参 `store`
+            // （COM 派发触发器要用 VariableStore 读 COM 级状态）。旧语义 = 五参调用文本；
+            // 新语义 = 六参（含 store）调用文本；依据 = `ModRuntimeAssembly.kt:701` 与
+            // `ModHostSeamWiring.kt` 的 `bindHostSeams(..., store: VariableStore)`。接线本身没变，
+            // 变的是构造签名 —— 钉子仍钉「attach 里真有一行调用」，不放松成「函数定义存在」。
+            session.contains("bindHostSeams(session, host, scheduler, logSink, diagnostics, store)"),
         )
         val wiring = sourceOf("ModHostSeamWiring.kt")
         assertTrue("UI 派发必须经会话调度器入队", wiring.contains("scheduler.submit(action)"))

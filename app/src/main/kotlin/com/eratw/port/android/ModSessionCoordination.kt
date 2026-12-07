@@ -8,9 +8,11 @@ import com.eratw.port.core.mod.DecisionPipeline
 import com.eratw.port.core.mod.DecisionState
 import com.eratw.port.core.mod.DecisionStateCodec
 import com.eratw.port.core.mod.JobSchedulerSnapshot
+import com.eratw.port.core.mod.MilestoneRegistry
 import com.eratw.port.core.mod.JobSchedulerStateCodec
 import com.eratw.port.core.mod.ModRuntimeHost
-import com.eratw.port.core.proc.DatingForensics
+import com.eratw.port.core.mod.WitnessFrameReader
+import com.eratw.port.core.mod.WitnessLayout
 import com.eratw.port.core.vars.VariableStore
 import com.eratw.port.modapi.ActionSelectionContext
 import com.eratw.port.modapi.EntityId
@@ -207,7 +209,7 @@ internal class ModArbitrationRound(
      * 装配期装载成功包与晚期回滚态重装成功分支共用：重装换了新实例（载体注册表每次
      * `newMod()` 现造），实例级 driver 必须跟着补注入，否则重装包的嵌套轮永远走「未注入 =
      * 跳过」的降级口径（Lane LA 判据 2）。能力面取自 mod-api 的窄契约，宿主不认具体业务类
-     * （W2-2D：app 生产源集对业务实现 0 import，另由 :mod-registry 的 implementation 编译期兜底）。
+     * （W2-2D：app 生产源集对业务实现 0 import，另由 :himera-runtime 的 implementation 编译期兜底）。
      *
      * 幂等：同一实例重复调用 = 覆写成绑定同一 round 的等价 driver（无状态、不累积、不失效）；
      * 未声明该能力 = no-op。调用方只在装载**成功**分支调用（失败实例不持有运行期缝）。
@@ -261,79 +263,87 @@ internal class ModArbitrationRound(
 }
 
 /**
- * 回合级交互的一帧 witness frame 读数（ModDX-4 M4 判据 1；独立成类手法与 [ModArbitrationRound]
- * 同源——[ModRuntimeSession] 函数数被 detekt 钉住）。全部状态挂实例，无静态可变全局（铁律 4）。
+ * 回合级 / COM 级交互的 witness 帧装配（ModDX-4 M4 判据 1；独立成类手法与 ModArbitrationRound
+ * 同源——ModRuntimeSession 函数数被 detekt 钉住）。全部状态挂实例，无静态可变全局（铁律 4）。
  *
- * ## witness 语义与读数源取证
+ * ## 分工（L8 收口后）：读数语义归 core，本类只做装配
  *
- * witness = 与当前 TARGET **同位置**的其他角色（升序角色号，不含 TARGET 本身）：
+ * 读数算法（读 TARGET → 锚点 CFLAG 位置 → 扫角色表找同位置者 → 拼 metadata）与 metadata 的
+ * 键名 / 键序全部在 core 的 WitnessFrameReader / WitnessFrame（core/mod/WitnessFrame.kt:134：
+ * 五键 + time + 布局关系序）；本类只做两件装配层的事：
  *
- * - 位置读数源 = `CFLAG:<角色号>:300`（`現在位置` 元素号，MAPID 语义；语料锚
- *   `AutoConst_CFLAG.ERH:90`，生产先例 `DatingForensics.kt:162` 常量单源复用 + `:237` 读法）；
- * - TARGET 锚 = 全局变量 `TARGET` 0 号元素（`BuiltinSymbols.kt:176` INT 全局；读法与
- *   本文件 `readGlobalInt` 同款——`charaPointer` 是 core-vm internal，app 侧只能走变量层读）；
- * - 角色枚举 = `store.characters.count`（`DatingForensics.kt:202` 先例）。
+ * 1. 给语料坐标：[eraTwWitnessLayout] 把 eraTW 的 CFLAG:<角色号>:300（現在位置，语料锚
+ *    Headers/AutoConst_CFLAG.ERH:83）当位置槽。关系槽（如 约会中 = 12，同文件 :23）是
+ *    策略面注入：引擎不解释 0 / 12 这类业务含义（WitnessFrame.kt:68-71），所以缺省空集，
+ *    读不读、读哪几槽由装配处决定；槽名须匹配 [A-Za-z][A-Za-z0-9_]{0,31}（core 布局校验）。
+ * 2. 包上下文：帧经 core 的 WitnessFrame.interactionContext 原样带 metadata；宿主只补
+ *    actor（引擎没有「玩家角色」的扩展实体身份 ⇒ [EntityId.NULL]，与输入触发同款）与 targets
+ *    （已投射实体，[ICharaSlotProjector.entityAt]；未投射的角色不进 targets，作者面自查——
+ *    与 ModInteractionWire 的既有裁定同源）。
  *
- * ## 裁定（诚实口径）
+ * ## 无帧口径（判据 ②）
  *
- * - 「已启用包相关角色」过滤：引擎没有「角色行号 → 所属包」的权威直读；唯一干净的
- *   角色↔包归属缝是扩展实体投射（[ICharaSlotProjector.entityAt]，EntityId 内嵌
- *   pkgShortId）。本读数把**已投射实体**的身份放进 context 的 `targets` / `primaryTarget`
- *   （包过滤由作者面自查），同位置在场者的**全量角色号清单**进 metadata `witness`——
- *   不做引擎侧强过滤，避免把「实体覆盖面只到 mod 自建角色」伪装成全体判据。
- * - 锚 = TARGET；TARGET 无效（读不到 / <0 / 越界）⇒ witness 空清单、metadata `target=-1`
- *   如实透传，**仍照常派发**（回合级触发不因无锚缺席）。「或会话活动角色」替代锚不发明
- *   （PLAYER / MASTER 各有所指，无权威单一读法）。
- * - 全部读数 [runCatching]（取证面：读数失败 = 该字段缺席/空清单，不抛、不写、不发明
- *   兜底值——与 `datingForensics` 同形；页边界绝不因读数中断）。
+ * 关态布局（[WitnessLayout.DISABLED]）/ TARGET 无效 / 位置读不到 ⇒ core 的 read() 返回 null，
+ * 本类不塞 metadata（返回空 metadata 的上下文）：改造前「target = -1 哨兵」不再上 metadata，
+ * 缺失即缺失，不发明兜底值。派发照旧（回合级 / COM 级触发不因读数缺席而跳过）。
+ *
+ * ## 单例与生命周期
+ *
+ * core reader 每 store 一份（store.aux 的 witness 槽，RuntimeAux 的既有模式）：布局只建一次、
+ * 读数无状态；RESTART / 读档清槽后下次读重建。线程 = VM 线程（页边界与 @USERCOM 派发漏斗
+ * 同线程，ADR-003；RuntimeAux 非线程安全）。
  */
-internal class ModWitnessFrameReader(private val store: VariableStore) {
+internal class ModWitnessFrameReader(
+    private val store: VariableStore,
+    /** 语料坐标布局（装配策略面注入；缺省 [eraTwWitnessLayout]）。 */
+    layout: WitnessLayout = eraTwWitnessLayout(),
+) {
 
-    /** 读一帧并就地构建回合级 [InteractionContext]（`ModInteractionWire.runTurnFrame` 消费）。 */
-    fun readContext(): InteractionContext {
-        val day = read { store.readInt(DAY_VAR, longArrayOf(0L)) }
-        val charaCount = runCatching { store.characters.count }.getOrDefault(0)
-        val target = read { store.readInt(TARGET_VAR, longArrayOf(0L)) } ?: -1L
-        val targetValid = target in 0 until charaCount
-        val targetPos = if (targetValid) cflagPosition(target) else null
-        val witnesses = if (targetValid && targetPos != null) {
-            (0L until charaCount.toLong()).filter { it != target && cflagPosition(it) == targetPos }
-        } else {
-            emptyList()
-        }
+    /** 本会话唯一的 core 读数器（store.aux 槽；同 store 后续构造复用首个布局）。 */
+    private val reader: WitnessFrameReader =
+        store.aux.slot(WITNESS_AUX_SLOT) { WitnessFrameReader.of(store, layout) }
+
+    /** 实际生效的布局（单例读数器的布局；诊断与用例读数用）。 */
+    val layout: WitnessLayout get() = reader.layout
+
+    /**
+     * 读一帧并包成 [InteractionContext]（ModInteractionWire.runTurnFrame / runComFrame 消费；
+     * [interactionId] 区分回合级 host.turn 与 COM 级 host.com，帧内容口径完全一致）。
+     */
+    fun readContext(interactionId: String = ModInteractionWire.TURN_INTERACTION_ID): InteractionContext {
+        val frame = reader.read()
+            ?: return InteractionContext(
+                interactionId = interactionId,
+                actor = EntityId.NULL,
+                targets = emptyList(),
+                primaryTarget = null,
+            )
         val projector = store.charaSlotProjector
         fun entityOf(chara: Long): EntityId? =
             projector?.entityAt(chara.toInt())?.takeIf { it != 0L }?.let(::EntityId)
-        val metadata = buildMap {
-            day?.let { put(ModInteractionWire.DAY_KEY, it.toString()) }
-            put(ModInteractionWire.TARGET_KEY, target.toString())
-            targetPos?.let { put(ModInteractionWire.TARGET_POS_KEY, it.toString()) }
-            put(ModInteractionWire.WITNESS_KEY, witnesses.joinToString(","))
-            put(ModInteractionWire.WITNESS_COUNT_KEY, witnesses.size.toString())
-        }
-        return InteractionContext(
-            interactionId = ModInteractionWire.TURN_INTERACTION_ID,
-            // 引擎侧没有「玩家角色」的扩展实体身份可传（EntityId 是 pkgShortId+generation+
-            // handleSlot 打包值，不是 chara 行号）——与输入触发同款只能 NULL。
+        return frame.interactionContext(
+            interactionId = interactionId,
             actor = EntityId.NULL,
-            targets = witnesses.mapNotNull(::entityOf),
-            primaryTarget = entityOf(target),
-            metadata = metadata,
+            targets = frame.witnessNos.map { entityOf(it) }.filterNotNull(),
+            primaryTarget = entityOf(frame.anchor),
         )
     }
 
-    /** `CFLAG:<角色>:現在位置` 读数；读不到 = null（不发明兜底值）。 */
-    private fun cflagPosition(chara: Long): Long? =
-        read { store.readInt("CFLAG", longArrayOf(chara, DatingForensics.CFLAG_POSITION)) }
+    companion object {
+        /** store.aux 槽名（每 store 一份；与 RuntimeAux 的家族前缀惯例同形）。 */
+        private const val WITNESS_AUX_SLOT: String = "witness"
 
-    private inline fun <T> read(block: () -> T): T? = runCatching(block).getOrNull()
+        /** eraTW CFLAG 的 現在位置 元素号（语料锚 Headers/AutoConst_CFLAG.ERH:83）。 */
+        private const val ERATW_CFLAG_POSITION: Long = 300L
 
-    private companion object {
-        /** 全局变量名：边界游戏日（与 [ModRuntimeSession] 页边界 ② 同一读数源）。 */
-        const val DAY_VAR: String = "DAY"
-
-        /** 全局变量名：当前互动对象角色号（`BuiltinSymbols.kt:176` INT 全局）。 */
-        const val TARGET_VAR: String = "TARGET"
+        /**
+         * eraTW 语料坐标布局：位置槽 = CFLAG 300，关系槽由装配处给（缺省空 = 零关系读取）。
+         *
+         * [relationSlots] 的键是 metadata 键后缀（witness.<槽名>）、值是 CFLAG 元素号；例如
+         * mapOf("dating" to 12L) 即读语料 CFLAG_约会中（AutoConst_CFLAG.ERH:23）。
+         */
+        fun eraTwWitnessLayout(relationSlots: Map<String, Long> = emptyMap()): WitnessLayout =
+            WitnessLayout(positionSlot = ERATW_CFLAG_POSITION, relationSlots = relationSlots)
     }
 }
 
@@ -395,3 +405,34 @@ internal fun charaReservationAlive(kernel: IEntityKernel): (ReservationKey) -> B
 // 私有作用域与 regbin helper 组同区：object 内函数数已贴 detekt TooManyFunctions 阈值
 // （regbin helper 组既有注释的同一口径），源头修法同源；均为无状态纯过程。
 // ---------------------------------------------------------------------------
+
+/**
+ * 实体里程碑的日变节拍（FAMILY-READY M5 实体里程碑波）：页边界调 [onBoundary]，只有
+ * `DAY` 变了才跑一轮 [MilestoneRegistry.sweep]（同日多拍零成本；先闸后建——无注册
+ * handler 时连角色枚举都不发生）。读数落日志面一行（取证面，非玩家可见文案）。
+ *
+ * 线程：只许 VM 线程（页边界）；registry 的失败隔离在 core 侧。
+ */
+internal class MilestoneDayWire(
+    private val registry: MilestoneRegistry,
+    private val store: VariableStore,
+    private val logSink: (String) -> Unit,
+) {
+    private var lastSweptDay: Long? = null
+
+    /** 页边界调用：日变才扫。返回本轮派发次数（0 = 未触发）。 */
+    fun onBoundary(day: Long): Int {
+        var dispatched = 0
+        if (registry.hasHandlers && lastSweptDay != day) {
+            lastSweptDay = day
+            dispatched = registry.sweep(store, day)
+            logSink("mod.milestone day=$day dispatched=$dispatched")
+        }
+        return dispatched
+    }
+
+    /** 读档/重装后重置日变锚（下一次边界视为日变）。 */
+    fun reset() {
+        lastSweptDay = null
+    }
+}

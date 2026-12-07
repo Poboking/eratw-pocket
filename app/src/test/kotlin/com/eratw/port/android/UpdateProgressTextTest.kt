@@ -33,7 +33,7 @@ class UpdateProgressTextTest {
 
     /** 「约 X 后下完」那一格在三语里各长什么样：判「有没有多一句/少一句」就按这个找。 */
     private val etaMarks = mapOf(
-        SettingsLanguage.ZH to "后下完",
+        SettingsLanguage.ZH to "预计还需",
         SettingsLanguage.EN to "to finish",
         SettingsLanguage.JA to "で完了の見込み",
     )
@@ -82,8 +82,8 @@ class UpdateProgressTextTest {
         // 原有那一行一个字都不许动（三参版是拆前形状，用例同时是回归闸）。
         assertTrue(text.startsWith(UpdateProgressText.progressText(zh, "新版本", 140L * mib, 743L * mib)))
         assertTrue(text.contains("约 4 MiB/秒"))
-        assertTrue(text.contains("后下完"))
-        assertFalse(text.contains("0 秒后下完"))
+        assertTrue(text.contains("预计还需"))
+        assertFalse(text.contains("预计还需 约 0 秒"))
     }
 
     @Test
@@ -107,9 +107,9 @@ class UpdateProgressTextTest {
         // 「不许谎报」第三面：totalBytes<=0 只可能来自拿不到声明值的那条路，此时**还剩多少**与**还要多久**都不许出现。
         val text = UpdateProgressText.progressText(zh, "数据包", streamingSnapshot(totalBytes = 0L, samples = flowing))
         assertFalse(text.contains("%"))
-        assertFalse(text.contains("还剩"))
-        assertFalse(text.contains("后下完"))
-        assertTrue(text.contains("已下 140 MiB"))
+        assertFalse(text.contains("剩余"))
+        assertFalse(text.contains("预计还需"))
+        assertTrue(text.contains("已下载 140 MiB"))
         // 速度本身是真读数（窗口里两点都是实测），总量不知道也照样报——这不算编数。
         assertTrue(text.contains("约 4 MiB/秒"))
     }
@@ -120,7 +120,7 @@ class UpdateProgressTextTest {
         val snap = streamingSnapshot(doneBytes = 1L * mib, samples = slow, peakDoneBytes = 1L * mib, nowMillis = t0 + 3_000L)
         val text = UpdateProgressText.progressText(zh, "新版本", snap)
         assertTrue(text.contains("/秒"))
-        assertFalse(text.contains("后下完"))
+        assertFalse(text.contains("预计还需"))
     }
 
     @Test
@@ -133,7 +133,7 @@ class UpdateProgressTextTest {
             streamingSnapshot(doneBytes = 10L * mib, samples = back, peakDoneBytes = 50L * mib),
         )
         assertFalse(text.contains("/秒"))
-        assertTrue(text.contains("重新下一遍"))
+        assertTrue(text.contains("正在重新下载"))
     }
 
     @Test
@@ -172,8 +172,8 @@ class UpdateProgressTextTest {
             zh, "新版本",
             streamingSnapshot(doneBytes = 600L * mib, samples = moving.takeLast(16), peakDoneBytes = 600L * mib, silentMillis = 5_000L, elapsedMillis = 600_000L),
         )
-        assertFalse(text.contains("等一等"))
-        assertFalse(text.contains("换另一条"))
+        assertFalse(text.contains("稍等片刻"))
+        assertFalse(text.contains("正在尝试其他地址"))
     }
 
     @Test
@@ -184,44 +184,44 @@ class UpdateProgressTextTest {
     @Test
     fun `静默四十五秒只说可能的几种原因`() {
         val line = UpdateProgressText.stallLine(zh, 200L * mib, 200L * mib, UpdateProgressText.SILENT_WAIT_MILLIS, 100_000L)
-        assertTrue(line != null && line!!.contains("多半"))
-        assertTrue(line!!.contains("等一等"))
-        assertTrue(line!!.contains("不用你重开"))
-        // 还没到换地址的量级时不许断言在换地址（只许并列「也可能」）。
-        assertFalse(line!!.contains("多半是在换另一条更新地址"))
+        assertTrue(line != null && line!!.contains("暂时没有新的下载进度"))
+        assertTrue(line!!.contains("等待服务器响应"))
+        assertTrue(line!!.contains("无需重启游戏"))
+        // 还没到换地址的量级时不许断言在换地址（只许并列「尝试其他地址」这一种可能）。
+        assertFalse(line!!.contains("当前更新地址暂时没有响应"))
     }
 
     @Test
     fun `静默两分钟且整段跑过三分钟才说在换另一条地址`() {
-        val line = UpdateProgressText.stallLine(zh, 
+        val line = UpdateProgressText.stallLine(zh,
             200L * mib,
             200L * mib,
             UpdateProgressText.SILENT_SWITCH_MILLIS,
             UpdateProgressText.SWITCH_MIN_ELAPSED_MILLIS,
         )
-        assertTrue(line != null && line!!.contains("换另一条更新地址"))
+        assertTrue(line != null && line!!.contains("当前更新地址暂时没有响应"))
     }
 
     @Test
     fun `刚开跑就静默两分钟不许宣称在换地址`() {
         // 第一回合本身就能静默满两分钟（建连 + 读超时 + 满档退避）， elapsed 不足时退回「等一等」那一支。
         val line = UpdateProgressText.stallLine(zh, 200L * mib, 200L * mib, 130_000L, 100_000L)
-        assertTrue(line != null && line!!.contains("等一等"))
-        assertFalse(line!!.contains("多半是在换另一条更新地址"))
+        assertTrue(line != null && line!!.contains("暂时没有新的下载进度"))
+        assertFalse(line!!.contains("当前更新地址暂时没有响应"))
     }
 
     @Test
     fun `一个字节都还没收到时不许说已经下了多少`() {
         // 「不许谎报」第一面（零字节支）：静默够久但峰值为零，句子只能承认还没收到内容。
         val line = UpdateProgressText.stallLine(zh, 0L, 0L, UpdateProgressText.SILENT_WAIT_MILLIS, 60_000L)
-        assertTrue(line != null && line!!.contains("还没收到"))
+        assertTrue(line != null && line!!.contains("还没有收到下载内容"))
         assertFalse(line!!.contains("已下"))
     }
 
     @Test
     fun `累计值小于峰值就是前缀作废这条敢说`() {
         val line = UpdateProgressText.stallLine(zh, peakDoneBytes = 300L * mib, doneBytes = 0L, silentMillis = 0L, elapsedMillis = 60_000L)
-        assertTrue(line != null && line!!.contains("重新下一遍"))
+        assertTrue(line != null && line!!.contains("正在重新下载"))
     }
 
     @Test
@@ -233,9 +233,9 @@ class UpdateProgressTextTest {
         )
         val text = UpdateProgressText.progressText(zh, "新版本", snap)
         val head = text.substringBefore('\n')
-        assertTrue(head.contains("%") && head.contains("还剩"))
+        assertTrue(head.contains("%") && head.contains("剩余"))
         assertTrue(text.contains('\n'))
-        assertTrue(text.substringAfter('\n').contains("换另一条更新地址"))
+        assertTrue(text.substringAfter('\n').contains("正在尝试其他地址"))
     }
 
     // ------------------------------------------------------------------
@@ -255,14 +255,14 @@ class UpdateProgressTextTest {
 
     @Test
     fun `空间不足与别的本机读写问题不是同一句话`() {
-        val space = UpdateProgressText.failureAction(zh, 
+        val space = UpdateProgressText.failureAction(zh,
             UpdateDownloadPlan.FailureKind.LocalFileSystem,
             "空间不够：app.apk 共 743 MiB，还要留 232 MiB 余量，盘上只剩 10 MiB",
         )
         val io = UpdateProgressText.failureAction(zh, UpdateDownloadPlan.FailureKind.LocalFileSystem, "无法落盘：app.apk")
         assertTrue(space.contains("腾出空间"))
         assertFalse(space.contains("重启一次手机"))
-        assertTrue(io.contains("重启一次手机"))
+        assertTrue(io.contains("重启手机"))
         // 同一条判据在整包失败正文里也要用得上。
         assertTrue(UpdateProgressText.failedText(zh, "空间不够：盘上只剩 10 MiB", UpdateDownloadPlan.FailureKind.LocalFileSystem, true).contains("腾出空间"))
     }
@@ -271,8 +271,8 @@ class UpdateProgressTextTest {
     fun `失败正文留着原话再补一句你现在能做什么`() {
         val text = UpdateProgressText.failedText(zh, "网络晃了一下：连接中断", UpdateDownloadPlan.FailureKind.Network, true)
         assertTrue(text.contains("网络晃了一下：连接中断"))
-        assertTrue(text.contains("你可以这样补救"))
-        assertTrue(text.contains("点这条通知"))
+        assertTrue(text.contains("可以尝试以下方法"))
+        assertTrue(text.contains("点击此通知"))
         assertEquals(UpdatePolicy.sizeLabel(0L) + "", UpdatePolicy.sizeLabel(0L))
     }
 
@@ -280,16 +280,16 @@ class UpdateProgressTextTest {
     fun `看不见通知的失败正文不许说点这条通知`() {
         // 「不许谎报」第一面（notifyVisible=false）。
         val text = UpdateProgressText.failedText(zh, "网络晃了一下", UpdateDownloadPlan.FailureKind.Network, false)
-        assertFalse(text.contains("点这条通知"))
-        assertTrue(text.contains("回游戏里再点一次「下载」"))
-        assertTrue(text.contains("腾出空间") || text.contains("再试"))
+        assertFalse(text.contains("点击此通知"))
+        assertTrue(text.contains("返回游戏，再次点击「下载」"))
+        assertTrue(text.contains("腾出空间") || text.contains("重试") || text.contains("再试"))
     }
 
     @Test
     fun `拆前那一句话失败正文保持原样`() {
         // UpdateUiTest 仍按拆前形状断言；本用例守住「加类别映射不许改动旧签名」。
-        assertEquals("更新下载失败：镜像连不上（点这条通知可重试）", UpdateProgressText.failedText(zh, "镜像连不上"))
-        assertTrue(UpdateProgressText.failedText(zh, "").contains("原因未知"))
+        assertEquals("更新下载失败：镜像连不上。点击此通知可以重试。", UpdateProgressText.failedText(zh, "镜像连不上"))
+        assertTrue(UpdateProgressText.failedText(zh, "").contains("暂时无法确定原因"))
     }
 
     @Test
@@ -315,11 +315,11 @@ class UpdateProgressTextTest {
 
     @Test
     fun `开始话术只在看得见通知时承诺通知栏`() {
-        assertTrue(UpdateProgressText.startedToast(zh, true).contains("进度在通知栏"))
+        assertTrue(UpdateProgressText.startedToast(zh, true).contains("通知栏查看进度"))
         val denied = UpdateProgressText.startedToast(zh, false)
         // 「不许谎报」第一面的源头：没权限那一支早已明说看不见，这里钉住不许回退。
-        assertFalse(denied.contains("进度在通知栏"))
-        assertTrue(denied.contains("看不到进度"))
+        assertFalse(denied.contains("通知栏查看进度"))
+        assertTrue(denied.contains("未开启通知权限"))
     }
 
     @Test
@@ -327,8 +327,8 @@ class UpdateProgressTextTest {
         assertTrue(UpdateProgressText.apkDoneText(zh, true).contains("安装"))
         val invisible = UpdateProgressText.apkDoneText(zh, false)
         assertTrue(invisible.contains("安装"))
-        assertFalse(invisible.contains("点这条通知"))
-        assertTrue(invisible.contains("一个字节都不重下"))
+        assertFalse(invisible.contains("此通知"))
+        assertTrue(invisible.contains("无需重新下载"))
     }
 
     @Test
@@ -338,19 +338,19 @@ class UpdateProgressTextTest {
         assertTrue(text.contains("下次启动"))
         assertFalse(text.contains("已生效"))
         assertFalse(text.contains("已经应用"))
-        assertFalse(UpdateProgressText.cancelledText(zh, false).contains("点这条通知"))
+        assertFalse(UpdateProgressText.cancelledText(zh, false).contains("此通知"))
         assertTrue(UpdateProgressText.cancelledText(zh, false).contains("断"))
     }
 
     @Test
     fun `失败提醒自带一个不靠通知权限的入口`() {
         val toast = UpdateProgressText.failureToast(zh, UpdateDownloadPlan.FailureKind.HttpStatus)
-        assertTrue(toast.contains("更新没能下下来"))
-        assertTrue(toast.contains("回游戏里再点一次「下载」"))
-        assertFalse(toast.contains("点这条通知"))
+        assertTrue(toast.contains("更新下载失败"))
+        assertTrue(toast.contains("返回游戏，再次点击「下载」"))
+        assertFalse(toast.contains("此通知"))
         // 重试入口的两种说法与权限一致，不许串。
-        assertTrue(UpdateProgressText.retryEntry(zh, true).contains("点这条通知"))
-        assertFalse(UpdateProgressText.retryEntry(zh, false).contains("点这条通知"))
+        assertTrue(UpdateProgressText.retryEntry(zh, true).contains("点击此通知"))
+        assertFalse(UpdateProgressText.retryEntry(zh, false).contains("此通知"))
     }
 
     @Test
@@ -398,7 +398,7 @@ class UpdateProgressTextTest {
             assertTrue("${copy.lang} 的正文丢了预报句：$text", text.contains(etaMarks.getValue(copy.lang)))
         }
         // 中文那一行仍是搬动前的形状（这一条就是「逐字搬运」在正文上的钉子）。
-        assertEquals("新版本下载中 18% · 已下 140 MiB / 共 743 MiB · 还剩 603 MiB · 约 4 MiB/秒 · 约 2 分 31 秒后下完", zhText)
+        assertEquals("新版本下载中 18% · 已下载 140 MiB / 共 743 MiB · 剩余 603 MiB · 约 4 MiB/秒 · 预计还需 约 2 分 31 秒", zhText)
     }
 
     @Test
@@ -451,7 +451,7 @@ class UpdateProgressTextTest {
 
     @Test
     fun `看不见通知栏时三语都不许承诺那条通知`() {
-        val zhPromise = "点这条通知"
+        val zhPromise = "此通知"
         val enPromise = "this notification"
         val jaPromise = "この通知"
         listOf(UpdateCopy.ZH, UpdateCopy.EN, UpdateCopy.JA).forEach { copy ->

@@ -37,20 +37,20 @@ class HeapFailureCopyTest {
     fun `甲族屏给出上限需求与还差多少`() {
         // 真机那组数：上限 512、需要 540.2 ⇒ 差 28.2，四舍五入到 MiB = 28。
         val text = heapPreflightStoppedText(maxMiB = 512L, requiredMiB = 540L, usedMiB = 15L)
-        assertTrue("这句就是玩家要懂的那句：$text", text.startsWith("${FAILURE_PREFIX}内存不够，装不进这一版"))
-        assertTrue("上限要上屏（换不换机就看这个数）", text.contains("最多给游戏 512 MB"))
-        assertTrue("需求要上屏", text.contains("这一版要 540 MB"))
+        assertTrue("这句就是玩家要懂的那句：$text", text.startsWith("${FAILURE_PREFIX}手机可分配给游戏的内存不足"))
+        assertTrue("上限要上屏（换不换机就看这个数）", text.contains("设备最多可分配 512 MB"))
+        assertTrue("需求要上屏", text.contains("当前版本需要 540 MB"))
         assertTrue("差多少要替玩家算好", text.contains("还差 28 MB"))
-        assertTrue("装载前占用要上屏（区分「机型不够」与「已被挤满」）", text.contains("已用 15 MB"))
+        assertTrue("装载前占用要上屏（区分「机型不够」与「已被挤满」）", text.contains("本次装载前已使用 15 MB"))
         assertNoJargon(text)
     }
 
     @Test
     fun `甲族屏说清换档也可能装不下`() {
         val text = heapPreflightStoppedText(maxMiB = 512L, requiredMiB = 540L, usedMiB = 15L)
-        assertTrue("保留那颗按钮就必须交代它的代价：$text", text.contains("也可能还是装不下"))
+        assertTrue("保留那颗按钮就必须交代它的代价：$text", text.contains("仍可能超过设备上限"))
         assertTrue("按钮叫什么，文案就得叫什么叫（少占内存再试）", text.contains("「少占内存再试」"))
-        assertTrue("给一条真出口：换机", text.contains("换一台内存更大的手机"))
+        assertTrue("给一条真出口：换机", text.contains("可分配更多内存的设备"))
     }
 
     @Test
@@ -68,9 +68,9 @@ class HeapFailureCopyTest {
             stage = "meta",
             oomDetail = "；OOM 原话：OutOfMemoryError: Failed to allocate a 4665616 byte allocation",
         )
-        assertTrue("这一族是「装到一半断了」：$text", text.contains("装到一半就断了"))
-        assertTrue("峰值要上屏", text.contains("最高用到 267 MB"))
-        assertTrue("上限要上屏", text.contains("最多给游戏 512 MB"))
+        assertTrue("这一族是「装到一半断了」：$text", text.contains("装载过程中内存不足"))
+        assertTrue("峰值要上屏", text.contains("最高使用 267 MB"))
+        assertTrue("上限要上屏", text.contains("设备可分配上限 512 MB"))
         assertTrue("停在哪一步要上屏（排障与玩家复述都靠它）", text.contains("停在「meta」这一步"))
         assertTrue("OOM 原话照旧保留（区分 Java 堆与 native 分配失败）", text.contains("OOM 原话"))
         assertTrue("出口仍是那两条", text.contains("「少占内存再试」"))
@@ -82,21 +82,22 @@ class HeapFailureCopyTest {
         // 防御分支（meta 闸状态异常）拿不到可信的阶段读数：不许印出「停在「null」」这种。
         val text = heapOomText(peakMiB = 120L, maxMiB = 512L, stage = null, oomDetail = "")
         assertFalse("没有阶段就没有那个从句：$text", text.contains("停在"))
-        assertTrue("峰值仍要上屏", text.contains("最高用到 120 MB"))
-        assertTrue("上限仍要上屏", text.contains("最多给游戏 512 MB）"))
+        assertTrue("峰值仍要上屏", text.contains("最高使用 120 MB"))
+        assertTrue("上限仍要上屏", text.contains("设备可分配上限 512 MB）"))
         assertNoJargon(text)
     }
 
     @Test
     fun `两族共用同一个标题前缀`() {
         // 失败屏的标题行与覆盖层第一行必须是同一句（旧版这里分叉过：一句「堆不足」、一句「启动失败」）。
-        assertEquals(
-            FAILURE_PREFIX,
-            heapPreflightStoppedText(512L, 540L, 15L).substringBefore("内存不够"),
+        // 2026-12-07 文案润色后两族正文改为各自的完整句，同前缀判据落在标题段上。
+        assertTrue(
+            "甲族必须以标题前缀开头",
+            heapPreflightStoppedText(512L, 540L, 15L).startsWith(FAILURE_PREFIX),
         )
-        assertEquals(
-            FAILURE_PREFIX,
-            heapOomText(267L, 512L, "meta", "").substringBefore("内存不够"),
+        assertTrue(
+            "乙族必须以标题前缀开头",
+            heapOomText(267L, 512L, "meta", "").startsWith(FAILURE_PREFIX),
         )
     }
 }

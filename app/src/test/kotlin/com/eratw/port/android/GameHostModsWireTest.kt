@@ -36,7 +36,7 @@ import org.junit.Test
  *
  * C# 锚说明：mods 接线是宿主移植的装配面（正式包「导入 Mod → 重启生效」链），
  * 反编译参考树里没有对应物；本文件的锚 = GameSession 构造器具名形参（core-vm 侧
- * 编译期绑定）+ 每笔重锚的反向实证（摘掉接线必须转红），读数见 BURN/PROGRESS.md。
+ * 编译期绑定）+ 每笔重锚的反向实证（摘掉接线必须转红），读数见内部读数归档。
  */
 class GameHostModsWireTest {
 

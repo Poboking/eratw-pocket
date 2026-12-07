@@ -16,6 +16,20 @@ import kotlin.test.assertTrue
 class BusyIndicatorBandTest {
 
     @Test
+    fun `运行中读数按读侧时钟推进 阻塞期间横带照常上屏`() {
+        // 同步 CALLSHARP 打网络期间 VM 线程不再发检查点，只剩带起点戳的运行中读数：
+        // 若这里退回只读 elapsedMs（= 0），横带会在最需要它的时候整段不出现。
+        val started = BusyIndicator.startedNow(System.nanoTime() - 2_000_000_000L)
+        assertTrue(BusyIndicatorBand.isVisible(started), "已跑 2 s 的运行中读数必须可见")
+        val label = BusyIndicatorBand.text(started)
+        assertTrue(label.startsWith(BusyIndicatorBand.LABEL), "文案主体必须还是「少女祈祷中」：$label")
+        val dots = label.length - BusyIndicatorBand.LABEL.length
+        assertTrue(dots in 1..3, "动点帧数必须是 1..3：$label")
+        val alpha = BusyIndicatorBand.textAlpha(started)
+        assertTrue(alpha in BusyIndicatorBand.MIN_ALPHA..BusyIndicatorBand.MAX_ALPHA, "呼吸 alpha 越界：$alpha")
+    }
+
+    @Test
     fun `带高恰好一行并紧贴内容区下沿`() {
         val rect = BusyIndicatorBand.bandRect(
             contentLeft = 12f,

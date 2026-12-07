@@ -17,6 +17,8 @@ import com.eratw.port.core.update.ManifestSignature
 import com.eratw.port.core.update.UpdateInfo
 import com.eratw.port.core.update.UpdateManifest
 import com.eratw.port.core.update.UpdatePolicy
+import com.eratw.port.platform.net.HttpsRedirects
+import com.eratw.port.platform.storage.AtomicFiles
 import com.eratw.port.platform.storage.BlockDeltaAssetTree
 import com.eratw.port.platform.storage.GameAssetInstaller
 import com.eratw.port.platform.storage.GameStorage
@@ -156,6 +158,9 @@ object UpdateManager {
 
     /** 清单取的超时（毫秒）：几十十字节，取不到就换下一条镜像，不在这儿耗着。 */
     private const val MANIFEST_TIMEOUT_MS = 8_000
+
+    /** 清单读缓冲（8 KiB）：清单本体只有几十 KB，够小也够顺。 */
+    private const val MANIFEST_BUFFER_BYTES = 8 * 1024
 
     /** 下载的超时（毫秒）：读超时按「一块」计而不是整包计，慢源也能跑完。 */
     private const val DOWNLOAD_CONNECT_TIMEOUT_MS = 15_000
@@ -541,6 +546,13 @@ object UpdateManager {
         val offer: UpdateOffer?,
         val fetchProblems: List<String>,
         val warnings: List<String>,
+        /**
+         * 清单本体读数（PATCH-AUTO）：mod 修复补丁组挂在 [com.eratw.port.core.update.UpdateInfo.modPatches]，
+         * 它的判定（单调账 + 体积闸）不进 [UpdateOffer] 的弹窗语义 —— offer 只承载「apk/assets
+         * 有没有新版本」这两条大通道，补丁面由 UpdateUi 的自动闸从这份读数直接消费。
+         * 清单没取到 = null。
+         */
+        val manifestInfo: com.eratw.port.core.update.UpdateInfo? = null,
     )
 
     /**
@@ -697,7 +709,7 @@ object UpdateManager {
             // 漏斗遥测拍 3（U6）：清单取到并读懂了，只是这台设备不在灰度里 —— 形状上算「查成功」，
             // 「有没有可更」由紧跟不跟 offer_shown 分出来，这里不发那条。
             UpdateTelemetryWiring.checkOk(context, currentCode)
-            return CheckResult(null, emptyList(), info.warnings)
+            return CheckResult(null, emptyList(), info.warnings, info)
         }
         val installedVersion = installedDataVersion(gameRoot)
         // 强制更新档（契约 §2 U1 病②）：本机版本低于清单 min-supported-version ⇒ 这次的
@@ -786,7 +798,7 @@ object UpdateManager {
         // （维度只有本机版本可读，「找到 / 没找到」由后面跟不跟 offer_shown 分开），
         // 「几条源报障」这一格在 core 的事件模型里没有维度位可放（见交付的需组长接线）。
         UpdateTelemetryWiring.checkOk(context, currentCode)
-        if (!apkNeeded && !assetsNeeded) return CheckResult(null, emptyList(), effectiveWarnings)
+        if (!apkNeeded && !assetsNeeded) return CheckResult(null, emptyList(), effectiveWarnings, info)
         return CheckResult(
             UpdateOffer(
                 info, apkNeeded, assetsNeeded, currentCode, installedVersion, dataArtifact,
@@ -796,34 +808,38 @@ object UpdateManager {
             ),
             emptyList(),
             effectiveWarnings,
+            info,
         )
     }
 
     /**
-     * 取一份清单文本。任何失败都返回 null 交给上层换下一条镜像：非 2xx、重定向掉出 https、
+     * 取一份清单文本。任何失败都返回 null 交给上层换下一条镜像：非 2xx、某一跳掉出 https、
      * 超过 [UpdateManifest.MAX_MANIFEST_BYTES]、IO 异常。
      *
-     * 检查最终 URL 是刻意的：`instanceFollowRedirects` 默认跟随重定向，https → http 的跳转
-     * 会被跟，跟着就走上一条明文信道 —— 那正是明文降级该被拦住的地方。
-     *
-     * 判式必须排在 `responseCode` **之后**：`connect()` 只建连、不读响应头，重定向是读响应码
-     * 时才会被跟随的，那时 `conn.url` 才变成最终地址（2026-11-06 用本地 302 服务器实测：
-     * `connect()` 后仍是原 URL，`responseCode` 后才变）。排在 `connect()` 后等于永远判原始
-     * https 地址、这道闸形同虚设。
+     * **逐跳重核**：跟跳交给 [HttpsRedirects.follow]（与市场取数同一条实现、同一个跳数上限）。
+     * 旧写法是「开着 `instanceFollowRedirects` 让 JDK 自己跟，读完响应码再判 `conn.url`」，
+     * 只能保证**落点**是 https —— `https → http → https` 这种链中间那一跳已经带着请求头
+     * 走上明文信道，闸门形同虚设（2026-11-06 本地 302 实测到的就是这种「只看终态」）。
+     * 现在每一跳都在发请求**之前**过闸。
      */
     private fun fetchManifest(url: String): String? {
         var conn: HttpURLConnection? = null
         return try {
-            conn = openConnection(url, MANIFEST_TIMEOUT_MS, MANIFEST_TIMEOUT_MS)
-            conn.requestMethod = "GET"
-            conn.connect()
-            // 先读响应码（触发重定向跟随），再判最终 URL 是否仍为 https。
-            val code = conn.responseCode
-            if (!isHttps(conn.url.toString())) return null
-            if (code !in 200..299) return null
-            conn.inputStream.use { input ->
+            val hop = try {
+                HttpsRedirects.follow(
+                    startUrl = url,
+                    open = { req -> openConnection(req.toString(), MANIFEST_TIMEOUT_MS, MANIFEST_TIMEOUT_MS) },
+                    configure = { it.requestMethod = "GET" },
+                )
+            } catch (e: HttpsRedirects.RejectedException) {
+                Log.d(TAG, "清单取不到：$url（${e.message}）")
+                return null
+            }
+            conn = hop.conn
+            if (hop.status !in HttpsRedirects.HTTP_OK_MIN..HttpsRedirects.HTTP_OK_MAX) return null
+            hop.conn.inputStream.use { input ->
                 val out = ByteArrayOutputStream()
-                val buffer = ByteArray(8 * 1024)
+                val buffer = ByteArray(MANIFEST_BUFFER_BYTES)
                 var total = 0
                 while (true) {
                     val n = input.read(buffer)
@@ -835,6 +851,7 @@ object UpdateManager {
                 out.toString("UTF-8")
             }
         } catch (t: Throwable) {
+            FatalErrors.rethrowIfFatal(t)
             Log.d(TAG, "清单取不到：$url（${t.javaClass.simpleName}: ${t.message}）")
             null
         } finally {
@@ -1024,7 +1041,7 @@ object UpdateManager {
             // 字节数已经齐（下完但 rename 前被打断）：直接核 sha，一个字节都不用再出网。
             val actual = sha256Of(part)
             if (actual == artifact.sha256Hex) {
-                return if (part.renameTo(target)) {
+                return if (runCatching { AtomicFiles.moveIntoPlace(part, target) }.isSuccess) {
                     DownloadOutcome(target, "")
                 } else {
                     failure(UpdateDownloadPlan.FailureKind.LocalFileSystem, "无法落盘：${target.name}")
@@ -1040,17 +1057,24 @@ object UpdateManager {
         }
         var conn: HttpURLConnection? = null
         try {
-            conn = openConnection(url, DOWNLOAD_CONNECT_TIMEOUT_MS, DOWNLOAD_READ_TIMEOUT_MS)
-            conn.requestMethod = "GET"
-            if (offset > 0L) conn.setRequestProperty("Range", "bytes=$offset-")
-            conn.connect()
-            // 先读响应码：重定向在读到响应时才被跟随，此刻 conn.url 才是最终地址；
-            // 判式排在 connect() 后只会看到原始 https 地址，等于没拦（见 fetchManifest 的注释）。
-            val code = conn.responseCode
-            if (!isHttps(conn.url.toString())) {
-                return failure(UpdateDownloadPlan.FailureKind.PlainHttp, "地址被转成了明文，已放弃")
+            // 逐跳重核（[HttpsRedirects]）：每一跳在发请求前过 https 闸，跳数封顶与市场取数同源。
+            val hop = try {
+                HttpsRedirects.follow(
+                    startUrl = url,
+                    open = { req ->
+                        openConnection(req.toString(), DOWNLOAD_CONNECT_TIMEOUT_MS, DOWNLOAD_READ_TIMEOUT_MS)
+                    },
+                    configure = { c ->
+                        c.requestMethod = "GET"
+                        if (offset > 0L) c.setRequestProperty("Range", "bytes=$offset-")
+                    },
+                )
+            } catch (e: HttpsRedirects.RejectedException) {
+                return failure(failureKindOf(e.kind), e.message ?: "镜像地址不可用")
             }
-            if (code !in 200..299) {
+            conn = hop.conn
+            val code = hop.status
+            if (code !in HttpsRedirects.HTTP_OK_MIN..HttpsRedirects.HTTP_OK_MAX) {
                 val kind = UpdateDownloadPlan.httpStatusKindFor(code)
                 if (UpdateDownloadPlan.mustDiscardPartForHttpStatus(code)) {
                     // 416 = 请求的断点偏移已越过远端对象末尾（远端被截断/换内容）：这份 .part
@@ -1124,7 +1148,7 @@ object UpdateManager {
                         "实收 ${actual.take(16)}…",
                 )
             }
-            if (!part.renameTo(target)) {
+            if (runCatching { AtomicFiles.moveIntoPlace(part, target) }.isFailure) {
                 part.delete()
                 return failure(UpdateDownloadPlan.FailureKind.LocalFileSystem, "无法落盘：${target.name}")
             }
@@ -1133,6 +1157,7 @@ object UpdateManager {
             if (abort.discardPart) part.delete()
             return failure(abort.kind, abort.message)
         } catch (t: Throwable) {
+            FatalErrors.rethrowIfFatal(t)
             Log.w(TAG, "下载异常：$url", t)
             // 网络/IO 异常：.part 里的字节仍是本次响应的前缀，保留它等于保留续传点。
             return failure(UpdateDownloadPlan.FailureKind.Network, "${t.javaClass.simpleName} ${t.message}")
@@ -1769,16 +1794,34 @@ object UpdateManager {
         return deleted
     }
 
+    /**
+     * 建连只做「超时 / 不走缓存」，**跟跳一律关掉**：跟跳与逐跳闸同在
+     * [HttpsRedirects.follow]，这里若再置 true，JDK 会抢在闸门之前偷偷跟完，逐跳重核就
+     * 又退化成「只看落点」。
+     */
     private fun openConnection(url: String, connectMillis: Int, readMillis: Int): HttpURLConnection {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = connectMillis
         connection.readTimeout = readMillis
         connection.useCaches = false
-        connection.instanceFollowRedirects = true
+        connection.instanceFollowRedirects = false
         return connection
     }
 
-    private fun isHttps(url: String): Boolean = url.startsWith("https://")
+    /**
+     * 跟跳拒因 → 下载失败面分类（[UpdateDownloadPlan.decideFailure] 的唯一输入）。
+     *
+     * 地址/跳数类是**策略闸**（换成明文、跳太多），重发同一个请求不会变好 ⇒ 非重试档；
+     * 传输失败（超时、连接被掐）与前缀完好相容 ⇒ 可原地续传。判据本身不在这里，这里只做
+     * 分类映射，避免每个调用点自己写 `if (kind == ...)`。
+     */
+    private fun failureKindOf(kind: HttpsRedirects.Kind): UpdateDownloadPlan.FailureKind =
+        when (kind) {
+            HttpsRedirects.Kind.URL_FORBIDDEN, HttpsRedirects.Kind.TOO_MANY_HOPS ->
+                UpdateDownloadPlan.FailureKind.PlainHttp
+            HttpsRedirects.Kind.MISSING_LOCATION, HttpsRedirects.Kind.REQUEST_FAILED ->
+                UpdateDownloadPlan.FailureKind.Network
+        }
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

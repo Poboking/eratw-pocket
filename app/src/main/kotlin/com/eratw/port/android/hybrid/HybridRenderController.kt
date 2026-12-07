@@ -1,5 +1,9 @@
 package com.eratw.port.android.hybrid
 
+import com.eratw.port.android.RenderOpenRow
+import com.eratw.port.android.ui.design.ShellThemeId
+import com.eratw.port.android.ui.design.shellThemeIdOf
+import com.eratw.port.core.mod.ModRenderSink
 import com.eratw.port.core.screen.ScreenKey
 import com.eratw.port.core.screen.ScreenKeyBuilder
 import com.eratw.port.core.screen.ScreenRow
@@ -21,6 +25,12 @@ import com.eratw.port.render.frame.LayerClaim
 import com.eratw.port.render.frame.LayerKind
 import com.eratw.port.render.frame.ResolvedFragmentClaim
 import com.eratw.port.render.view.ConsoleScreen
+import com.eratw.port.render.api.PackageScreenManifest
+import com.eratw.port.render.api.ScreenDeclValidator
+import com.eratw.port.render.api.ScreenStateSnapshot
+import com.eratw.port.modapi.render.RenderDecl
+import com.eratw.port.modapi.render.RenderRegistration
+import com.eratw.port.modapi.render.RenderStatus
 
 /**
  * 接管一个包的全部片段槽位（HYBRID-UI-1 W2 共享协议；:app 侧实现与本接口同源）。
@@ -81,6 +91,17 @@ interface HybridSlotSurface {
 class HybridRenderController(
     val registry: FragmentSurfaceRegistry = FragmentSurfaceRegistry(),
     val frameBudget: HybridFrameBudgetTracker = HybridFrameBudgetTracker(),
+    private val languageProvider: () -> String = { DEFAULT_RENDER_LANGUAGE },
+    /**
+     * 取单调时钟（纳秒）。**纯函数注入缝**：生产恒缺省 [System.nanoTime]；单测注入定值时钟，
+     * 让「帧预算记账」的断言不再依赖真实耗时。
+     *
+     * 为什么必须有这个缝：本控制器每帧记「这一帧花了多少纳秒」，用真实墙钟写的用例在全量并发
+     * 负载下会抖（本机实测同一条用例三次读数 38.9 ms / 80.9 ms / 582 ms），那不是回归而是判据
+     * 不稳。与 `fourPieceMove` / `PatchCompiler` 的纯函数参数缝同一条口径：无全局开关、无环境
+     * 变量、无测试专用分支。
+     */
+    private val nanoClock: () -> Long = System::nanoTime,
 ) {
 
     private val surfaces = LinkedHashMap<String, SurfaceAdapter>()
@@ -98,12 +119,69 @@ class HybridRenderController(
     private var lastFailureName: String? = null
     private var lastStats: ExtractionStats? = null
 
+    /** 本帧是否真的交付了覆盖视口的 BASE 槽位（[isCoveringOriginalDraw] 的第二个条件）。 */
+    private var coveringBaseDelivered: Boolean = false
+
+    /** 最近一次「多面同时声明 FULLSCREEN」的签名（诊断去重用，不跨帧携带语义）。 */
+    private var lastMultiTakeoverSignature: String? = null
+
+    /** 最近一次「本帧主题声明」的签名（诊断去重用；主题本身每帧重算，不缓存身份）。 */
+    private var lastSkinSignature: String? = null
+
+    /** 玩家关掉的包名册（设置页写、渲染前查；缺省空 = 全开）。 */
+    private var disabledPackages: Set<String> = emptySet()
+
+    /** 宿主自管的 6 个内置接管面（不出现在设置页清单里）。 */
+    private var builtInPackageIds: Set<String> = emptySet()
+
+    /** 每帧快照构造器（进程内单调 generation）。 */
+    private val snapshotBuilder = ScreenStateSnapshotBuilder(languageProvider)
+
+    /** 最近一帧快照（声明式接管面的 [RenderContext.state] 来源）。 */
+    private var lastSnapshot: ScreenStateSnapshot? = null
+
+    /** 第三方经 [ModRenderSink] 声明的屏（包名 → 声明表，按声明顺序）。 */
+    private val sinkDecls = LinkedHashMap<String, List<RenderDecl>>()
+
+    /** 汇面同步锁：declare / revoke / status 可能在 VM 线程与 UI 线程交错调用。 */
+    private val sinkLock = Any()
+
+    /** 渲染面取证日志（拒载原因等；非玩家可见文案）。 */
+    private var renderLogSink: (String) -> Unit = {}
+
     /** 最近一次算出的覆盖层状态（关态或降级后恒为 HybridOverlayState.OFF）。 */
     val state: HybridOverlayState
         get() = cachedState
 
+    /**
+     * 本帧接管档位（HYBRID-OPEN-W4B A4 的单一真值源，**永远是推导输出**）。
+     *
+     * [TakeoverMode.FULLSCREEN] 才允许 [isCoveringOriginalDraw] 为 true；[TakeoverMode.OVERLAY]
+     * 是与既有行为逐位等价的叠加档；[TakeoverMode.OFF] 由总开关直接给。
+     *
+     * 推导口径（架构组定稿）：「谁有权整屏接管」= 面自己的 [SurfaceTakeover] 声明（固有属性，
+     * 一处声明、这里读取）；「什么时候真接管」= 本帧是否真的交付了 BASE。所以写入口只有
+     * [setEnabled]（OFF 与开闸基线）与每帧推导，壳层与接管宿主都不许自己设档位。
+     */
+    var takeoverMode: TakeoverMode = TakeoverMode.OFF
+        private set
+
     /** [state] 的函数式等价物（与契约里的方法名一致）。 */
     fun currentState(): HybridOverlayState = cachedState
+
+    /**
+     * 整屏接管判据：原版绘制要不要让出（HYBRID-OPEN-W4B A4 的单一判据）。
+     *
+     * 为 true 的必要且充分条件是：档位为 [TakeoverMode.FULLSCREEN] **且**本帧真的交付了一块覆盖
+     * 视口的 BASE 槽位。第二个条件不是冗余：玩家向上回看历史时 BASE 声明会被挂起（[activeClaims]），
+     * 此时若只看档位就会「原版不画 + 接管块也没画」= 空屏，所以判据必须跟着本帧实际交付走。
+     *
+     * 判据由控制器自身状态推出，调用方不许自己再组合「档位 + 贴底 + 槽位集合」三个条件。
+     *
+     * @return true = 原版绘制应当让出（壳层据此抑制 drawScreen，但仍须照常泵帧）
+     */
+    fun isCoveringOriginalDraw(): Boolean =
+        takeoverMode == TakeoverMode.FULLSCREEN && coveringBaseDelivered
 
     /** 最近一次交付报告（诊断与单测用）：关态或从未开过时为 null。 */
     fun lastDeliveryReport(): FragmentDeliveryReport? = delivery
@@ -145,6 +223,162 @@ class HybridRenderController(
         val adapter = SurfaceAdapter(surface)
         surfaces[packageId] = adapter
         registry.claim(packageId, adapter, emptyList())
+        // 登记即尊重玩家名册：关着的包重新登记（装包 / 重连）也不许偷偷复活。
+        if (packageId in disabledPackages) registry.suspend(packageId)
+    }
+
+    /**
+     * 注销一个接管方（包卸载、会话关闭、作者撤回声明时调用）。
+     *
+     * 幂等：没登记过也直接返回，不抛。注销后强制作废四项脏键与命中闸并把缓存状态归 OFF ——
+     * 否则下一帧会拿已注销包的缓存状态继续铺最后一帧的槽位，屏上就留下一块点不动的死图。
+     *
+     * @param packageId 包标识
+     * @return true = 本次真的摘掉了登记或注册表条目
+     */
+    fun unregisterSurface(packageId: String): Boolean {
+        val removed = surfaces.remove(packageId) != null
+        val released = registry.release(packageId)
+        invalidateFrame()
+        return removed || released
+    }
+
+    /**
+     * 同步单包挂起名册（设置页关掉某些包的声明式接管时调用）。
+     *
+     * 只增量动注册表：名册内的包 suspend、移出名册的包 resume；内置接管面不受本名册影响
+     * （名册是玩家面开关，内置面由宿主自管）。变更后作废脏键，下一帧必然重算。
+     *
+     * @param disabled 被玩家关闭的包集合（缺省空 = 全开）
+     */
+    fun setDisabledPackages(disabled: Set<String>) {
+        val next = disabled.toSet()
+        if (next == disabledPackages) return
+        disabledPackages = next
+        for (packageId in registry.registeredPackages()) {
+            if (packageId in builtInPackageIds) continue
+            if (packageId in next) registry.suspend(packageId) else registry.resume(packageId)
+        }
+        invalidateFrame()
+    }
+
+    /**
+     * 设置页卡片的数据源：按包的只读读数。
+     *
+     * 口径 = 注册表里真实登记过的包（内置 6 包除外）+ 每包注册表 statsOf / isSuspended；
+     * 不另存一份状态副本，卡片每次重组读到的就是渲染管线当下的事实。墓碑计数目前注册表不外露，
+     * 先记 0（渲染面墓碑由注册表内部死手表处置）。
+     *
+     * @return 未排序的原始行（排序与筛选归 RenderOpenManage）
+     */
+    fun renderOpenRows(): List<RenderOpenRow> =
+        registry.registeredPackages()
+            .filter { it !in builtInPackageIds }
+            .map { packageId ->
+                val stats = registry.statsOf(packageId)
+                RenderOpenRow(
+                    packageId = packageId,
+                    activeClaims = stats?.claims ?: 0,
+                    conflictCount = stats?.conflicts ?: 0,
+                    tombstonedCount = 0,
+                    enabled = !registry.isSuspended(packageId),
+                )
+            }
+
+    /**
+     * 暴露成 mod 面渲染汇（v25 RENDER 唯一注入缝）：装配层把它塞进 ModHostWiring.renderSink，
+     * 每个第三方 context 的 render 就落到这里。
+     *
+     * 语义：同一包多次 declare 是追加（每次一条屏声明）；revokeAll 整包清空并注销接管面。
+     * 声明先过 ScreenDeclValidator 复核，非法只拒这一条（记日志、返回空句柄），不连带作废
+     * 该包已经合法的屏 —— 一条坏声明不该把同包其余屏一起打死。
+     *
+     * @param logSink 拒载原因日志面（取证行）
+     * @return 渲染汇实现
+     */
+    fun asModRenderSink(logSink: (String) -> Unit = {}): ModRenderSink {
+        renderLogSink = logSink
+        return SinkBridge()
+    }
+
+    private inner class SinkBridge : ModRenderSink {
+
+        override fun declare(packageId: String, decl: RenderDecl): RenderRegistration {
+            val accepted = synchronized(sinkLock) {
+                val next = sinkDecls[packageId].orEmpty() + decl
+                val violations = ScreenDeclValidator.validate(PackageScreenManifest(packageId, next))
+                if (violations.isNotEmpty()) {
+                    renderLogSink("hybrid.render pkg=" + packageId + " declare=invalid " + violations.first())
+                    false
+                } else {
+                    sinkDecls[packageId] = next
+                    publishLocked(packageId, next)
+                    true
+                }
+            }
+            if (!accepted) return RenderRegistration { }
+            return RenderRegistration { revokeOne(packageId, decl) }
+        }
+
+        override fun revokeAll(packageId: String): Int = synchronized(sinkLock) {
+            val removed = sinkDecls.remove(packageId)?.size ?: 0
+            if (removed > 0) unregisterSurface(packageId)
+            removed
+        }
+
+        override fun status(packageId: String): RenderStatus {
+            val declared = synchronized(sinkLock) { sinkDecls[packageId]?.size ?: 0 }
+            val stats = registry.statsOf(packageId)
+            return RenderStatus(
+                packageId = packageId,
+                declaredScreens = declared,
+                activeClaims = stats?.claims ?: 0,
+                delivered = stats?.delivered ?: 0L,
+                conflicts = stats?.conflicts ?: 0,
+                failures = stats?.failures ?: 0,
+                timeouts = stats?.timeouts ?: 0L,
+                suspended = registry.isSuspended(packageId),
+            )
+        }
+    }
+
+    /** 按身份摘掉一条声明（declare 返回句柄的撤销路径，幂等）。 */
+    private fun revokeOne(packageId: String, decl: RenderDecl) {
+        synchronized(sinkLock) {
+            val current = sinkDecls[packageId] ?: return
+            var removed = false
+            val next = current.filter { item ->
+                if (!removed && item === decl) {
+                    removed = true
+                    false
+                } else {
+                    true
+                }
+            }
+            if (!removed) return
+            if (next.isEmpty()) {
+                sinkDecls.remove(packageId)
+                unregisterSurface(packageId)
+            } else {
+                sinkDecls[packageId] = next
+                publishLocked(packageId, next)
+            }
+        }
+    }
+
+    /** 按包重建声明式接管面并整体覆盖登记（调用方须持 sinkLock）。 */
+    private fun publishLocked(packageId: String, decls: List<RenderDecl>) {
+        val surface = DeclarativeRenderSurface(
+            packageId = packageId,
+            declarations = decls,
+            snapshotProvider = { lastSnapshot },
+            logSink = renderLogSink,
+            // 根级意图由 loader 逐屏盖章到每个 RenderDecl（架构组裁决 2）：这里读元素，不改
+            // mod-api 的 declare 签名，生产装配行一个字符都不用动。
+            rootTakeover = decls.firstOrNull()?.takeover,
+            rootTheme = decls.firstOrNull()?.theme,
+        )
+        registerSurface(packageId, surface)
     }
 
     /**
@@ -157,10 +391,189 @@ class HybridRenderController(
      * @param enabled 新的开关值
      * @return 切换后的状态
      */
-    fun setEnabled(enabled: Boolean): HybridOverlayState {
-        registry.enabled = enabled
-        if (enabled) return cachedState
-        // 清空四项脏键：下一次 [syncFrame] 必然重算（热切回来第一帧就要有槽位）。
+    fun setEnabled(enabled: Boolean): HybridOverlayState = when {
+        !enabled -> setTakeoverMode(TakeoverMode.OFF)
+        // 开总闸不该降档：已在 FULLSCREEN 就保持整屏接管（否则设置页每次 onResume 的
+        // setEnabled(true) 都会把整屏档静默打回 OVERLAY）。只在关态开闸时补 OVERLAY，
+        // 下一帧由推导决定是否升档（档位是输出，不是输入）。
+        takeoverMode != TakeoverMode.OFF -> cachedState
+        else -> setTakeoverMode(TakeoverMode.OVERLAY)
+    }
+
+    /**
+     * 整屏接管宿主登记表（包标识 → 宿主；HYBRID-OPEN-W4B A4）。
+     *
+     * 与 [surfaces] 分开存是刻意的：surfaces 是「本帧真的在注册表里」的那一份，本表是
+     * 「宿主装了谁」。档位切走时只释放前者，宿主仍留在本表里等下次切回来 —— 于是没有哪个
+     * 调用点需要「记得重新登记」或「记得释放」。
+     */
+    private val takeoverBindings = LinkedHashMap<String, HybridSlotSurface>()
+
+    /**
+     * 登记一个整屏接管宿主（内置接管面的唯一装配点）。
+     *
+     * 只写登记表；**是否真的进注册表由档位决定**（[TakeoverMode.FULLSCREEN] 才参与交付），
+     * 所以 OVERLAY / OFF 档下登记一个宿主是零交付成本的。包标识同时进内置包名册：设置页不展示、
+     * 玩家名册（[setDisabledPackages]）也不会把它连带挂起。
+     *
+     * @param packageId 内置接管包标识
+     * @param surface 整屏接管面
+     */
+    fun attachTakeoverSurface(packageId: String, surface: HybridSlotSurface) {
+        builtInPackageIds = builtInPackageIds + packageId
+        takeoverBindings[packageId] = surface
+        // 绑定条件不是「档位 == FULLSCREEN」（那会和「交付 BASE 才升档」互为前提，永远升不上
+        // 去），而是「注册表开着」：登记的宿主由每帧推导决定是否真的要，OVERLAY 档下它照样
+        // 参与声明，只是推导不给 FULLSCREEN。
+        if (registry.enabled) registerSurface(packageId, surface)
+    }
+
+    /**
+     * 注销一个整屏接管宿主（幂等）。
+     *
+     * @param packageId 内置接管包标识
+     * @return true = 本次真的摘掉了登记或注册表条目
+     */
+    fun detachTakeoverSurface(packageId: String): Boolean {
+        val known = takeoverBindings.remove(packageId) != null
+        val released = unregisterSurface(packageId)
+        return known || released
+    }
+
+    /** 该包是否已登记为整屏接管宿主（诊断与单测用；与档位是否生效无关）。 */
+    fun isTakeoverRegistered(packageId: String): Boolean = packageId in takeoverBindings
+
+    /**
+     * 写档位（**仅供关态收口与开闸基线**；FULLSCREEN 由每帧推导写，外部一律不许调）。
+     *
+     * 口径（架构组 2026-11-30 定稿）：档位永远是推导输出 ——「谁有权整屏接管」是面声明
+     * （[SurfaceTakeover]），「什么时候真接管」由 [recomputeFrame] 按「唯一声明 + 本帧交付了
+     * BASE」每帧算。这里只处理两种非推导输入：
+     * - [TakeoverMode.OFF]：注册表关、整屏接管面全部释放、状态一帧内回 [HybridOverlayState.OFF]；
+     * - [TakeoverMode.OVERLAY]：开闸基线（下一帧起由推导决定是否升到 FULLSCREEN）。
+     *
+     * 同档位重复设置是幂等的：不切档就不作废脏键，直接交回缓存状态（静止帧零重算）。
+     *
+     * @param mode 新档位
+     * @return 切换后的状态（切到开态时返回 OFF，表示「下一帧才重算」）
+     */
+    internal fun setTakeoverMode(mode: TakeoverMode): HybridOverlayState {
+        val unchanged = mode == takeoverMode
+        takeoverMode = mode
+        if (mode == TakeoverMode.OFF) {
+            invalidateToOff()
+        } else if (!unchanged) {
+            registry.enabled = true
+            invalidateFrame()
+        }
+        return cachedState
+    }
+
+    /** 关态收口：注册表关 + 整屏接管面释放 + 作废一帧缓存（档位切 OFF 的唯一路径）。 */
+    private fun invalidateToOff() {
+        registry.enabled = false
+        releaseTakeoverSurfaces()
+        invalidateFrame()
+    }
+
+    /**
+     * 按面声明同步整屏接管宿主进注册表（**准备期**，先于本帧交付）。
+     *
+     * 绑定条件 = 面自己声明 [SurfaceTakeover.FULLSCREEN]，与档位无关 —— 否则「要进注册表才交付
+     * BASE」与「交付 BASE 才升档」互为前提，永远升不上去（架构组 2026-11-30 裁决 2 第 3 点）。
+     * 撤销路径直接动注册表与 [surfaces]，不走 [unregisterSurface]：那会作废本帧脏键，
+     * 在重算中途把刚记下的帧键清掉。
+     */
+    private fun addDeclarationBindings() {
+        for ((packageId, surface) in takeoverBindings) {
+            if ((surface as? SurfaceTakeoverDeclaring)?.takeover != SurfaceTakeover.FULLSCREEN) continue
+            if (!surfaces.containsKey(packageId)) registerSurface(packageId, surface)
+        }
+    }
+
+    /**
+     * 帧末摘掉「本帧不再声明整屏接管」的宿主（**只解绑，不再新增**）。
+     *
+     * 解绑必须晚于 drainSlots：帧前摘掉一个已绑定/已产出槽位的面，槽位仍留在 pending 里、
+     * 引用却已释放的注册信息 ⇒ 竞态型偶发丢帧/NPE（架构组 m00583 时序硬约束）。
+     */
+    private fun releaseStaleDeclarationBindings() {
+        for ((packageId, surface) in takeoverBindings) {
+            if ((surface as? SurfaceTakeoverDeclaring)?.takeover == SurfaceTakeover.FULLSCREEN) continue
+            if (surfaces.remove(packageId) != null) registry.release(packageId)
+        }
+    }
+
+    /** 本帧声明整屏接管的面（已登记面与宿主登记表取并集，按包标识去重）。 */
+    private fun declaredTakeoverPackages(): List<String> =
+        (surfaces.keys + takeoverBindings.keys).distinct().filter { packageId ->
+            val surface = surfaces[packageId]?.surface ?: takeoverBindings[packageId]
+            (surface as? SurfaceTakeoverDeclaring)?.takeover == SurfaceTakeover.FULLSCREEN
+        }
+
+    /**
+     * 多面同时声明 FULLSCREEN 的诊断（同一签名只报一次，不刷屏）。
+     *
+     * 多声明**不回退到「随便挑一个」**：那会让两个整屏面互相盖成黑屏。正确处置是本帧留在
+     * OVERLAY，由声明方自己修正意图。
+     */
+    private fun logMultipleTakeoverDeclarations(packages: List<String>) {
+        val signature = "multi:" + packages.sorted().joinToString(",")
+        if (signature == lastMultiTakeoverSignature) return
+        lastMultiTakeoverSignature = signature
+        renderLogSink("hybrid.takeover pkg=multi declares=" + signature + " mode=overlay")
+    }
+
+    /**
+     * 本帧的壳层主题身份：只看**本帧真的交付了槽位**的包，取它们声明的主题 token。
+     *
+     * 口径与接管档位同构（都是推导输出、不是输入）：
+     * - 没有包声明主题 ⇒ null（经典档，与声明通道上线前像素一致）；
+     * - 恰好一种 token ⇒ 交给壳层词表归一，未知名字落经典档（不炸渲染）；
+     * - 多种 token ⇒ null 并按签名去重报一条诊断。多包各要各的主题时不猜：随便挑一个会让
+     *   同屏两包互相串色，正确处置是作者自己对齐。
+     *
+     * 为什么按「本帧 active」而不是「登记过的包」：声明了主题但本帧没上屏的包不该染色，
+     * 否则装包先后顺序会让屏上出现「没内容却换了皮」的怪相。
+     */
+    private fun deriveOverlayTheme(active: List<ResolvedFragmentClaim>): ShellThemeId? {
+        val declared = active.mapNotNull { entry ->
+            val surface = surfaces[entry.claim.packageId]?.surface ?: return@mapNotNull null
+            val token = (surface as? SurfaceThemeDeclaring)?.theme ?: return@mapNotNull null
+            entry.claim.packageId to token
+        }.distinct()
+        if (declared.isEmpty()) {
+            lastSkinSignature = null
+            return null
+        }
+        val tokens = declared.map { it.second }.distinct()
+        val id = tokens.singleOrNull()?.let { shellThemeIdOf(it) }
+        val signature = declared.map { it.first + "=" + it.second }.sorted().joinToString(",")
+        if (signature != lastSkinSignature) {
+            lastSkinSignature = signature
+            if (tokens.size > 1) {
+                renderLogSink("hybrid.skin pkg=multi declares=" + signature + " mode=classic")
+            } else if (id == null) {
+                renderLogSink("hybrid.skin theme=" + tokens.single() + " unknown, mode=classic")
+            }
+        }
+        return if (tokens.size == 1) id else null
+    }
+
+    /** 把整屏接管面全部从注册表释放（登记表保留，等下次切回 FULLSCREEN 再登记）。 */
+    private fun releaseTakeoverSurfaces() {
+        for (packageId in takeoverBindings.keys.toList()) unregisterSurface(packageId)
+    }
+
+    /**
+     * 作废一帧缓存：四项脏键 + 命中闸 + 交付报告 + 覆盖率读数 + 快照 + 整屏判据 + 缓存状态。
+     *
+     * 单一复位点（HYBRID-OPEN-W4B A4）：既有 [setEnabled] / [unregisterSurface] /
+     * [setDisabledPackages] 三处各抄过一份，第四份绝不许再抄。不动注册表总开关
+     * （[FragmentSurfaceRegistry.enabled] 的开关是档位语义，只有 [setTakeoverMode] 与
+     * [setEnabled] 的关态路径负责）。
+     */
+    private fun invalidateFrame() {
         frameRevision = Long.MIN_VALUE
         frameRowBase = Int.MIN_VALUE
         frameFunctionKey = null
@@ -168,9 +581,27 @@ class HybridRenderController(
         gate = null
         delivery = null
         lastStats = null
+        lastSnapshot = null
+        coveringBaseDelivered = false
         cachedState = HybridOverlayState.OFF
-        return cachedState
     }
+
+    /**
+     * 本帧实际生效的声明里有没有「整屏接管方交付的 BASE 槽位」。
+     *
+     * 三个条件缺一不可：层必须是 BASE、声明方必须是已登记的整屏接管宿主、该片段本帧真的产出了
+     * BASE 槽位（只被 resolved 但 renderSlots 产空表不算覆盖）。
+     *
+     * @param active 本帧生效声明（[activeClaims] 的输出）
+     * @return true = 整屏接管块真的上屏了
+     */
+    private fun deliveredBaseOf(packageId: String, active: List<ResolvedFragmentClaim>): Boolean =
+        active.any { entry ->
+            entry.claim.layer == LayerKind.BASE &&
+                entry.claim.packageId == packageId &&
+                surfaces[packageId]?.staged?.get(entry.claim.fragmentId).orEmpty()
+                    .any { slot -> slot.layer == LayerKind.BASE }
+        }
 
     /**
      * 主帧泵单拍：把一帧控制台同步成覆盖层状态。
@@ -194,9 +625,10 @@ class HybridRenderController(
         if (!registry.enabled || screen == null || metrics == null) {
             gate = null
             lastStats = null
+            coveringBaseDelivered = false
             return HybridOverlayState.OFF
         }
-        val startedAtNanos = System.nanoTime()
+        val startedAtNanos = nanoClock()
         val next = runCatching {
             if (frameChanged(functionKey, frameRevision, screen.visibleRowBase, metrics)) {
                 recomputeFrame(screen, functionKey, frameRevision, metrics)
@@ -211,7 +643,7 @@ class HybridRenderController(
         }
         // 开态的每一帧都记账：脏帧重算与静止帧缓存返回都是真实的主帧成本，只记前者会让
         // p95 看不见「每帧都走一遍脏键比较」的底噪。关态在上面短路，不进本账本。
-        frameBudget.record(System.nanoTime() - startedAtNanos)
+        frameBudget.record(nanoClock() - startedAtNanos)
         return next
     }
 
@@ -228,6 +660,7 @@ class HybridRenderController(
         lastFailureName = t.javaClass.simpleName
         gate = null
         lastStats = null
+        coveringBaseDelivered = false
         cachedState = HybridOverlayState.OFF
         return cachedState
     }
@@ -239,6 +672,9 @@ class HybridRenderController(
         frameRevision: Long,
         metrics: ConsoleGridMetrics,
     ): HybridOverlayState {
+        // 帧前只做新增绑定：声明 FULLSCREEN 的面必须在本帧就已进注册表，否则它交付不了 BASE、
+        // 推导就永远升不了档（先破循环再算档位）。解绑一律留到帧末（见 releaseStaleDeclarationBindings）。
+        addDeclarationBindings()
         // 脏键先记账再算：本帧若抛异常（下面任何一步），下一帧不会在同一坏帧上反复重试。
         this.frameRevision = frameRevision
         frameRowBase = screen.visibleRowBase
@@ -255,6 +691,8 @@ class HybridRenderController(
         lastStats = extraction.stats
         val fragments = extraction.fragments
         epoch += 1
+        // 每帧只构造一次不可变快照：自定义内容与命中的 RenderContext 都读它，不逐字段轮询活屏。
+        lastSnapshot = snapshotBuilder.build(screen, functionKey, fragments)
         for ((packageId, adapter) in surfaces) {
             adapter.beginFrame()
             registry.updateClaims(packageId, adapter, claimsOf(adapter.surface, screenKey, fragments))
@@ -276,8 +714,28 @@ class HybridRenderController(
             }
         }
         gate = registry.hitGate(active, frameRowBase)
-        val next = HybridOverlayState(enabled = true, metrics = metrics, slots = slots.toList())
+        // 档位是推导输出（架构组 2026-11-30 定稿）：恰好一个面声明 FULLSCREEN 且它本帧真的交付了
+        // BASE ⇒ FULLSCREEN；否则 OVERLAY。降档在同一处写，[isCoveringOriginalDraw] 当帧就转 false，
+        // 原版绘制不会被留在黑屏里等下一帧。
+        val declaring = declaredTakeoverPackages()
+        if (declaring.size > 1) logMultipleTakeoverDeclarations(declaring)
+        val sole = declaring.singleOrNull()
+        val baseDelivered = sole != null && deliveredBaseOf(sole, active)
+        takeoverMode = if (baseDelivered) TakeoverMode.FULLSCREEN else TakeoverMode.OVERLAY
+        coveringBaseDelivered = baseDelivered
+        val next = HybridOverlayState(
+            enabled = true,
+            metrics = metrics,
+            slots = slots.toList(),
+            takeoverMode = takeoverMode,
+            themeId = deriveOverlayTheme(active),
+            // 屏指纹与片段提取共用同一份快照（:687），壳层据此判试点作用域，不另算一遍。
+            // 只带函数键：壳层要的是「这是哪张屏」，形状/内容哈希属片段仲裁面，不该往状态里漏。
+            screenKey = screenKey.function,
+        )
         cachedState = next
+        // 帧末解绑（时序硬约束 m00583）：此刻本帧的槽位已 drain 完，摘面不会留悬空引用。
+        releaseStaleDeclarationBindings()
         return next
     }
 
@@ -415,15 +873,30 @@ class HybridRenderController(
          *
          * @param registry 可注入注册表（测试用）；缺省为新建的关态注册表。
          */
+        /** 宿主缺省渲染语言（与 mod 面缺省语言同口径；壳层可在构造时覆盖）。 */
+        private const val DEFAULT_RENDER_LANGUAGE = "zh"
+
         fun createDefault(
             registry: FragmentSurfaceRegistry = FragmentSurfaceRegistry(),
-        ): HybridRenderController = HybridRenderController(registry).apply {
+            /** 取时钟（纳秒）：生产缺省 [System.nanoTime]；单测注入定值时钟见 [nanoClock]。 */
+            nanoClock: () -> Long = System::nanoTime,
+        ): HybridRenderController = HybridRenderController(registry, nanoClock = nanoClock).apply {
+            builtInPackageIds = setOf(
+                CustomTerminalSurface.PACKAGE_ID,
+                ShopMainSurface.PACKAGE_ID,
+                TrainCommandSurface.PACKAGE_ID,
+                StatusScreenSurface.PACKAGE_ID,
+                CharaListSurface.PACKAGE_ID,
+                SaveLoadSurface.PACKAGE_ID,
+            )
             registerSurface(CustomTerminalSurface.PACKAGE_ID, CustomTerminalSurface())
             registerSurface(ShopMainSurface.PACKAGE_ID, ShopMainSurface())
             registerSurface(TrainCommandSurface.PACKAGE_ID, TrainCommandSurface())
             registerSurface(StatusScreenSurface.PACKAGE_ID, StatusScreenSurface())
             registerSurface(CharaListSurface.PACKAGE_ID, CharaListSurface())
             registerSurface(SaveLoadSurface.PACKAGE_ID, SaveLoadSurface())
+            // 整屏接管宿主：装配只在这一处（档位为 OFF/OVERLAY 时零交付成本，不必等壳层登记）。
+            attachTakeoverSurface(ScreenTakeoverHost.PACKAGE_ID, ScreenTakeoverHost(this))
         }
     }
 }

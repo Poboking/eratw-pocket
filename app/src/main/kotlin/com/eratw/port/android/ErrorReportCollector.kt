@@ -756,6 +756,15 @@ object ErrorReportCollector {
     }
 
     /**
+     * **只**落最小退化报告（不先尝试完整采集）。
+     *
+     * 给「堆已见底」的收口路径用：完整 `collect` 的采集面（日志组装、堆分项、assets 读数）
+     * 在 OOM 状态下每多走一步都可能再抛一次 OOM 并直接杀进程；这里直接走既有退化网。
+     */
+    fun collectMinimalOnly(context: Context, kind: String, error: Throwable?): File? =
+        collectMinimal(context, kind, error)
+
+    /**
      * 最小退化报告：完整报告写不出时的最后一张网。
      *
      * 保留定位所需的最少信息（类型 / 根因 / 脚本位置 + 版本与构建标识 + 堆水位 + 轨迹末行），
@@ -903,6 +912,9 @@ private fun arithmeticSceneLines(error: Throwable?): List<String> = runCatching 
             graphicsLines = listOfNotNull(
                 host?.graphicsPoolReportLine(),
                 host?.imageBookkeepingReportLine(),
+                // ASYNC-C：异步引擎心跳三件套（存活 job / mailbox 积压 / stale 计数），
+                // 接既有错误报告面，不另造遥测框架；异步未启用时为 null 自动省略。
+                host?.asyncHeartbeatReportLine(),
                 // OOM-C 波：自救台账 + MemoryLimiter 读表诊断 + 堆外映射读数 + 堆转储台账。
                 host?.reclaimDiagnosticsLine(),
                 // Java 堆分项账面（EP1 波 L5 heap-census）**已移到报告独立小节**

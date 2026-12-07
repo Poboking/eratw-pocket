@@ -41,10 +41,10 @@ class ModCodeOverviewTest {
         assertFalse("关态不走「空表」文案分支", off.empty)
         assertFalse("关态不是读盘失败", off.readFailed)
         assertEquals("总闸关必须走关态文案", zh.modCodeOverviewGateOff, modCodeGateLine(zh, false))
-        assertTrue(zh.modCodeOverviewGateOff.contains("未开启"))
+        assertTrue(zh.modCodeOverviewGateOff.contains("已关闭"))
         assertTrue(
             "关态必须明说不会装载任何第三方代码",
-            zh.modCodeOverviewGateOff.contains("不会装载任何第三方代码"),
+            zh.modCodeOverviewGateOff.contains("不会装载或运行任何第三方代码包"),
         )
     }
 
@@ -164,7 +164,7 @@ class ModCodeOverviewTest {
         assertFalse("读盘失败不是空态（不能显示成没装）", overview.empty)
         assertFalse(overview.gateOff)
         assertTrue(overview.rows.isEmpty())
-        assertTrue("缺数据照「—」口径", zh.modCodeOverviewUnreadable.contains("—"))
+        assertTrue("缺数据必须如实说读不了", zh.modCodeOverviewUnreadable.contains("无法读取代码包目录"))
     }
 
     @Test

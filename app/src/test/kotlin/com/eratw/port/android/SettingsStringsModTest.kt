@@ -38,12 +38,11 @@ class SettingsStringsModTest {
         assertEquals("Mod 装载优先级", all[0].modPackageOrderTitle)
         assertEquals("Mod load priority", all[1].modPackageOrderTitle)
         assertEquals("Mod 読み込み優先度", all[2].modPackageOrderTitle)
-        // 产品裁定（契约 §1.2）：说明要点明「优先级」而非「完整顺序」，且点明依赖会改变实际序。
-        assertTrue("中文说明没点明优先级", all[0].modPackageOrderHint.contains("优先级"))
-        assertTrue("中文说明没点明不是完整顺序", all[0].modPackageOrderHint.contains("完整顺序"))
-        assertTrue("中文说明没点明依赖改变装载序", all[0].modPackageOrderHint.contains("依赖"))
+        // 产品裁定（契约 §1.2）：说明要点明「优先装载」语义（润色稿口径：只说优先，不再展开依赖与缺省序）。
+        assertTrue("中文说明没点明优先装载", all[0].modPackageOrderHint.contains("优先装载"))
+        assertTrue("中文说明没点明调整方式", all[0].modPackageOrderHint.contains("上下按钮"))
         // ModDX-4：空态点明缺省行为，未知包行标签如实说「不在已装列表」。
-        assertTrue("空态没点明缺省序", all[0].modPackageOrderListEmpty.contains("缺省序"))
+        assertTrue("空态没点明缺省顺序", all[0].modPackageOrderListEmpty.contains("包名顺序"))
         assertEquals("未知包（不在已装列表）", all[0].modPackageOrderUnknownTag)
         assertEquals("Unknown package (not installed)", all[1].modPackageOrderUnknownTag)
         assertEquals("不明なパッケージ（未インストール）", all[2].modPackageOrderUnknownTag)
@@ -78,14 +77,14 @@ class SettingsStringsModTest {
         assertEquals("Mod 运行时诊断", all[0].modDiagnosticsTitle)
         assertEquals("Mod runtime diagnostics", all[1].modDiagnosticsTitle)
         assertEquals("Mod ランタイム診断", all[2].modDiagnosticsTitle)
-        assertTrue("中文说明要点明只读", all[0].modDiagnosticsHint.contains("只读"))
+        assertTrue("中文说明要点明不改设置", all[0].modDiagnosticsHint.contains("不会修改任何设置"))
         // 两态哨兵：开/关、已生效/未生效各自可读，未生效那条要点明重开一局。
-        assertEquals("总闸：开", all[0].modDiagnosticsGateOn)
-        assertEquals("总闸：关", all[0].modDiagnosticsGateOff)
-        assertEquals("本局 Mod 运行时：已生效", all[0].modDiagnosticsSessionOn)
+        assertEquals("总开关：已开启", all[0].modDiagnosticsGateOn)
+        assertEquals("总开关：已关闭", all[0].modDiagnosticsGateOff)
+        assertEquals("当前游戏中的 Mod：已生效", all[0].modDiagnosticsSessionOn)
         assertTrue(
-            "未生效那条要点明重开一局后按总闸生效",
-            all[0].modDiagnosticsSessionOff.contains("重开一局"),
+            "未生效那条要点明重新开始一局后按总开关启用",
+            all[0].modDiagnosticsSessionOff.contains("重新开始一局"),
         )
         assertEquals("Mod runtime in this session: active", all[1].modDiagnosticsSessionOn)
         assertEquals("今回の Mod ランタイム：有効", all[2].modDiagnosticsSessionOn)
@@ -136,7 +135,7 @@ class SettingsStringsModTest {
         assertEquals("Package name: eratw.a", all[1].modManageDetailLine(all[1].modManageDetailPackageId, "eratw.a"))
         assertEquals("パッケージ名：eratw.a", all[2].modManageDetailLine(all[2].modManageDetailPackageId, "eratw.a"))
         assertEquals(
-            "已勾选 2 个，按上面列表顺序优先装载；没勾的按缺省序。",
+            "已选择 2 个 Mod，将按上方顺序优先装载；未选择的 Mod 按默认顺序装载。",
             all[0].modPackageOrderChosenCount(2),
         )
         assertEquals(
@@ -149,7 +148,7 @@ class SettingsStringsModTest {
         )
         assertTrue(
             "卸载确认正文要点明删哪些文件",
-            all[0].modManageUninstallConfirmBody("口上补丁").contains("扩展包文件"),
+            all[0].modManageUninstallConfirmBody("口上补丁").contains("扩展文件"),
         )
         assertTrue(
             "卸载确认正文要点名包标题",
@@ -158,9 +157,9 @@ class SettingsStringsModTest {
         assertTrue("卸载完成提示带包标题", all[0].modManageUninstallDone("口上补丁").contains("口上补丁"))
         assertTrue("卸载失败提示带包标题", all[1].modManageUninstallFailed("口上补丁").contains("口上补丁"))
         // 产品裁定（task-2 要求 4）：「缺扩展包文件」与「装载失败」是两种读数，措辞不许混成一句。
-        assertTrue("缺扩展包文件说明要点名扩展包文件", all[0].modManageModuleMissing.contains("扩展包文件"))
+        assertTrue("缺扩展包文件说明要点名扩展文件", all[0].modManageModuleMissing.contains("扩展文件"))
         assertTrue("缺扩展包文件说明要点名重新导入修复", all[0].modManageModuleMissing.contains("重新导入"))
-        assertTrue("配对读数要点名扩展包文件", all[0].modManageModulePaired.contains("扩展包文件"))
+        assertTrue("配对读数要点名扩展文件", all[0].modManageModulePaired.contains("扩展文件"))
         // 诊断面按会话归零（Lane DX）后，行只代表本次会话 ⇒ 标题必须点名「会话」而不是「上次启动」。
         assertTrue("装载失败小节标题应点名本会话", all[0].modManageFailureHeading.contains("会话"))
         assertFalse(
@@ -206,7 +205,7 @@ class SettingsStringsModTest {
         assertEquals("API 版本 v13", all[0].modVersionApi(13))
         assertEquals("Mod API version v13", all[1].modVersionApi(13))
         assertEquals("API バージョン v13", all[2].modVersionApi(13))
-        assertEquals("不兼容（需要 API v14，引擎 v13）", all[0].modVersionIncompatible(14, 13))
+        assertEquals("版本不兼容（需要 API v14，当前引擎为 v13）", all[0].modVersionIncompatible(14, 13))
         assertEquals("Incompatible (needs API v14, engine v13)", all[1].modVersionIncompatible(14, 13))
         assertEquals("非対応（API v14 が必要、エンジンは v13 まで）", all[2].modVersionIncompatible(14, 13))
         assertEquals("数据版本 v2→v0", all[0].modVersionData(2, 0))
@@ -216,7 +215,7 @@ class SettingsStringsModTest {
         assertTrue("不兼容行要点名 mod 需要的版本", all[0].modVersionIncompatible(14, 13).contains("v14"))
         assertTrue("不兼容行要点名引擎版本", all[0].modVersionIncompatible(14, 13).contains("v13"))
         assertTrue("启用被挡提示要点名 mod 需要的版本", all[0].modVersionEnableBlocked(14, 13).contains("v14"))
-        assertEquals("无法启用：这个 Mod 需要 API v14，引擎只到 v13。", all[0].modVersionEnableBlocked(14, 13))
+        assertEquals("无法启用：此 Mod 需要 API v14，当前引擎最高支持 v13。", all[0].modVersionEnableBlocked(14, 13))
         assertEquals(
             "Can't enable: this mod needs API v14, but the engine only provides v13.",
             all[1].modVersionEnableBlocked(14, 13),
@@ -292,21 +291,21 @@ class SettingsStringsModTest {
         assertEquals("音量：7", all[0].modSettingLine("音量", "7"))
         assertEquals("Volume: 7", all[1].modSettingLine("Volume", "7"))
         assertEquals("音量：7", all[2].modSettingLine("音量", "7"))
-        assertEquals("超出允许范围，已修正为 10。", all[0].modSettingClamped("10"))
+        assertEquals("输入值超出允许范围，已自动调整为 10。", all[0].modSettingClamped("10"))
         assertEquals("Out of range; adjusted to 10.", all[1].modSettingClamped("10"))
         assertEquals("許容範囲外のため 10 に修正しました。", all[2].modSettingClamped("10"))
         // 语义断言：保存落点（不进存档）、生效时机、失败原因、整数校验各说各的，不许互相复读。
-        assertTrue("说明要点名按包保存在本机", all[0].modSettingHint.contains("按包保存在本机"))
-        assertTrue("说明要点名不写进存档", all[0].modSettingHint.contains("不写进存档"))
+        assertTrue("说明要点名保存在本机", all[0].modSettingHint.contains("保存在本机"))
+        assertTrue("说明要点名不写入存档", all[0].modSettingHint.contains("不会写入游戏存档"))
         // 生效时机口径（Lane CS 热通知落地后修正）：per-mod 设置 = 本局下一拍生效，不是重开一局。
         assertTrue("说明要点名生效时机", all[0].modSettingHint.contains("下一"))
         assertTrue("保存成功提示要点名生效时机", all[0].modSettingSaved.contains("下一"))
         assertTrue("保存失败提示要点名存储空间", all[0].modSettingSaveFailed.contains("存储空间"))
         assertTrue("非法整数提示要点名整数", all[0].modSettingInvalidInt.contains("整数"))
         // 恢复默认：确认正文要点名「作者声明的默认值 / 不碰存档 / 下一回合生效」，两条结果提示各说各的。
-        assertTrue("确认正文要点名声明默认值", all[0].modSettingResetConfirmBody.contains("作者声明的默认值"))
+        assertTrue("确认正文要点名恢复为作者提供的默认值", all[0].modSettingResetConfirmBody.contains("作者提供的默认值"))
         assertTrue("确认正文要点名不碰存档", all[0].modSettingResetConfirmBody.contains("存档"))
-        assertTrue("确认正文要点名生效时机", all[0].modSettingResetConfirmBody.contains("下一回合"))
+        assertTrue("确认正文要点名 Mod 数据不受影响", all[0].modSettingResetConfirmBody.contains("Mod 数据"))
         assertTrue("恢复成功提示要点名生效时机", all[0].modSettingResetDone.contains("下一回合"))
         assertTrue("恢复失败提示要点名存储空间", all[0].modSettingResetFailed.contains("存储空间"))
     }
@@ -351,14 +350,14 @@ class SettingsStringsModTest {
         assertEquals("正在重新编译…", all[0].modManageRecompileBusy)
         assertEquals("源文件没有变化，无需重新编译。", all[0].modManageRecompileUpToDate)
         // 参数化文案：三语输出与占位符逐条对齐。
-        assertEquals("已重新编译「口上补丁」，重开一局生效。", all[0].modManageRecompileDone("口上补丁"))
+        assertEquals("「口上补丁」已重新编译，重新开始一局游戏后生效。", all[0].modManageRecompileDone("口上补丁"))
         assertEquals("Recompiled \"口上补丁\". Restart the game to apply.", all[1].modManageRecompileDone("口上补丁"))
         assertEquals(
             "「口上补丁」を再コンパイルしました。ゲームを再起動すると反映されます。",
             all[2].modManageRecompileDone("口上补丁"),
         )
         assertEquals(
-            "「口上补丁」重新编译失败（已保留旧版本）：boom",
+            "「口上补丁」重新编译失败，旧版本已保留：boom",
             all[0].modManageRecompileFailed("口上补丁", "boom"),
         )
         assertEquals(
@@ -370,10 +369,10 @@ class SettingsStringsModTest {
             all[2].modManageRecompileFailed("口上补丁", "boom"),
         )
         // 语义断言：三态（成功 / 无变化 / 失败）各说各的，且失败面承诺「旧版本保留」。
-        assertTrue("说明要点名源没变会跳过", all[0].modManageRecompileHint.contains("源没变"))
+        assertTrue("说明要点名源没变会跳过", all[0].modManageRecompileHint.contains("源文件没有变化"))
         assertTrue("无变化提示要点名无需重编", all[0].modManageRecompileUpToDate.contains("无需重新编译"))
-        assertTrue("成功提示要点名重开一局", all[0].modManageRecompileDone("口上补丁").contains("重开一局"))
-        assertTrue("失败提示要点名旧版本保留", all[0].modManageRecompileFailed("口上补丁", "boom").contains("保留旧版本"))
+        assertTrue("成功提示要点名重开一局", all[0].modManageRecompileDone("口上补丁").contains("重新开始一局游戏"))
+        assertTrue("失败提示要点名旧版本保留", all[0].modManageRecompileFailed("口上补丁", "boom").contains("旧版本已保留"))
     }
 
     /** 条目点名清单：本次新增 6 条（4 条公开文案 + 2 个格式化模板的输出）。 */
@@ -459,7 +458,7 @@ class SettingsStringsModTest {
         assertEquals("lifecycle · 2 次 · 5 ms", all[0].modRuntimeOverviewScope("lifecycle", 2L, 5L))
         assertEquals("lifecycle · 2 calls · 5 ms", all[1].modRuntimeOverviewScope("lifecycle", 2L, 5L))
         assertEquals("lifecycle・2 回・5 ms", all[2].modRuntimeOverviewScope("lifecycle", 2L, 5L))
-        assertEquals("慢处理器：4 次（单次超过 16 ms）", all[0].modRuntimeOverviewSlow(4L, 16L))
+        assertEquals("运行较慢的处理：4 次（单次耗时超过 16 ms）", all[0].modRuntimeOverviewSlow(4L, 16L))
         assertEquals("Slow handlers: 4 (over 16 ms each)", all[1].modRuntimeOverviewSlow(4L, 16L))
         assertEquals("低速ハンドラ：4 件（1 回 16 ms 超）", all[2].modRuntimeOverviewSlow(4L, 16L))
     }
@@ -584,7 +583,7 @@ class SettingsStringsModTest {
         assertEquals("「demo.mod」· 代码产物 3 个", zh.modTrustRowReadout("demo.mod", 3))
         assertEquals("\"demo.mod\" · 3 code artifact(s)", en.modTrustRowReadout("demo.mod", 3))
         assertEquals("「demo.mod」・コード成果物 3 件", ja.modTrustRowReadout("demo.mod", 3))
-        assertEquals("已信任「demo.mod」，下次进入游戏时生效。", zh.modTrustGranted("demo.mod"))
+        assertEquals("已信任「demo.mod」，下次启动游戏时生效。", zh.modTrustGranted("demo.mod"))
         assertEquals(
             "Trusted \"demo.mod\". It will run the next time you enter the game.",
             en.modTrustGranted("demo.mod"),
@@ -594,7 +593,7 @@ class SettingsStringsModTest {
             ja.modTrustGranted("demo.mod"),
         )
         assertEquals(
-            "已撤销「demo.mod」的信任，信任记录已删除，下次装载会重新要求确认。",
+            "已撤销对「demo.mod」的信任并删除信任记录。下次装载时，需要重新确认。",
             zh.modTrustRevoked("demo.mod"),
         )
         assertEquals(
@@ -679,7 +678,7 @@ class SettingsStringsModTest {
         assertEquals("Chosen: #12", en.modHeirPending(en.modHeirCandidate(12L)))
         assertEquals("指定済み：#12", ja.modHeirPending(ja.modHeirCandidate(12L)))
         // 语义承诺：入队 ≠ 立刻生效，提示必须点明「回合边界」；非手动规则必须指引去改设置。
-        assertTrue("中文说明没点明回合边界生效", zh.modHeirHint.contains("回合边界"))
+        assertTrue("中文说明没点明回合边界生效", zh.modHeirHint.contains("下一个回合开始时生效"))
         assertTrue("英文说明没点明 turn boundary", en.modHeirHint.contains("turn boundary"))
         assertTrue("日文说明没点明ターン境界", ja.modHeirHint.contains("ターン境界"))
         assertTrue("非手动规则提示必须指引去本 Mod 设置里改", zh.modHeirManualOnlyHint.contains("设置"))
@@ -757,7 +756,7 @@ internal fun assertCodeOverviewCopy(all: List<SettingsStrings>) {
     val zh = all[0]
     val en = all[1]
     val ja = all[2]
-    assertTrue("中文关态必须明说不会装载任何第三方代码", zh.modCodeOverviewGateOff.contains("不会装载任何第三方代码"))
+    assertTrue("中文关态必须明说不会装载任何第三方代码", zh.modCodeOverviewGateOff.contains("不会装载或运行任何第三方代码包"))
     assertTrue("英文关态必须明说 no third-party code", en.modCodeOverviewGateOff.contains("no third-party code"))
     assertTrue("日文关态必须明说一切読み込まれません", ja.modCodeOverviewGateOff.contains("一切読み込まれません"))
     assertTrue("缺数据必须照「—」口径而不是 0", zh.modCodeOverviewUnreadable.contains("—"))
@@ -981,7 +980,7 @@ private fun assertTrustRevokeConfirmCopy(all: List<SettingsStrings>) {
     assertEquals("Revoke", en.modTrustRevokeConfirmOk)
     assertEquals("取り消す", ja.modTrustRevokeConfirmOk)
     assertEquals(
-        "「demo.mod」的信任记录会被删除，下次进入游戏时它回到「未信任」，必须重新确认才会运行。" +
+        "将删除「demo.mod」的信任记录。下次启动游戏时，它会恢复为「未信任」状态；再次运行前，需要重新确认。" +
             "本局已经装载的代码不会中途卸载。",
         zh.modTrustRevokeConfirmBody("demo.mod"),
     )
@@ -1034,10 +1033,10 @@ private fun assertDiagnosticExportCopy(all: List<SettingsStrings>) {
     assertEquals("すべてコピー", all[2].modDiagnosticDialogCopy)
     // 产品口径：只读 / 不联网三语各钉一条，弹窗说明三语都要声明不含值本体。
     assertTrue("中文导出说明要点明只读", all[0].modDiagnosticExportHint.contains("只读"))
-    assertTrue("中文导出说明要点明不联网", all[0].modDiagnosticExportHint.contains("不联网"))
+    assertTrue("中文导出说明要点明不联网", all[0].modDiagnosticExportHint.contains("不会联网"))
     assertTrue("英文导出说明要点明 read-only", all[1].modDiagnosticExportHint.contains("read-only"))
     assertTrue("日文导出说明要点明読み取り専用", all[2].modDiagnosticExportHint.contains("読み取り専用"))
-    assertTrue("中文弹窗说明必须点明不含设置值与存储值", all[0].modDiagnosticDialogHint.contains("不含设置值与存储值"))
+    assertTrue("中文弹窗说明必须点明不含设置值与存档数据", all[0].modDiagnosticDialogHint.contains("不包含设置值"))
     assertTrue("英文弹窗说明必须声明无值本体", all[1].modDiagnosticDialogHint.contains("No setting or storage values"))
     assertTrue("日文弹窗说明必须声明无值本体", all[2].modDiagnosticDialogHint.contains("設定値と保存値は含まれません"))
 }
@@ -1081,7 +1080,7 @@ internal fun assertUninstallImpactCopy(all: List<SettingsStrings>) {
     val zh = all[0]
     val en = all[1]
     val ja = all[2]
-    assertEquals("卸载会一并删除：", zh.modUninstallImpactHeading)
+    assertEquals("卸载时将一并删除以下内容：", zh.modUninstallImpactHeading)
     assertEquals("Uninstalling also deletes:", en.modUninstallImpactHeading)
     assertEquals("アンインストールで以下も削除されます：", ja.modUninstallImpactHeading)
     assertEquals(
@@ -1152,7 +1151,8 @@ class SettingsStringsSaveModHintTest {
         // 导出提示逐字：未装补丁照常互通；带补丁的存档附扩展数据文件，PC 读不到扩展部分
         //（照实说，不许夸大成「存档会坏」）。玩家面不出现内部文件名（`.rt2`），只讲「扩展数据文件」。
         assertEquals(
-            "没装补丁（Mod）时，导出的存档电脑版照常能读；装了补丁的存档会附带一份扩展数据文件，电脑版读不到扩展部分。",
+            "未安装 Mod 时，导出的存档可以正常在电脑版中读取。安装了 Mod 后，导出时还会附带一份扩展数据；" +
+                "电脑版无法读取这部分数据。",
             all[0].saveModExportHint,
         )
         assertEquals(
@@ -1166,19 +1166,20 @@ class SettingsStringsSaveModHintTest {
         )
         // 导入提示逐字：本体与扩展数据成对导入，缺扩展数据 = 警告非静默（矩阵第 5 行）。
         assertEquals(
-            "没装补丁（Mod）时，存档与电脑版完全互通；装了补丁后，扩展部分单独成文件，本体和扩展数据要成对导入，缺了扩展数据应用会提醒。",
+            "未安装 Mod 时，存档可以与电脑版互通。安装 Mod 后，扩展数据会单独保存，导入时必须同时选择存档" +
+                "和对应的扩展数据文件；缺少其中一份时，应用会提示你。",
             all[0].saveModImportHint,
         )
         assertEquals(
             "With no patches (Mods) installed, saves interop fully with PC; with patches, the extension " +
                 "part travels in a separate companion file — import the body and extension data as a pair, " +
-                "and the app will warn when the extension data is missing.",
+                "and the app will warn when either file is missing.",
             all[1].saveModImportHint,
         )
         assertEquals(
             "パッチ（Mod）を入れていなければ、セーブはパソコン版と完全にやり取りできます。" +
                 "パッチを入れた場合は拡張部分が別ファイル側にあり、本体と拡張データをペアで読み込んでください。" +
-                "拡張データが足りないときはアプリが知らせます。",
+                "どちらかが足りないときはアプリが知らせます。",
             all[2].saveModImportHint,
         )
     }
@@ -1221,7 +1222,7 @@ class SettingsStringsPlayerDiagTest {
         assertEquals("开启只读诊断通道（排查卡死用）", all[0].playerDiagTitle)
         assertEquals("开启只读诊断通道？", all[0].playerDiagConfirmTitle)
         assertEquals("了解，开启", all[0].playerDiagConfirmOk)
-        assertEquals("写入失败：授权位没有落盘，请再试一次", all[0].playerDiagWriteFailed)
+        assertEquals("开启失败：设置没有保存成功，请重试。", all[0].playerDiagWriteFailed)
         val readonlyHint = mapOf("zh" to "读侧", "en" to "read-side", "ja" to "読み取り")
         val readonlyBody = mapOf("zh" to "只读", "en" to "read-side", "ja" to "読み取り")
         val noUpload = mapOf("zh" to "不会自动发送", "en" to "never sent", "ja" to "自動送信")

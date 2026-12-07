@@ -251,7 +251,7 @@ def run_erdpkg_tests() -> None:
 # 同一退出码口径（FAILS 聚合 + 0/1 退出码）。
 #
 # 门禁语义（era-arch-v61u.md §19.3 引擎零业务耦合 / §23.2 F1 硬约束；词表源 §16/§19/§23.2）：
-# 扫 core-vm/src/main 与 mod-api/src/main 的 .kt/.java，主源集**代码行**里不得出现
+# 扫 core-vm/src/main 与 himera-api/src/main 的 .kt/.java，主源集**代码行**里不得出现
 # 家族系统业务词。mod-family（业务本体）、app（装配点名 FamilyMod / eratw.family 合法）、
 # tools/modgen*（按声明出码）不在扫描目录里，属结构性排除；一切测试源集与 build 产物
 # 由 EXCLUDED 路径部件再拦一遍（双保险，防将来有人把测试目录并进扫描面）。
@@ -269,7 +269,7 @@ def run_erdpkg_tests() -> None:
 #   专名词承担）。
 # ---------------------------------------------------------------------------
 
-BUSINESS_WORD_SCAN_DIRS = ("core-vm/src/main", "mod-api/src/main")
+BUSINESS_WORD_SCAN_DIRS = ("core-vm/src/main", "himera-api/src/main")
 
 # 路径含这些部件的一律跳过（在扫描目录内的测试源集与产物目录；大小写按仓内实形）。
 BUSINESS_WORD_EXCLUDED_PATH_PARTS = (
@@ -416,7 +416,7 @@ def business_word_gate(repo_root: str) -> list:
 def test_business_word_gate() -> None:
     """业务词门禁的独立回归（契约 §3-c）：合成小根绿/红两例 + 真树零命中。
 
-    合成根按扫描目录形状摆（core-vm/src/main + mod-api/src/main），覆盖：
+    合成根按扫描目录形状摆（core-vm/src/main + himera-api/src/main），覆盖：
     无业务词绿 / 注释命中不判 / 标识符命中红 / 字符串字面量命中红 / 白名单豁免绿 /
     mod-family 与测试源集排除绿；最后对**真实源树**跑一遍（本脚本常态化运行的门禁本体）。
     """
@@ -424,7 +424,7 @@ def test_business_word_gate() -> None:
     try:
         main_src = os.path.join(root, "core-vm", "src", "main", "kotlin", "com", "example")
         os.makedirs(main_src)
-        os.makedirs(os.path.join(root, "mod-api", "src", "main", "kotlin"))
+        os.makedirs(os.path.join(root, "himera-api", "src", "main", "kotlin"))
         # 绿例：无业务词；业务词只出现在 KDoc 与行注释（注释剥除口径）。
         with open(os.path.join(main_src, "Clean.kt"), "w", encoding="utf-8") as fh:
             fh.write(
@@ -457,7 +457,7 @@ def test_business_word_gate() -> None:
               business_word_gate(root), want_red=False)
         os.remove(os.path.join(main_src, "SliceHost.kt"))
         # 排除面：mod-family（业务本体）与测试源集的业务词合法。
-        family_src = os.path.join(root, "mod-family", "src", "main", "kotlin")
+        family_src = os.path.join(root, "samples/family", "src", "main", "kotlin")
         os.makedirs(family_src)
         with open(os.path.join(family_src, "FamilyBiz.kt"), "w", encoding="utf-8") as fh:
             fh.write('class FamilyBiz {\n    val daughterCount = 1\n    val tag = "子嗣"\n}\n')
@@ -470,14 +470,14 @@ def test_business_word_gate() -> None:
     finally:
         shutil.rmtree(root, ignore_errors=True)
     # 真树零命中：词表 × 范围 × 白名单的现行口径必须全绿。
-    check("business_word_gate：真实源树（core-vm/src/main + mod-api/src/main）零业务词命中",
+    check("business_word_gate：真实源树（core-vm/src/main + himera-api/src/main）零业务词命中",
           business_word_gate(os.path.dirname(HERE)), want_red=False)
 
 
 # ---------------------------------------------------------------------------
 # lane COMPAT-DECOUPLE 追加段（2026-11-19）：语料专名门禁（eraTW 坐标外置的架构护栏）。
 #
-# 语义：core-vm/src/main 与 mod-api/src/main 的**代码行**（剥注释后）不得出现具体 era 游戏的
+# 语义：core-vm/src/main 与 himera-api/src/main 的**代码行**（剥注释后）不得出现具体 era 游戏的
 # 语料变量名与诊断文案——这些是宿主语料配置，2026-11-19 已外置到 app 侧 EratwForensicsLayout；
 # 本闸防止将来有人再把 eraTW 语料知识写回引擎核心（业务零耦合铁律 era-arch-v61u.md §0）。
 # 注释/KDoc 里的溯源引用合法（剥注释口径）；测试源集与 build 产物排除（同 business gate）。
@@ -525,7 +525,7 @@ def test_corpus_specific_gate() -> None:
     try:
         main_src = os.path.join(root, "core-vm", "src", "main", "kotlin", "com", "example")
         os.makedirs(main_src)
-        os.makedirs(os.path.join(root, "mod-api", "src", "main", "kotlin"))
+        os.makedirs(os.path.join(root, "himera-api", "src", "main", "kotlin"))
         # 绿例：语料专名只在注释里（溯源合法）。
         with open(os.path.join(main_src, "Clean.kt"), "w", encoding="utf-8") as fh:
             fh.write("package com.example\n/** 语料锚 GENSOKYO_MAP_FIX / MAIN_MAP / 约会中 */\nval ok = 1\n")

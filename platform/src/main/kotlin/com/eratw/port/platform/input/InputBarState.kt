@@ -316,3 +316,38 @@ data class InputBarState(
         }
     }
 }
+
+/**
+ * 壳层 IME 所有权（单主）—— 这块屏幕的输入焦点归谁。
+ *
+ * 由宿主每帧推导后写进 `ShellState.imeOwner`，Compose 侧只读，壳层不得反过来改写。
+ * [TAKEOVER] 时 `ShellUi` 不建可获焦输入节点（因此没有键盘弹出路径），提交仍走既有的
+ * `onSubmit` 链；[INPUT_BAR] 是旧行为（用户点输入框才由 Compose 内建弹键盘）。
+ */
+enum class ImeOwner {
+    /** 没有输入主：没有宿主，输入条也不抢焦点。 */
+    NONE,
+
+    /** 输入条是唯一输入主（缺省档，逐位等于旧行为）。 */
+    INPUT_BAR,
+
+    /** 接管方是唯一输入主：壳层不得建可获焦输入节点。 */
+    TAKEOVER,
+}
+
+/**
+ * IME 所有权推导 —— 纯函数，零 Android 依赖。
+ *
+ * 优先级：接管优先于一切；无接管时才看是否有宿主。
+ */
+object ImeOwnerPolicy {
+    /**
+     * @param hasHost 是否已有 `GameHost`（产物缺失的演示屏为 false）
+     * @param takeoverActive 接管方当前是否持有整屏
+     */
+    fun of(hasHost: Boolean, takeoverActive: Boolean): ImeOwner = when {
+        takeoverActive -> ImeOwner.TAKEOVER
+        hasHost -> ImeOwner.INPUT_BAR
+        else -> ImeOwner.NONE
+    }
+}

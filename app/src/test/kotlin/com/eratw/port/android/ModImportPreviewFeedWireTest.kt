@@ -111,10 +111,10 @@ class ModImportPreviewFeedWireTest {
         val readError = zh.fill(zh.sourceReadFailedFormat, "坏.ERB")
         val empty = computeModImportPreviewSafely(emptyList(), listOf(readError), rt2Dir, zh)
         assertTrue("一个都读不出来必须是 Unavailable，实为 $empty", empty is Preview.Unavailable)
-        // 上屏形态：一行「预览不可用：<原因>（不影响导入…）」，绝不抛、绝不吞。
+        // 上屏形态：一行「暂时无法生成预览：<原因>（不影响导入…）」，绝不抛、绝不吞。
         val lines = ModImportPreview.previewLines(empty, zh)
         assertEquals(1, lines.size)
-        assertTrue("必须点名预览不可用：$lines", lines[0].contains("预览不可用"))
+        assertTrue("必须点名预览不可用：$lines", lines[0].contains("无法生成预览"))
         assertTrue("必须声明不阻断导入：$lines", lines[0].contains("不影响导入"))
         // 坏 zip：compute 内部已折 Unavailable，安全体照样不抛。
         val broken = computeModImportPreviewSafely(

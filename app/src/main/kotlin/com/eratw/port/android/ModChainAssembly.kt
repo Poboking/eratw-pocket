@@ -63,6 +63,13 @@ data class ChainAssemblyInputs(
     val linkOrder: LinkOrder = LinkOrder(),
     val csvContext: ModCsvLoadContext? = null,
     val logSink: (String) -> Unit = {},
+    /**
+     * 跳过装配前的孤儿包 GC（缺省 false = 生产装配期照旧清理）。
+     *
+     * 运行期的热摘除重建传 true：那次装配只用于换运行期视图，不该在游戏进行中顺手改盘
+     * （孤儿清理由下一次冷启动按既有口径做）。
+     */
+    val skipOrphanGc: Boolean = false,
 )
 
 /**
@@ -84,15 +91,44 @@ data class ModChainAssemblyOutcome(
     val plan: ModChainRuntimePlan,
     /** `ModChainAssembler` 第五步链接产物的 `LinkedProgram.catalog` 原样引用。 */
     val catalog: SymbolCatalog,
+    /**
+     * EMBED v2 装配接线：各 `.erbm` 容器的解码产物（[ErbModuleContainer.ErbModule]，含 v2
+     * 内嵌资源索引；v1 / v2 无段 = resources null）。只随生产入口 [ModChainAssembly.assembleWithCatalog]
+     * 携带；[assemble] 的既有返回形状不带它（既有调用点零改动）。
+     */
+    val embeddedModules: List<ErbModuleContainer.ErbModule> = emptyList(),
+    /**
+     * 链是否「无声明面」：所有 descriptor 的声明域全空、且运行期计划不带变量维度。
+     *
+     * 运行期换视图只换 program / 函数表 / dispatch / 事件表，**不重建 VariableStore 与
+     * CSV 容量**；新链若引入声明（`#DIM`、CSV 关键字、组件 schema、钩子等），运行期变量表
+     * 与它不匹配。故按盘面重建的热**版本更新**必须先过这道闸（不满足就回退下次启动），
+     * 纯摘除只减不增不受此限。缺省 false = fail-closed（没算过的装配不许当无声明）。
+     */
+    val declarationFree: Boolean = false,
 ) {
     /**
-     * MOD_LINK_CATALOG_SLOT 的**生产写侧**：会话 store 建好之后、`ModRuntimeAssembly.attach`
-     * 之前调用（`RuntimeAux.slot` 的 create-if-absent；一个会话只写一次，快照生命周期随 store）。
+     * 两条会话槽（[MOD_LINK_CATALOG_SLOT] + [MOD_EMBEDDED_MODULES_SLOT]）的**生产写侧**：
+     * 会话 store 建好之后、`ModRuntimeAssembly.attach` 之前调用（`RuntimeAux.slot` 的
+     * create-if-absent；一个会话只写一次，快照生命周期随 store）。内嵌资源模块只在非空时
+     * 写槽（空表 = 本装配无 v2 段包，读侧缺席同样按空处理）；槽的读侧在
+     * [ModRuntimeAssembly.attach] 内部（store 建立之后、消费之前注入资源面）。
      */
     fun installCatalogSlot(store: VariableStore) {
         store.aux.slot(MOD_LINK_CATALOG_SLOT) { catalog }
+        if (embeddedModules.isNotEmpty()) {
+            store.aux.slot(MOD_EMBEDDED_MODULES_SLOT) { ModEmbeddedModules(embeddedModules) }
+        }
     }
 }
+
+/**
+ * [MOD_EMBEDDED_MODULES_SLOT] 槽的**载荷类型**（EMBED v2 装配接线）：装配链 decode 出的
+ * 内嵌资源模块集。刻意用命名载体而不是裸 `List<ErbModule>` —— RuntimeAux 槽「一旦创建即
+ * 固定类型」，命名类比擦除后只剩 `List` 的裸泛型在类型闸上更准，也让槽的读写两端有单一
+ * 具名形状（读写同形，看一处即懂）。
+ */
+class ModEmbeddedModules(val modules: List<ErbModuleContainer.ErbModule>)
 
 /**
  * RT2 G 车第一批（P1-5）落下的 ERB Mod 代码载体装配缝，G2 波（余量一）在此接成**真装配**。
@@ -270,7 +306,7 @@ object ModChainAssembly {
         // RT2 MODGC 裁定 3：开态先把 mods/rt2 的孤儿包（半成品 / 源失联）清掉，再收集容器。
         // 执行点必须在容器被读取之前：半成品 `.erbm` 无 manifest 会让 assembleChain 的
         // 单向配对整包 fail-closed（启动砖化）。关态零接触（B1），不扫不删。
-        if (enabled) {
+        if (enabled && !inputs.skipOrphanGc) {
             ModPackageInventory.gcOrphans(
                 rt2Dir = ModRuntimeAssembly.manifestDirFor(gameRoot),
                 modsDir = ModStore.modsDirFor(gameRoot),
@@ -374,8 +410,48 @@ object ModChainAssembly {
         val linked = requireNotNull(chain.linked) {
             "ERB 模块容器在场但链接产物缺 LinkedProgram —— 装配器不变量破坏，fail-closed 整包拒绝"
         }
-        return ModChainAssemblyOutcome(plan, linked.catalog)
+        // EMBED v2 装配接线：decode 产物（含 v2 资源索引）随 outcome 走会话槽，见载体 KDoc。
+        return ModChainAssemblyOutcome(
+            plan = plan,
+            catalog = linked.catalog,
+            embeddedModules = compiled.map { it.second },
+            declarationFree = isDeclarationFree(chain.descriptors, plan),
+        )
     }
+
+    /**
+     * 链是否「无声明面」（[ModChainAssemblyOutcome.declarationFree] 的唯一判据）。
+     *
+     * 合成两条来源：运行期计划聚合出的变量维度（[ModChainRuntimePlan.globalDims] /
+     * [ModChainRuntimePlan.privateDims]，装配期已从 descriptor 聚合）与 descriptor 上其余
+     * 声明域（CSV 关键字 / 值补丁、实体与关系 schema、钩子、相位任务、角色路由等）。
+     * 运行期换视图不重建 VariableStore 与 CSV 容量，任何一条非空都意味着新链与运行期
+     * 变量面不匹配，热版本更新必须回退。
+     */
+    private fun isDeclarationFree(
+        descriptors: List<ModuleDescriptor>,
+        plan: ModChainRuntimePlan,
+    ): Boolean =
+        plan.globalDims.isEmpty() &&
+            plan.privateDims.isEmpty() &&
+            descriptors.all { it.hasNoDeclarations() }
+
+    /** descriptor 的声明域是否全空（含与 [isDeclarationFree] 重叠的 dims，重复判定无害）。 */
+    private fun ModuleDescriptor.hasNoDeclarations(): Boolean =
+        globalDims.isEmpty() &&
+            privateDims.values.all { it.isEmpty() } &&
+            csvPatches.isEmpty() &&
+            csvValuePatches.isEmpty() &&
+            entityRefs.isEmpty() &&
+            componentSchemas.isEmpty() &&
+            entityArchetypes.isEmpty() &&
+            relationshipSchemas.isEmpty() &&
+            hookDeclarations.isEmpty() &&
+            interactionHookDeclarations.isEmpty() &&
+            phaseDeclarations.isEmpty() &&
+            jobDeclarations.isEmpty() &&
+            jobTemplateDeclarations.isEmpty() &&
+            charaRoutes.isEmpty()
 
     /**
      * ERTM1 `.erbm` 容器解码（判据只压「坏档 / 非 Mod 编译档一律整包拒」）：
@@ -396,10 +472,13 @@ object ModChainAssembly {
     private fun decodeErbmContainers(
         erbmFiles: List<File>,
         logSink: (String) -> Unit,
-    ): List<Pair<File, CompiledModule>> =
+    ): List<Pair<File, ErbModuleContainer.ErbModule>> =
         erbmFiles.map { file ->
             val container = try {
-                ErbModuleContainer.decode(file.readBytes())
+                // EMBED v2 装配接线（decodeFile 语义 = decode + 索引 rebind）：解码产物带 v2
+                // 内嵌资源索引时，取件字节源从内存容器片切到文件 pread（每次取件新开
+                // FileChannel 即读即关）；v1 / v2 无段 = resources null，行为与旧 decode 逐字一致。
+                ErbModuleContainer.decodeFile(file)
             } catch (e: IllegalArgumentException) {
                 val reason = "ERB 模块容器 [${file.name}] 坏档或来源不明（G 车余量二 `compile-module` " +
                     "产线之外）—— fail-closed 整包拒绝：${e.message}"
@@ -421,12 +500,15 @@ object ModChainAssembly {
                 logRejectedInstall(logSink, container.packageId, reason, CONTAINER_EXCEPTION_NAME)
                 throw IllegalArgumentException(reason)
             }
-            file to container.toCompiledModule()
+            // EMBED v2 装配接线：整只 [ErbModule]（含 resources 索引）原样带出去 —— 装配链
+            // 消费它的 CompiledModule 视图（[ErbModule.toCompiledModule]），资源索引随 outcome
+            // 走 [MOD_EMBEDDED_MODULES_SLOT] 槽到 [ModRuntimeAssembly.attach] 注入资源面。
+            file to container
         }
 
     /**
      * 坏 `.erbm` 容器的包级归因：字节解不开时容器里没有可读的 packageId
-     * （[ErbModuleContainer.decode] 先核尾部摘要、后读包名），唯一同源线索是文件名词干 ——
+     * （[ErbModuleContainer.decodeFile] 先核尾部摘要、后读包名），唯一同源线索是文件名词干 ——
      * 生产写侧恒定 `mods/rt2/<packageId>.erbm`（导入落盘名、重编译原位替换名、卸载删除名、
      * 库存成员后缀解析四处同源）。**只用于留痕归因**：不改解码、不放宽拒绝判据。
      *
@@ -718,7 +800,7 @@ object ModChainAssembly {
     private fun decodePatchContainers(
         patchContainerFiles: List<File>,
         sourceByPkg: Map<String, ManifestSource>,
-        compiled: List<Pair<File, CompiledModule>>,
+        compiled: List<Pair<File, ErbModuleContainer.ErbModule>>,
         logSink: (String) -> Unit,
     ): ChainSources {
         val patchSources = ArrayList<ManifestSource>(patchContainerFiles.size)
@@ -813,7 +895,7 @@ object ModChainAssembly {
      * （AGENTS §6.1 口径）。
      */
     private fun pairSources(
-        compiled: List<Pair<File, CompiledModule>>,
+        compiled: List<Pair<File, ErbModuleContainer.ErbModule>>,
         manifests: ManifestEntries,
         patches: ChainSources,
         logSink: (String) -> Unit,
@@ -843,7 +925,9 @@ object ModChainAssembly {
         }
         pairedSources += patches.sources
         pairedDescriptors += patches.descriptors
-        val pairedModules = compiled.map { it.second } + patches.modules
+        // EMBED v2 装配接线：compiled 现携带整只 ErbModule（含资源索引），装配器只吃
+        // CompiledModule 视图（同 packageId/program/functions/signatures 引用，零语义差）。
+        val pairedModules = compiled.map { it.second.toCompiledModule() } + patches.modules
         val containerPkgs = compiled.map { it.second.packageId }.toSet()
         for ((pkg, source) in sourceByPkg) {
             if (pkg !in containerPkgs) {

@@ -36,7 +36,7 @@ import java.io.File
  *
  * `modDexLoaderEnabled` 为 false 时 [collect] 在**第一行**返回空表：[ModCodeStore] 不构造（
  * [storeFactory] 一次都不调）、目录不枚举、产物不读、工厂不建。这不是「读了再过滤」——关态
- * 的判据是「连读都没发生」，与 ADR-013 S8 的总闸语义（默认 false）一致。
+ * 的判据是「连读都没发生」。总闸缺省**开**（ADR-013 S8，2026-12-01 翻闸），这条关态判据一字未变。
  *
  * ## 运行期身份
  *
@@ -314,9 +314,11 @@ internal class ModCodeCarrierProvider(
 
 /**
  * ABI 拒载的读数分类：原因句原文照抄 [LoadOutcome.Rejected.reason]（不重拼、不改判）；
- * 「引擎太旧」用装载闸同一条判据的版本读数复读——`compiledSurface > engineApiVersion`
- * 成立才判 [CodeCarrierOutcome.ENGINE_TOO_OLD]，否则保留 [CodeCarrierOutcome.REJECTED]
- * （判据真源仍是 [ModDexGate.verdict]，本类只分类不裁决）。
+ * 「引擎太旧」用装载闸同一条判据的版本读数复读——要求面（`verdict.requiredApi`，闸 1 = 包编译期
+ * surface、闸 2 = compat 表登记的起供版本；两者都没给就退回 `compiledSurface`）
+ * `> engineApiVersion` 成立才判 [CodeCarrierOutcome.ENGINE_TOO_OLD]，否则保留
+ * [CodeCarrierOutcome.REJECTED]（判据真源仍是 [ModDexGate.verdict]，本类只分类不裁决）。
+ * 闸 2 的拒载同样是「本机引擎缺这层作者面 ⇒ 玩家只能更新应用」，故不带 requiredApi 才是异常。
  *
  * 放类外是为了让 provider 的函数数停在 detekt 阈值内（分类是纯投影，不需要实例状态）。
  */
@@ -326,7 +328,8 @@ private fun rejectedRecord(
     meta: PackMeta,
     engineApiVersion: Int,
 ): CodeCarrierRecord {
-    val gap = meta.compiledSurface
+    val required = rejected.requiredApi ?: meta.compiledSurface
+    val gap = required
         ?.takeIf { it > engineApiVersion }
         ?.let { EngineSurfaceGap(required = it, current = engineApiVersion) }
     return CodeCarrierRecord(

@@ -163,12 +163,47 @@ object UiPrefs {
     const val DEFAULT_BUSY_INDICATOR: Boolean = true
 
     /**
+     * 异步引擎 / 流式回复总开关缺省**开**（ASYNC-C 第一期）。
+     *
+     * 开 = GameHost 帧泵（2ms 预算、一帧一次 invalidate）、异步存档管线、横带点击取消等
+     * 宿主侧异步接线生效；关 = 不创建 core-async 运行时、帧泵空转，行为退回同步基线。
+     * 本轮只接 P0 公开面（EngineAsyncRuntime/JobSystem/VmMailbox/TimerQueue），
+     * AI 流式方法本体在 A 路 AsyncDispatcher 落地后接入。
+     */
+    const val DEFAULT_ASYNC_ENGINE_ENABLED: Boolean = true
+
+    /**
+     * AI 等待期横带恒显示缺省**开**（产品默认值，最终待玩家确认）。
+     *
+     * 开 = AI/异步调用等待期间，「少女祈祷中」横带不受「长页忙碌提示」[busyIndicator]
+     * 开关约束（等待是玩家明确发起的异步调用，横带是取消入口的载体）；
+     * 关 = 横带与普通长页提示同受 [busyIndicator] 总闸约束。
+     */
+    const val DEFAULT_AI_WAIT_BAND_ALWAYS_VISIBLE: Boolean = true
+
+    /**
+     * 流式文本只走临时行缺省**开**（产品默认值，最终待玩家确认）。
+     *
+     * 开 = 流式回复在语料正式 `print` 前只渲染为可被新分片覆盖的临时行，不进正式行缓冲、
+     * 不进存档；语料 `print` 到达后才落正式行。关 = 退回逐行正式打印（A 路流式通道落地后生效）。
+     */
+    const val DEFAULT_STREAMING_LIVE_LINE_ONLY: Boolean = true
+
+    /**
      * 混合覆盖层总开关缺省：**关**（fail-closed）。
      *
      * 关态必须与原版逐像素一致且零额外开销：壳层不创建任何覆盖层节点、绘制链一次都不进；
      * 只有玩家在设置页显式打开后，才允许按坐标桥把试点片段叠到控制台之上。
      */
     const val DEFAULT_HYBRID_UI_ENABLED: Boolean = false
+
+    /**
+     * 叙事译文叠层总开关缺省：**关**（NARR-1 批次 2c）。
+     *
+     * 关态是硬承诺：console 的叠层变换保持 null，打印链只多一次空判，输出与原版逐字节一致；
+     * 译文数据源（外部翻译服务）尚未接入，开关先立、链路通电，翻译源随主人单裁落地后开箱即用。
+     */
+    const val DEFAULT_NARR_TRANSLATION_ENABLED: Boolean = false
 
     /**
      * RT2 Mod 运行时总闸缺省：**开**（2026-11-17 主人裁定「让 Mod 真正可用」）。
@@ -181,20 +216,22 @@ object UiPrefs {
     const val DEFAULT_MOD_RUNTIME: Boolean = true
 
     /**
-     * 路 B dex 装载总闸缺省：**关**（ADR-013 D5 组长裁定；与 [DEFAULT_MOD_RUNTIME] 刻意不同）。
+     * 路 B dex 装载总闸缺省：**开**（2026-12-01 主人裁定翻闸；与 [DEFAULT_MOD_RUNTIME] 同向）。
      *
-     * 与 `.erbm` 容器不同，dex 是**可执行的第三方机器码**：开态才会扫 `mods/rt2/<pkg>/code/` 并
-     * 构造 DexClassLoader，一开就是直接执行任意代码的高风险面；缺省关 = 老玩家与没装 dex 包的
-     * 玩家完全不进这条链（`code/` 不扫、DexClassLoader 构造 0 次、磁盘不碰），游戏内容逐字节不变。
-     *
-     * 本片（S2）**不接 UI**：只提供判定函数与偏好键（无设置行、无文案表条目），设置行/文案由 S8 收口。
+     * 历史：ADR-013 D5 曾以「dex 是可执行的第三方机器码」为由缺省关；本闸翻闸（ADR-013 S8）后
+     * 出厂即开，新装与从未改过开关的玩家首次开局就会扫 `mods/rt2/<pkg>/code/` 并建 DexClassLoader。
+     * 风险面改由**信任闸**兜底而不是靠缺省关：[ModDexGate] 的 `<rt2>/<pkg>.trusted` 判定挡住
+     * 未签名 / 未由玩家二次确认的包；没有 `mods/rt2/` 代码包的玩家仍是零扫描（目录不存在即空表），
+     * 游戏内容逐字节不变。关态仍是完整旁路（`DexClassLoader` 构造 0 次、磁盘不碰），
+     * 设置页代码包概览卡的开关行可随时关回。
      */
-    const val DEFAULT_MOD_DEX_LOADER: Boolean = false
+    const val DEFAULT_MOD_DEX_LOADER: Boolean = true
 
     /**
      * 判词 9（PDIAG1）「玩家授权诊断通道」的缺省：**关**。
      *
-     * 与 DEFAULT_MOD_DEX_LOADER 同族的高风险面口径：这条通道一旦被外部够到，等于把本机运行
+     * 与 DEFAULT_MOD_DEX_LOADER 的区别：后者 2026-12-01 翻闸为**开**、风险改由信任闸兜底；
+     * 本闸仍是**关**，因为这条通道一旦被外部够到，等于把本机运行
      * 现场的只读快照交给「能往 files/eratw/dev/cmd.txt 写一行字」的那只手。缺省关 = release 包
      * 连轮询线程都不建；只有玩家在设置页「Mod 与素材」档显式二次确认之后才放开，且只放开
      * 只读/观测命令，写侧与改档命令仍要 debug 包（判据在 DevToolsHost 的命令分类闸）。
@@ -232,12 +269,35 @@ object UiPrefs {
     private const val KEY_DISABLE_BAD_APPLE = "disable_bad_apple"
     /** 长页忙碌提示开关：开 = 长页最下面一行画「少女祈祷中」，关 = 不画。 */
     private const val KEY_BUSY_INDICATOR = "busy_indicator"
+    /** 异步引擎/流式回复总开关（ASYNC-C，缺省开）。 */
+    private const val KEY_ASYNC_ENGINE_ENABLED = "async_engine_enabled"
+    /** AI 等待期横带恒显示（不受长页忙碌提示开关约束，缺省开）。 */
+    private const val KEY_AI_WAIT_BAND_ALWAYS_VISIBLE = "ai_wait_band_always_visible"
+    /** 流式文本只走临时行、语料 print 前不落正式行（缺省开）。 */
+    private const val KEY_STREAMING_LIVE_LINE_ONLY = "streaming_live_line_only"
     /** 混合覆盖层总开关（玩家面，缺省 [DEFAULT_HYBRID_UI_ENABLED] = 关）：关 = 100% 原版控制台。 */
     private const val KEY_HYBRID_UI_ENABLED = "hybrid_ui_enabled"
+
+    /**
+     * 叙事译文叠层总开关（NARR-1 批次 2c，玩家面，缺省 false = 关）。
+     *
+     * 关 = console 打印入口的叠层变换保持 null（逐字节零漂移）；开 = 挂 [NarrOverlay]，
+     * 打印前查预译缓存、miss 放行原文。译文数据源（外部翻译服务）尚未接入 ⇒ 当前开启
+     * 无可见变化，链路通电等翻译源随主人单裁落地。
+     */
+    private const val KEY_NARR_TRANSLATION_ENABLED = "narr_translation_enabled"
+
+    /**
+     * 声明式渲染逐包关闭名单（StringSet，玩家面，缺省空 = 全部已接管包都开）。
+     *
+     * 它是 [KEY_HYBRID_UI_ENABLED] 的**下挂**开关：总闸关时整条声明式通道不建，本名单不被读；
+     * 总闸开时，名单里的包按「未授权接管」处理，回落到该包自己的绘制路径。
+     */
+    private const val KEY_RENDER_OPEN_DISABLED_PKGS = "render_open_disabled_pkgs"
     /** RT2 Mod 运行时总闸（玩家面，缺省开）：开 = 会话装配走完整 mod 链；关 = 完全不进。 */
     private const val KEY_MOD_RUNTIME = "mod_runtime"
     /**
-     * 路 B dex 装载总闸（玩家面，缺省 [DEFAULT_MOD_DEX_LOADER] = 关）：开 = 会话装配链允许扫
+     * 路 B dex 装载总闸（玩家面，缺省 [DEFAULT_MOD_DEX_LOADER] = 开）：开 = 会话装配链允许扫
      * `code/` 并装载 dex；关 = 完全不进。键名独立于 `mod_runtime`（两个闸分开拨）。
      */
     const val KEY_MOD_DEX_LOADER: String = "mod.dex.loader"
@@ -848,6 +908,52 @@ object UiPrefs {
     }
 
     /**
+     * 异步引擎 / 流式回复总开关：缺省 [DEFAULT_ASYNC_ENGINE_ENABLED]（开）。
+     *
+     * 线程纪律同 [busyIndicator]：UI 线程读好、经 `GameHost(asyncEngineEnabled = …)` 构造参数
+     * 单路传入，宿主内部不摸偏好表；改完下一次会话装配生效。
+     */
+    fun asyncEngineEnabled(context: Context): Boolean = readAsyncEngineEnabled(prefs(context))
+
+    fun setAsyncEngineEnabled(context: Context, enabled: Boolean) =
+        writeAsyncEngineEnabled(prefs(context), enabled)
+
+    internal fun readAsyncEngineEnabled(sp: SharedPreferences): Boolean =
+        sp.getBoolean(KEY_ASYNC_ENGINE_ENABLED, DEFAULT_ASYNC_ENGINE_ENABLED)
+
+    internal fun writeAsyncEngineEnabled(sp: SharedPreferences, enabled: Boolean) {
+        sp.edit().putBoolean(KEY_ASYNC_ENGINE_ENABLED, enabled).apply()
+    }
+
+    /** AI 等待期横带恒显示开关：缺省 [DEFAULT_AI_WAIT_BAND_ALWAYS_VISIBLE]（开）。 */
+    fun aiWaitBandAlwaysVisible(context: Context): Boolean =
+        readAiWaitBandAlwaysVisible(prefs(context))
+
+    fun setAiWaitBandAlwaysVisible(context: Context, enabled: Boolean) =
+        writeAiWaitBandAlwaysVisible(prefs(context), enabled)
+
+    internal fun readAiWaitBandAlwaysVisible(sp: SharedPreferences): Boolean =
+        sp.getBoolean(KEY_AI_WAIT_BAND_ALWAYS_VISIBLE, DEFAULT_AI_WAIT_BAND_ALWAYS_VISIBLE)
+
+    internal fun writeAiWaitBandAlwaysVisible(sp: SharedPreferences, enabled: Boolean) {
+        sp.edit().putBoolean(KEY_AI_WAIT_BAND_ALWAYS_VISIBLE, enabled).apply()
+    }
+
+    /** 流式文本仅临时行开关：缺省 [DEFAULT_STREAMING_LIVE_LINE_ONLY]（开）。 */
+    fun streamingLiveLineOnly(context: Context): Boolean =
+        readStreamingLiveLineOnly(prefs(context))
+
+    fun setStreamingLiveLineOnly(context: Context, enabled: Boolean) =
+        writeStreamingLiveLineOnly(prefs(context), enabled)
+
+    internal fun readStreamingLiveLineOnly(sp: SharedPreferences): Boolean =
+        sp.getBoolean(KEY_STREAMING_LIVE_LINE_ONLY, DEFAULT_STREAMING_LIVE_LINE_ONLY)
+
+    internal fun writeStreamingLiveLineOnly(sp: SharedPreferences, enabled: Boolean) {
+        sp.edit().putBoolean(KEY_STREAMING_LIVE_LINE_ONLY, enabled).apply()
+    }
+
+    /**
      * 混合覆盖层总开关：缺省 [DEFAULT_HYBRID_UI_ENABLED]（关），读不到/读坏一律按关处理。
      *
      * 关态是硬承诺：控制台仍由原版像素绘制链独占，覆盖层不建节点、不参与命中判定。
@@ -864,6 +970,62 @@ object UiPrefs {
 
     internal fun writeHybridUiEnabled(sp: SharedPreferences, enabled: Boolean) {
         sp.edit().putBoolean(KEY_HYBRID_UI_ENABLED, enabled).apply()
+    }
+
+    /** 读叙事译文叠层总开关（缺省 false = 关；下一次装配会话生效）。 */
+    fun narrTranslationEnabled(context: Context): Boolean = readNarrTranslationEnabled(prefs(context))
+
+    /** 写叙事译文叠层总开关（下一次装配会话生效；关方向立即回退原版输出）。 */
+    fun setNarrTranslationEnabled(context: Context, enabled: Boolean) =
+        writeNarrTranslationEnabled(prefs(context), enabled)
+
+    internal fun readNarrTranslationEnabled(sp: SharedPreferences): Boolean =
+        sp.getBoolean(KEY_NARR_TRANSLATION_ENABLED, DEFAULT_NARR_TRANSLATION_ENABLED)
+
+    internal fun writeNarrTranslationEnabled(sp: SharedPreferences, enabled: Boolean) {
+        sp.edit().putBoolean(KEY_NARR_TRANSLATION_ENABLED, enabled).apply()
+    }
+
+    /**
+     * 读声明式渲染的逐包关闭名单（缺省空集 = 全部已接管包都开）。
+     *
+     * 读坏 fail-safe 回空集：与总闸「读坏按关」方向相反，但两者不冲突 —— 总闸读坏时整条通道
+     * 根本不建；这里只决定通道内单个包的开关，读坏退回缺省（全开）既不会越权，也不会让某个包
+     * 因为一次脏写永久消失。读回来的值统一 trim、去空、排序，抵消 StringSet 在真机上被复制进
+     * HashSet 造成的顺序漂移。
+     */
+    fun readRenderOpenDisabledPackages(context: Context): Set<String> =
+        readRenderOpenDisabledPackages(prefs(context))
+
+    internal fun readRenderOpenDisabledPackages(sp: SharedPreferences): Set<String> =
+        runCatching { sp.getStringSet(KEY_RENDER_OPEN_DISABLED_PKGS, emptySet()) }
+            .getOrNull()
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.sorted()
+            ?.toSet()
+            ?: emptySet()
+
+    /**
+     * 拨一枚已接管包的开关：开 = 从名单里摘掉，关 = 写进名单。
+     *
+     * 包名先 trim，空的视作空操作（谁也别往名单里塞一个永远匹配不上的空串）；落盘前统一排序
+     * 去重，让两台设备的文件字节稳定，便于对拍。名单没变时不写，避免无意义的 apply。
+     */
+    fun setRenderOpenPackageEnabled(context: Context, packageId: String, enabled: Boolean) =
+        setRenderOpenPackageEnabled(prefs(context), packageId, enabled)
+
+    internal fun setRenderOpenPackageEnabled(
+        sp: SharedPreferences,
+        packageId: String,
+        enabled: Boolean,
+    ) {
+        val id = packageId.trim()
+        if (id.isEmpty()) return
+        val current = readRenderOpenDisabledPackages(sp)
+        val next = if (enabled) current - id else current + id
+        if (next == current) return
+        sp.edit().putStringSet(KEY_RENDER_OPEN_DISABLED_PKGS, next.sorted().toSet()).apply()
     }
 
     /**
@@ -892,7 +1054,8 @@ object UiPrefs {
     }
 
     /**
-     * 路 B dex 装载总闸（ADR-013 D5）：缺省 [DEFAULT_MOD_DEX_LOADER]（**关**，与 [modRuntime] 相反）。
+     * 路 B dex 装载总闸（ADR-013 S8，2026-12-01 翻闸）：缺省 [DEFAULT_MOD_DEX_LOADER]（**开**，
+     * 与 [modRuntime] 同向）。
      *
      * 线程纪律照 [modRuntime]：读点只有 UI 线程一处，经构造参数单路传入；关态装载链一次都不进。
      * 纯 JVM 可注入层是 [readModDexLoader]（与 [readModRuntime] 同款）：测试直测它，公开函数只做接线。
@@ -1744,6 +1907,24 @@ object UiPrefs {
         if (!sp.getBoolean(KEY_MOD_RESTART_PENDING, false)) return false
         sp.edit().remove(KEY_MOD_RESTART_PENDING).apply()
         return true
+    }
+
+    /**
+     * 官方 mod 修复补丁的**单调账**（PATCH-AUTO）：packageId → 本机已应用的修复序号。
+     *
+     * 只在 `PatchModsApplier` 导入成功之后写入（提前记账会把同一版本永久吞掉）；读数缺键 = 0
+     * （从未应用过任何补丁，清单里 version ≥1 的都该应用）。键按包后缀拼接 —— mod 包数量有限
+     * （导入链有上限），键空间不会发散。
+     */
+    private fun modPatchKey(packageId: String) = "modpatch_applied_$packageId"
+
+    /** 本机已应用的修复序号；从未应用过 = 0（应用器据此判「该不该应用」）。 */
+    internal fun modPatchAppliedVersion(context: Context, packageId: String): Long =
+        prefs(context).getLong(modPatchKey(packageId), 0L)
+
+    /** 记账「这个包已应用到 version」；只在导入成功后调用（见上）。 */
+    internal fun setModPatchAppliedVersion(context: Context, packageId: String, version: Long) {
+        prefs(context).edit().putLong(modPatchKey(packageId), version).apply()
     }
 
     private fun prefs(context: Context): SharedPreferences {

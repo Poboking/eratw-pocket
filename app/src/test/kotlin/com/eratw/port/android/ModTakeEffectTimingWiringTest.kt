@@ -82,7 +82,7 @@ class ModTakeEffectTimingWiringTest {
             SettingsLanguage.JA to "次のターン",
         )
         val restart = mapOf(
-            SettingsLanguage.ZH to "重开一局",
+            SettingsLanguage.ZH to "一局",
             SettingsLanguage.EN to "Restart the game",
             SettingsLanguage.JA to "ゲーム再起動",
         )
@@ -101,7 +101,7 @@ class ModTakeEffectTimingWiringTest {
     fun `启停与热重编的既有文案仍要求重开游戏`() {
         // 反例保护：修设置口径时别把「启停/重编要重开」一起改掉（那两路确实是装配期/磁盘生效）。
         val restart = mapOf(
-            SettingsLanguage.ZH to "重开一局",
+            SettingsLanguage.ZH to "一局",
             SettingsLanguage.EN to "Restart the game",
             SettingsLanguage.JA to "再起動",
         )

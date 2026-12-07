@@ -790,7 +790,7 @@ class ModImportControllerTest {
         )
         val failed = outcome as? ModImportOutcome.Failed ?: throw AssertionError("密码错必须失败，实为 $outcome")
         assertEquals(ModImportFailureKind.PASSWORD, failed.kind)
-        assertTrue("文案要点名「密码不对」：${failed.message}", failed.message.contains("密码不对"))
+        assertTrue("文案要点名「密码不正确」：${failed.message}", failed.message.contains("密码不正确"))
         assertTrue("文案要点名加密族（玩家好回去核对发布帖）：${failed.message}", failed.message.contains("AES-256"))
     }
 
@@ -907,7 +907,7 @@ class ModImportControllerTest {
         assertEquals(ModImportFailureKind.STORAGE, failed.kind)
         assertTrue(
             "文案要指路到素材导入卡：${failed.message}",
-            failed.message.contains("这看起来是素材包，请到素材导入"),
+            failed.message.contains("这个压缩包看起来是素材包，请前往素材导入页面处理"),
         )
         assertTrue("文案要点名 zip：${failed.message}", failed.message.contains("bg_pack.zip"))
         assertFalse(
@@ -945,7 +945,7 @@ class ModImportControllerTest {
         assertEquals(ModImportFailureKind.STORAGE, failed.kind)
         assertTrue(
             "非素材包维持旧文案（说清没有 .ERB/.ERH）：${failed.message}",
-            failed.message.contains("口上 zip 里没有可导入的 .ERB/.ERH 条目"),
+            failed.message.contains("口上压缩包中没有可导入的口上源文件"),
         )
         assertTrue("文案要点名 zip：${failed.message}", failed.message.contains("empty_pack.zip"))
         assertFalse("不得误报成素材包：${failed.message}", failed.message.contains("素材包"))
@@ -972,7 +972,7 @@ class ModImportControllerTest {
         assertEquals(listOf("a/patch.ERB"), detail.sourceFileNames)
         assertTrue(
             "告警要点名被跳过的条目：${detail.parseWarnings}",
-            detail.parseWarnings.any { it.contains("同名源文件取先") && it.contains("b/patch.ERB") },
+            detail.parseWarnings.any { it.contains("同名口上源文件") && it.contains("b/patch.ERB") },
         )
         assertEquals(
             "落盘的是先到条目的内容",

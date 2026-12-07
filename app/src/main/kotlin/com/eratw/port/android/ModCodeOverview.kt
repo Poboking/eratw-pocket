@@ -1,5 +1,6 @@
 package com.eratw.port.android
 
+import com.eratw.port.core.mod.DeclaredPermissions
 import java.io.File
 
 /**
@@ -40,6 +41,11 @@ internal data class ModCodeRow(
      * 行状态照「身份信息损坏」显示，不显示成「未信任」。
      */
     val blockedReason: TrustMarkerBlockReason? = null,
+    /**
+     * 包自述的能力声明（路 B S4「只登记不强制」）：null = 读不到包内 `manifest.json`（照缺数据
+     * 口径显示「—」），[DeclaredPermissions.EMPTY] = 读到了但没声明。**不参与任何装载判定**。
+     */
+    val declaredPermissions: DeclaredPermissions? = null,
 )
 
 /**
@@ -104,6 +110,8 @@ private fun scanModCodeRows(rt2Dir: File, loadReport: ModCodeLoadReport?): List<
     val store = ModCodeStore(rt2Dir)
     return ModTrustStore.codePackages(store.codeDir()).map { pack ->
         val artifacts = runCatching { store.list(pack.packageId) }.getOrElse { emptyList() }
+        // 能力声明只看唯一产物（多产物 = 版本台账缺失、装载链本来就拒猜，概览也不挑一件猜）。
+        val permissions = artifacts.singleOrNull()?.file?.let { readDeclaredPermissions(it) }
         val trust = trustReadoutOf(rt2Dir, pack.packageId)
         ModCodeRow(
             packageId = pack.packageId,
@@ -115,6 +123,7 @@ private fun scanModCodeRows(rt2Dir: File, loadReport: ModCodeLoadReport?): List<
                 ModCodeLoadConclusion(outcome = record.outcome, engineGap = record.engineTooOld)
             },
             blockedReason = (trust as? TrustReadout.Blocked)?.reason,
+            declaredPermissions = permissions,
         )
     }
 }
@@ -162,3 +171,33 @@ internal fun modCodeLoadLabel(text: SettingsStrings, conclusion: ModCodeLoadConc
  */
 internal fun modCodeLoadLine(text: SettingsStrings, row: ModCodeRow): String =
     text.modManageDetailLine(text.modCodeLoadLabel, modCodeLoadLabel(text, row.loadConclusion))
+
+/**
+ * 「声明能力」行的值（路 B S4）：已知能力位按 [SettingsStrings.listSeparator] 拼接，认不得的
+ * 名字接在末尾并标注「（未识别，原样保留）」。
+ *
+ * 三态显式区分：null = 读不到包内元数据（破折号，不猜内容）；[DeclaredPermissions.EMPTY] =
+ * 读到了但没声明（明说「只登记、不强制」，别让玩家把这行当成授权状态）；其余 = 作者声明原文。
+ */
+internal fun modCodePermissionsValue(text: SettingsStrings, row: ModCodeRow): String {
+    val declared = row.declaredPermissions
+    val knownText = declared?.known?.joinToString(text.listSeparator) { it.wireName }.orEmpty()
+    val unknownText = declared?.unknown
+        ?.takeIf { it.isNotEmpty() }
+        ?.let { names -> text.modCodePermissionsUnknown(names.joinToString(text.listSeparator)) }
+        .orEmpty()
+    val declaredText = when {
+        knownText.isEmpty() -> unknownText
+        unknownText.isEmpty() -> knownText
+        else -> knownText + text.listSeparator + unknownText
+    }
+    return when {
+        declared == null -> text.modCodePermissionsUnreadable
+        declared.isEmpty -> text.modCodePermissionsNone
+        else -> declaredText
+    }
+}
+
+/** 「声明能力」行：复用既有「标签：值」句式（[SettingsStrings.modManageDetailLine]），只展示不判定。 */
+internal fun modCodePermissionsLine(text: SettingsStrings, row: ModCodeRow): String =
+    text.modManageDetailLine(text.modCodePermissionsLabel, modCodePermissionsValue(text, row))

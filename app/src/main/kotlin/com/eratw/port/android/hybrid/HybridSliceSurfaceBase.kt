@@ -9,6 +9,42 @@ import com.eratw.port.render.frame.HitPolicy
 import com.eratw.port.render.frame.LayerClaim
 import com.eratw.port.render.frame.LayerKind
 
+/**
+ * 面的**整屏接管意图**（W4B A4，架构组定稿口径）：「谁有权整屏接管」是面的固有声明，
+ * 不是每个调用点记得调 `setTakeoverMode`。控制器每帧读它，并结合「本帧真的交付了 BASE」
+ * 推导当前档位；档位本身永远是推导输出，不是输入。
+ *
+ * [FULLSCREEN] 的层契约：声明它 = 本面内容铺满整视口**且不透明**（画半透明是面的 bug，
+ * 控制器不做 alpha 检测）。
+ */
+enum class SurfaceTakeover { NONE, FULLSCREEN }
+
+/**
+ * 声明式接管面的最小接口：控制器不认识具体实现类，只读这一条声明。
+ *
+ * 由 [HybridSliceSurfaceBase]（内置切片与声明式面）与整屏接管宿主实现；
+ * 没实现它的面（第三方裸 [HybridSlotSurface]）按 [SurfaceTakeover.NONE] 处理。
+ */
+interface SurfaceTakeoverDeclaring {
+    /** 本面的接管意图；缺省不接管，铺满整视口的不透明面才声明 [SurfaceTakeover.FULLSCREEN]。 */
+    val takeover: SurfaceTakeover
+        get() = SurfaceTakeover.NONE
+}
+
+/**
+ * 声明式面的主题意图：控制器不认识具体实现类，只读这一条声明来推导本帧主题。
+ *
+ * 与 [SurfaceTakeoverDeclaring] 同构——主题是**面的声明**，不是玩家设置、也不经控制器手填
+ * （否则每个新增面的调用点都得记得补一行，就是耦合泄漏）。值是已归一的 wire token（echo 自
+ * RT2SCREENS 根级 theme 属性），词表闭集留在壳层 [com.eratw.port.android.ui.design.shellThemeIdOf]。
+ * 没实现本接口的面（内置切片、第三方裸 [HybridSlotSurface]）按「未声明」处理。
+ */
+interface SurfaceThemeDeclaring {
+    /** 本面声明的主题 token；缺省 null = 不声明（宿主落经典档）。 */
+    val theme: String?
+        get() = null
+}
+
 /** 内置功能屏切片的标准声明优先级：本包只声明本屏少量片段，压过通用名词类接管方即可。 */
 internal const val SLICE_CLAIM_PRIORITY: Int = 10
 
@@ -50,7 +86,7 @@ internal const val SLICE_BADGE_ROWS: Int = 1
 abstract class HybridSliceSurfaceBase(
     val packageId: String,
     functionNames: Set<String>,
-) : HybridSlotSurface {
+) : HybridSlotSurface, SurfaceTakeoverDeclaring {
 
     private val normalizedFunctionNames: Set<String> = functionNames
         .mapNotNull { name -> name.trim().uppercase().takeIf { it.isNotEmpty() } }

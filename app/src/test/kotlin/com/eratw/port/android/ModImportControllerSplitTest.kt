@@ -10,7 +10,8 @@ import org.junit.Test
  * E3 拆分后的**结构闸**：拆文件最容易坏的不是逻辑，是「接线被搬走一半」——本类按实际落点钉四条，
  * 任何一条被破坏就红：
  *
- * 1. **单一职责的落点**：失败收口与包身份只在 `ModImportOutcomes.kt`、编译链入口只在
+ * 1. **单一职责的落点**：失败收口与包身份入口只在 `ModImportOutcomes.kt`（身份派生的**实现**
+ *    在 E3 语义去重时下沉 :himera-runtime 的 `ModPackageIds.kt`，app 侧只留薄委托）、编译链入口只在
  *    `ModImportCompilePipeline.kt`；原文件里不许再有这些声明（防「拆一半又贴回来」）。
  * 2. **唯一入口没断**：`import()` 仍在 `ModImportController.kt`；编译入口与身份解析在**导入主链**
  *    （控制器 + 已切出的相位文件）上各只许出现一次，载体链经 `importWithoutSources(` 进，
@@ -36,6 +37,8 @@ class ModImportControllerSplitTest {
         val candidates = listOf(
             File("src/main/kotlin/com/eratw/port/android/$name"),
             File("../app/src/main/kotlin/com/eratw/port/android/$name"),
+            // E3 语义去重后，身份派生的唯一实现在 :himera-runtime（同一包名，调用点零改动）。
+            File("../himera-runtime/src/main/kotlin/com/eratw/port/android/$name"),
         )
         return candidates.firstOrNull { it.isFile }?.readText()
             ?: error("找不到 $name（试了 ${candidates.map { it.path }}）")
@@ -68,12 +71,22 @@ class ModImportControllerSplitTest {
         val controller = sourceOf("ModImportController.kt")
         assertFalse("failed 不许再在控制器里声明", controller.contains("private fun failed("))
         assertFalse("packageIdFor 不许再是控制器成员", controller.contains("internal fun packageIdFor("))
+        // **2026-11-29 改钉（规矩⑨）** —— E3 语义去重把身份派生下沉 :himera-runtime：
+        // - 旧语义：六个 packageId 常量只许在 `ModImportController.companion` 声明一处；
+        // - 新语义：常量与摘要算法只许在 `himera-runtime/.../ModPackageIds.kt` 一处，控制器与收口文件
+        //   都只许委托（`assetPackageIdFor` / `packageIdFor` 各一行）；
+        // - 依据：BOARD「E3 语义去重」的落点 = 身份判据下沉 mod-host（预览/导入共用同一实现），
+        //   常量跟着算法走；判据没有放松——任何一边多一份常量或摘要实现仍然红，只是把「一处」
+        //   的落点从控制器换成了真源文件。
         assertEquals(
-            "packageId 常量只许一处声明",
+            "packageId 常量只许在 ModPackageIds 真源一处声明",
             1,
-            controller.split("internal const val PACKAGE_ID_BYTES").size - 1,
+            sourceOf("ModPackageIds.kt").split("const val PACKAGE_ID_BYTES").size - 1,
         )
-        assertFalse("收口文件不许再复制一份常量", outcomes.contains("const val PACKAGE_ID_BYTES"))
+        assertEquals("控制器不许再声明身份常量", 0, controller.split("const val PACKAGE_ID_BYTES").size - 1)
+        assertEquals("收口文件不许声明身份常量", 0, outcomes.split("const val PACKAGE_ID_BYTES").size - 1)
+        assertEquals("控制器身份派生只许委托", 1, controller.split("ModPackageIds.forDeclaredPackageId(").size - 1)
+        assertEquals("收口文件身份派生只许委托", 1, outcomes.split("ModPackageIds.forSourceNames(").size - 1)
     }
 
     @Test

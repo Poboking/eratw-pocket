@@ -342,7 +342,7 @@ object ModPackageInventory {
             // orphanishReason（半成品 / 源失联）。目录成员不进 names（只收文件）⇒ 不参与判定。
             val hasArtifactMember = names.any { it != settingsNameOf(packageId) }
             val reason = if (!hasArtifactMember) null else orphanishReason(packageId, names, rt2Dir, modsDir)
-            if (reason != null) deleteMembers(packageMembers, reason)
+            if (reason != null) deleteMembers(rt2Dir, packageId, packageMembers, reason)
         }
         // 包级判据之后再清 dex 代码产物面（ADR-013 D4 / S6）：包级成员一点不剩才回收
         // `code/<packageId>/` 树；完整包 / 包级没删成的半成品 / 同 sha 仍被活包引用的一律保留，
@@ -387,7 +387,7 @@ object ModPackageInventory {
         } else {
             orphanishReason(packageId, names, rt2Dir, modsDir)
         }
-        if (reason != null) deleteMembers(members, reason)
+        if (reason != null) deleteMembers(rt2Dir, packageId, members, reason)
     }
 
     /**
@@ -428,7 +428,12 @@ object ModPackageInventory {
                 },
             )
         }
-        gcTransactionResidues(rt2Dir, entries, nowMillis) { name -> packageIdOf(name) != null }
+        // 裸残留判据要看「这个包在盘上还有没有别的成员」，所以在包级 / 资源面删除**之后**
+        // 重读一次盘面：刚被判半成品删掉的包，这里已经不在 live 集合里，它的裸 .bak 才有资格
+        // 按超期判死（见 [isTransactionResidueDecidable]）。
+        val livePackageIds = membersOf(rt2Dir.listFiles().orEmpty().toList())
+            .mapTo(HashSet()) { (owner, _) -> owner }
+        gcTransactionResidues(rt2Dir, entries, nowMillis, ::packageIdOf, livePackageIds)
     }
 
     /**
@@ -493,8 +498,11 @@ object ModPackageInventory {
      * 删除循环与逐件容错收集的唯一原语在 [ModPackageCleaner.cleanPresent]（与显式卸载、市场换包、载体
      * 失败收尾共用同一套 `MOD_PKG_GC` 留痕）；本对象只负责「哪些成员算同包」与「为什么删」。
      */
-    private fun deleteMembers(members: List<File>, reason: String) {
+    private fun deleteMembers(rt2Dir: File, packageId: String, members: List<File>, reason: String) {
         ModPackageCleaner.cleanPresent(members, reason)
+        // 包已被判定整包删除：它的事务残留（.tmp / .bak）不再有任何主人，跟随删除收口，
+        // 否则「包删净、备份留着」会变成永久孤儿（正式名永远缺失 ⇒ 旧判据永远保留）。
+        cleanTransactionResiduesOf(rt2Dir, packageId)
     }
 
     /**
@@ -549,10 +557,13 @@ object ModPackageInventory {
             }
             return null
         }
-        return "半成品：缺" + when {
-            !hasModule && !hasManifest -> "容器与 manifest"
-            !hasModule -> "容器"
-            else -> "manifest"
+        return if (!hasModule && !hasManifest) {
+            "未完成的扩展包：缺少必要的包文件和说明信息。"
+        } else {
+            "半成品：缺" + when {
+                !hasModule -> "容器"
+                else -> "manifest"
+            }
         }
     }
 
@@ -642,36 +653,41 @@ private class ResidueFace(
 )
 
 /**
- * 事务过程残留清理（A-2）：`<成员名>.<nano>.tmp` / `<成员名>.<nano>.bak`。
+ * 事务过程残留清理（A-2 + MIN-1）：`<成员名>.<nano>.tmp` / `<成员名>.<nano>.bak`。
  *
  * 与 [ModPackageInventory] 的三类资源面残留**形状不同**（nano 在中间、成员名在前），故不复用
  * `residueFaces`：那套用 `lastIndexOf(marker)` 切 packageId，对 `kojo-x.erbm.123.tmp` 会切出
  * `kojo-x.erbm.123` 并因「以 kojo- 开头 + 长度够」被放行 ⇒ packageId 错，可能误删他包。
  * 这里改成「先剥 `.tmp`/`.bak`、再剥全数字 nano 段、最后交给成员名判据」，每一步都封闭。
  *
- * **安全线（与资源面同款保守）**：正式成员文件在场才允许删残留。正式名缺失 ⇒ 这份 `.bak`
- * 可能是旧版唯一副本，删了就是把玩家可恢复的包销毁；这种盘面归
- * [ModArtifactJournal.replayPending] 处置（它带 journal 依据，能判定该回滚还是该前滚），本函数不碰。
+ * 三条判据（正式名缺失时的「裸残留」不再一律永久保留）：
+ * 1. 正式成员在场 + 过 24 小时窗 ⇒ 删（提交已收口，备份/暂存都是垃圾）；
+ * 2. 正式名缺失、后缀 `.tmp`、过 24 小时窗 ⇒ 删：暂存件按定义是**未提交内容**，提交依据是
+ *    journal；没有 journal 就没有任何自动路径会消费它（回放只认 journal）；
+ * 3. 正式名缺失、后缀 `.bak`、过 [ModRt2Paths.ORPHAN_BAK_GC_MIN_AGE_MILLIS]（30 天）、且该
+ *    packageId 在盘上已无任何其它成员 ⇒ 删：容器与 manifest 是单向配对，只剩一份备份已不可能
+ *    组成可运行包；其余情形（别的成员还在、或不足 30 天）一律保留——「旧版唯一副本」安全线。
  *
  * 目录里仍有未收口 journal 时整轮跳过：回放没成功的现场不该被当垃圾清掉。
  *
- * 放文件级而不是对象成员：理由同 [ResidueFace]（对象函数数已顶 detekt `TooManyFunctions` 阈值）。
+ * 包被判定整包删除时走 [cleanTransactionResiduesOf] 的跟随删除，不受这三条限制。
  *
- * @param isMemberName 成员名判据（生产 = `packageIdOf` 返回非 null）
+ * 放文件级而不是对象成员：理由同 [ResidueFace]（对象函数数已顶 detekt `TooManyFunctions` 阈值）。
  */
 private fun gcTransactionResidues(
     rt2Dir: File,
     entries: List<File>,
     nowMillis: Long,
-    isMemberName: (String) -> Boolean,
+    packageIdOfMember: (String) -> String?,
+    livePackageIds: Set<String>,
 ) {
     if (ModArtifactJournal.hasPending(rt2Dir)) return
-    val residues = entries.filter { entry ->
-        val member = txResidueMemberName(entry.name) ?: return@filter false
-        entry.isFile &&
-            isMemberName(member) &&
-            File(rt2Dir, member).isFile &&
-            ModRt2Paths.residuePastGcWindow(entry, nowMillis)
+    val residues = entries.mapNotNull { entry ->
+        val member = txResidueMemberName(entry.name) ?: return@mapNotNull null
+        val packageId = packageIdOfMember(member) ?: return@mapNotNull null
+        val formalPresent = File(rt2Dir, member).isFile
+        val decidable = isTransactionResidueDecidable(entry, formalPresent, packageId, livePackageIds, nowMillis)
+        if (decidable) entry else null
     }
     for (entry in residues) {
         val removed = runCatching { entry.delete() }.getOrDefault(false)
@@ -679,11 +695,67 @@ private fun gcTransactionResidues(
             "MOD_PKG_GC",
             entry.name,
             if (removed) {
-                "事务残留文件已删除（提交已收口，正式成员在场）"
+                "事务残留文件已删除（正式成员在场，或裸残留已无可恢复主人）"
             } else {
                 "事务残留文件删除失败，原地保留"
             },
         )
+    }
+}
+
+/**
+ * 一条事务残留此刻是否可判定为「可清理」：三条判据的唯一实现（与 [gcTransactionResidues] 的 KDoc 同源）。
+ *
+ * - 正式成员在场：过 24 小时窗即可删；
+ * - 正式名缺失 + 暂存件（.tmp）：过 24 小时窗即可删（未提交内容，journal 才是提交依据）；
+ * - 正式名缺失 + 备份（.bak）：过 30 天窗**且**该包在盘上已无任何其它成员才删，否则保守保留。
+ */
+private fun isTransactionResidueDecidable(
+    entry: File,
+    formalPresent: Boolean,
+    packageId: String,
+    livePackageIds: Set<String>,
+    nowMillis: Long,
+): Boolean {
+    val agePastResidueWindow = ModRt2Paths.residuePastGcWindow(entry, nowMillis)
+    return when {
+        !entry.isFile -> false
+        formalPresent -> agePastResidueWindow
+        entry.name.endsWith(TX_TMP_SUFFIX) -> agePastResidueWindow
+        else -> ModRt2Paths.orphanBakPastGcWindow(entry, nowMillis) && packageId !in livePackageIds
+    }
+}
+
+/**
+ * 整包删除时的「残留跟随删除」：清掉 [packageId] 的 `<成员名>.<nano>.tmp` / `.bak`。
+ *
+ * 调用面 = 孤儿 GC（[ModPackageInventory] 判半成品整包删）与显式卸载（[ModManageUninstall]）。
+ * 语义边界：包已被判定整包删除，这些备份不再有可恢复的主人，因此**不受** 24 小时 / 30 天
+ * 时间窗与「旧版唯一副本」安全线限制；但目录里仍有未收口 journal 时整轮跳过（回放没成功的
+ * 现场不当垃圾清，留给下次启动回放收口）。
+ *
+ * 放文件级而不是对象成员：理由同 [gcTransactionResidues]（对象函数数已顶 detekt 阈值）。
+ *
+ * @return 实际删除件数；单件删不掉原地保留并留取证行，不抛
+ */
+internal fun cleanTransactionResiduesOf(rt2Dir: File, packageId: String): Int {
+    if (!rt2Dir.isDirectory || ModArtifactJournal.hasPending(rt2Dir)) return 0
+    val members = ModRt2Paths.memberNames(packageId).toHashSet()
+    val targets = rt2Dir.listFiles().orEmpty().filter { entry ->
+        entry.isFile && txResidueMemberName(entry.name)?.let { it in members } == true
+    }
+    return targets.count { entry ->
+        val done = runCatching { entry.delete() }.getOrDefault(false)
+        SaveDiagnostics.note(
+            "MOD_PKG_GC",
+            entry.name,
+            if (done) {
+                "包已删除，事务残留一并清理"
+            } else {
+                "包已删除，事务残留删除失败，原地保留"
+            },
+        )
+        done
     }
 }
 
@@ -710,4 +782,9 @@ private fun txResidueMemberName(name: String): String? {
  * 与 `ModImportAssets.TEMP_SUFFIX`（`.tmp-`）**形状不同**（这里是点 + 后缀、nano 在中间），
  * 故意不复用：两套写侧的命名规则本来就不一样，共用常量会让「改一处忘一处」变成误删。
  */
-private val TX_RESIDUE_SUFFIXES: List<String> = listOf(".tmp", ".bak")
+private const val TX_TMP_SUFFIX: String = ".tmp"
+
+/** 备份后缀（与 [TX_TMP_SUFFIX] 同源拆分：判据要区分「暂存」与「备份」两种语义）。 */
+private const val TX_BAK_SUFFIX: String = ".bak"
+
+private val TX_RESIDUE_SUFFIXES: List<String> = listOf(TX_TMP_SUFFIX, TX_BAK_SUFFIX)

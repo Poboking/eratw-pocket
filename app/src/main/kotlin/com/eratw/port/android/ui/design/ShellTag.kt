@@ -16,19 +16,24 @@ import com.eratw.port.android.ui.EratwInk
  * 只做**一句话状态**：不抢标题、不占行、不点不跳。默认取警示橙 —— 「实验性」在语义上
  * 是「能用但还没定型」的提醒，不是错误红，也不是主操作绿。文案由调用方从三语表取，
  * 本件不内联任何玩家可见字面量（AGENTS 文案表约定）。
+ *
+ * 字阶与圆角走 [ShellTokenSet]（SKIN-1 L1）：缺省读 [currentShellTokens]，没人在树上提供
+ * 令牌集时它就是 [DefaultShellTokenSet]，与改造前逐位同像素；要显式指定一套（例如局部预览）
+ * 就传 [tokens]。
  */
 @Composable
 fun ShellTag(
     text: String,
     modifier: Modifier = Modifier,
     tone: Color = EratwInk.warn(),
+    tokens: ShellTokenSet = currentShellTokens(),
 ) {
     Text(
         text = text,
         color = tone,
-        style = ShellType.Overline,
+        style = tokens.type.overline,
         modifier = modifier
-            .clip(ShellShape.Tag)
+            .clip(tokens.shape.tag)
             .background(tone.copy(alpha = TAG_FILL_ALPHA))
             .padding(horizontal = 5.dp, vertical = 1.dp),
     )

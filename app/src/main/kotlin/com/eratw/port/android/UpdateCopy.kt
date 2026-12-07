@@ -36,6 +36,8 @@ data class UpdateCopy(
     val apkLabel: String,
     /** 数据包那一件的名字。 */
     val assetsLabel: String,
+    /** mod 修复补丁那一件的名字（PATCH-AUTO；下载通知与弹窗共用）。 */
+    val modPatchLabel: String,
     /** 「距今」不足一分钟的说法（不许写成「0 分钟前」）。 */
     val justNow: String,
     /** 分钟档：`37 分钟前`。 */
@@ -298,6 +300,12 @@ data class UpdateCopy(
     val apkReadyTitle: String,
     /** 数据包就位的结果通知标题。 */
     val assetsReadyTitle: String,
+    /** mod 修复补丁应用成功的结果通知标题（PATCH-AUTO）。 */
+    val modPatchReadyTitle: String,
+    /** mod 修复补丁应用成功的正文（页边界热换装，下一回合生效）。 */
+    val modPatchDoneText: String,
+    /** mod 修复补丁应用失败的正文（原话在 logcat，屏上只说结论）。 */
+    val modPatchFailedText: String,
     /** 数据包没能登记成待应用时的标题。 */
     val assetsRegisterFailedTitle: String,
     /** 数据包没能登记时给玩家的「原因」那一格。 */
@@ -411,71 +419,68 @@ data class UpdateCopy(
             lang = SettingsLanguage.ZH,
             apkLabel = "新版本",
             assetsLabel = "数据包",
+            modPatchLabel = "修复补丁",
             justNow = "刚刚",
             minutesAgoFormat = "{0} 分钟前",
             hoursAgoFormat = "{0} 小时前",
             daysAgoFormat = "{0} 天前",
             problemSeparator = "；",
             checkingLabel = "正在检查更新…",
-            reminderRestorePhrase = "想改主意可在设置页「启动」里恢复提醒",
+            reminderRestorePhrase = "之后想重新接收提醒，可以前往设置页的「启动」栏目恢复。",
             cellularConfirmBodyFormat =
-                "当前为移动数据网络，非 Wi-Fi。本次「{0}」需下载 {1}，将计入移动数据流量。" +
-                    "下载中断后已获取部分将保留，再次确认可从断点继续。是否立即开始下载？",
+                "当前使用的是移动数据网络。本次下载「{0}」需要 {1}，会消耗手机流量。下载中断后，已下载的部分会保留；再次确认下载时可以接着上次的位置继续。确定现在下载吗？",
             offerApkHeadFormat = "新版本 {0}（当前版本 {1}）",
-            offerApkSizeLineFormat = "{0}，需下载 {1}",
-            offerApkBlockedLineFormat = "{0}，但当前设备无法安装：{1}",
-            offerDeltaMarker = "（仅包含变更部分，体积显著小于完整数据包）",
-            offerAssetsLineFormat = "有一份新的数据包，需下载 {0}{1}，将在下次启动游戏时自动应用",
+            offerApkSizeLineFormat = "{0}，下载大小：{1}",
+            offerApkBlockedLineFormat = "{0}，但此设备暂时无法安装：{1}",
+            offerDeltaMarker = "（仅下载本次变更内容，比完整数据包小很多）",
+            offerAssetsLineFormat = "有新的游戏数据可用，需要下载 {0}{1}。下载完成后，会在下次启动游戏时自动应用。",
             offerAssetsOnlyExplainerLine =
-                "当前安装的应用已是最新版本（{0}）；本次更新内容为独立分发的游戏数据（脚本与图像资源），" +
-                    "无需重新安装应用。",
-            offerCellularLine = "当前未连接 Wi-Fi：继续操作将使用移动数据，并需再次确认",
+                "当前应用已经是最新版本（{0}）。这次更新只包含游戏数据，例如脚本和图片资源，不需要重新安装应用。",
+            offerCellularLine = "当前未连接 Wi-Fi。继续下载会使用手机流量，并需要再次确认。",
             offerNoteLineFormat = "更新说明：{0}",
             offerExpandLabel = "查看说明",
-            offerExpandCountFormat = "{0}（发布方提供 {1} 条提示）",
+            offerExpandCountFormat = "{0}（发布者提供了 {1} 条说明）",
             warningsNoteFormat =
-                "发布方提供的更新信息中，有 {0} 处内容当前版本无法识别；已按可识别部分继续处理，详细原因见「技术细节」。",
-            skippedToastFormat = "以后不再提醒这个版本的更新；出了更新的版本仍会提醒。{0}。",
-            skippedNoteFormat = "已跳过版本 {0} 的自动提醒；新版本照常提醒，{1}",
-            checkBusyFormat = "{0}，一次只查一路；等这一条的结果出来再点，连点不会更快。",
+                "发布者提供的更新说明中，有 {0} 处内容无法被当前版本识别。应用已按能够识别的部分继续处理，详细原因请查看「技术信息」。",
+            skippedToastFormat = "已忽略此版本的更新提醒。之后有新版本时仍会提醒你。{0}。",
+            skippedNoteFormat = "已忽略版本 {0} 的自动更新提醒。新版本仍会正常提醒。{1}",
+            checkBusyFormat = "{0}。当前已有一次检查正在进行，请等结果出来后再试；重复点击不会加快检查。",
             notificationRationaleFormat =
-                "本次更新需下载 {0}，通常需要数十分钟。" +
-                    "开启通知权限后，下载进度、取消入口与完成提示将在通知栏显示，可退出当前界面。" +
-                    "未开启通知仍可正常下载，但通知栏不显示进度。",
+                "本次更新需要下载 {0}，可能需要几十分钟。开启通知权限后，可以在通知栏查看进度、取消下载和接收完成提醒，也可以离开当前界面。不开启通知也能正常下载，只是通知栏不会显示进度。",
             noBuiltInMirrorLine =
-                "这个包没有内置更新源（出包时没带更新地址），自动更新整条通道是关的——这不是你网络的问题。",
-            allMirrorsFailedPhrase = "所有更新源都连不上",
-            checkFailedFormat = "已配置 {0} 条更新源，这次一条都连不上（{1}）。等网络恢复了再查一次就行。",
-            checkCrashedFormat = "检查更新时出了意外（{0}），游戏不受影响，稍后再试一次",
-            upToDateFormat = "当前已是最新版本",
-            techExpandLabel = "看技术细节",
-            techCollapseLabel = "收起技术细节",
-            canCheckFormat = "更新地址有 {0} 条，会自动帮你查新版；{1}",
-            canCheckAutoTail = "查到新版会先弹窗问你，不会自己下载。",
-            canCheckManualTail = "但你在设置页把自动检查关了，只有手动点「立即检查更新」才会查。",
-            neverCheckedLine = "尚未执行检查：启动游戏后将自动检查一次。",
+                "此安装包没有配置更新地址，因此无法自动检查或下载更新。这不是手机网络的问题。",
+            allMirrorsFailedPhrase = "所有更新地址都无法连接",
+            checkFailedFormat = "共配置了 {0} 个更新地址，但这次都无法连接（{1}）。请检查网络，稍后再试。",
+            checkCrashedFormat = "检查更新时发生意外错误（{0}），不会影响游戏运行。请稍后重试。",
+            upToDateFormat = "当前已经是最新版本。",
+            techExpandLabel = "查看技术信息",
+            techCollapseLabel = "收起技术信息",
+            canCheckFormat = "已配置 {0} 个更新地址，可以自动检查新版本。{1}",
+            canCheckAutoTail = "发现新版本时会先询问你是否下载，不会自动下载。",
+            canCheckManualTail = "你已在设置页关闭自动检查更新，需要手动点击「立即检查更新」才会检查。",
+            neverCheckedLine = "还没有检查过更新。启动游戏后会自动检查一次。",
             lastCheckHeadFormat = "最近一次检查：{0}",
-            checkOkLineFormat = "{0}。检查已完成，更新地址可正常访问，未发现需要处理的事项。",
-            checkOkNotesLineFormat = "{0}。检查已完成，更新地址可正常访问；{1}",
+            checkOkLineFormat = "{0}。检查完成，更新地址可以正常访问，目前没有需要处理的更新。",
+            checkOkNotesLineFormat = "{0}。检查完成，更新地址可以正常访问；{1}",
             checkUnreachableLineFormat =
-                "{0}。{1} 个更新地址均无法连接，网络恢复后将自动重新检查；详细原因见「技术细节」。",
-            checkNoMirrorLineFormat = "{0}。当前版本未提供可用的更新地址，与本机网络状况无关。",
-            checkCrashedLineFormat = "{0}。检查过程出现异常，游戏不受影响，下一次检查将照常执行。",
-            checkUnknownLineFormat = "{0}。该次检查结果未记录，下一次检查完成后将自动补充。",
+                "{0}。共 {1} 个更新地址，目前都无法连接。网络恢复后会自动重试，详细原因请查看「技术信息」。",
+            checkNoMirrorLineFormat = "{0}。此版本没有配置可用的更新地址，与手机网络无关。",
+            checkCrashedLineFormat = "{0}。检查更新时发生错误，但不会影响游戏运行；下次检查会照常进行。",
+            checkUnknownLineFormat = "{0}。暂时没有记录这次检查的结果；下次检查完成后会自动更新。",
             stagedYesLineFormat =
-                "已经下好一份数据包，下次启动游戏时会自动装上；在那之前你玩到的还是现在这份数据。",
-            stagedNoLine = "没有等着装的数据包。",
+                "游戏数据已经下载完成，下次启动游戏时会自动应用。在此之前，游戏仍会使用当前版本的数据。",
+            stagedNoLine = "目前没有等待安装的游戏数据。",
             stagedApkLine = "已经下好一份更新包，等待安装；点下方「安装已下载的更新」即可安装。",
             installStagedApk = "安装已下载的更新",
-            techAddressNoneLine = "更新地址：包里没配",
-            techAddressLineFormat = "更新地址 {0} 条，首选 {1}",
-            techVersionsLineFormat = "本机整包版本 {0}，盘上数据版本 {1}",
-            techLastSuccessLineFormat = "上次查成功的时间读数 {0}",
-            techNeverSucceededLine = "从没查成功过",
-            techAttemptLineFormat = "上次尝试（含失败）的时间读数 {0}，结果标记 {1}",
-            techOutcomeLineFormat = "上次检查结果标记 {0}",
+            techAddressNoneLine = "更新地址：未配置",
+            techAddressLineFormat = "更新地址：共 {0} 个，首选地址为 {1}",
+            techVersionsLineFormat = "应用版本：{0} · 当前游戏数据版本：{1}",
+            techLastSuccessLineFormat = "上次成功检查时间：{0}",
+            techNeverSucceededLine = "尚未成功检查过更新。",
+            techAttemptLineFormat = "上次检查时间：{0} · 结果：{1}",
+            techOutcomeLineFormat = "上次检查结果：{0}",
             techDroppedNotesLineFormat = "（其余 {0} 处原话这里没存下）",
-            techDataArtifactLineFormat = "数据通道选件：上次检查走的是{0}，盘上数据{1}；这次发布给的包：{2}",
+            techDataArtifactLineFormat = "游戏数据更新方式：上次使用{0}，本机数据状态为{1}；本次提供的更新包：{2}",
             dataKindBlockDelta = "块级差量",
             dataKindFileDelta = "文件级差量",
             dataKindFull = "全量数据包",
@@ -483,8 +488,8 @@ data class UpdateCopy(
             dataDiskTrusted = "可信",
             dataDiskUntrusted = "不可信",
             dataItemsNone = "一件都没有",
-            techRejectedFallbackLineFormat = "上一版数据包（版本{0}）校验没过被拒收，这次改取{1}",
-            techRejectedSkipLineFormat = "上一版数据包（版本{0}）校验没过被拒收，这次暂不取数据包",
+            techRejectedFallbackLineFormat = "上次下载的游戏数据（版本 {0}）未通过校验，本次改为下载{1}。",
+            techRejectedSkipLineFormat = "上次下载的游戏数据（版本 {0}）未通过校验，本次暂不下载新数据。",
             dialogOfferTitle = "发现可用更新",
             dialogOfferAssetsTitle = "发现游戏数据更新",
             dialogDeclineButton = "暂不更新",
@@ -497,64 +502,63 @@ data class UpdateCopy(
             notificationsTitle = "下载进度通知",
             notificationsDeclineButton = "不开启通知",
             notificationsGrantButton = "开启通知",
-            downloadStartFailedFormat = "下载没能启动（{0}），稍后再试一次",
-            progressNoTotalFormat = "{0}下载中 · 已下 {1}",
-            progressLineFormat = "{0}下载中 {1}% · 已下 {2} / 共 {3} · 还剩 {4}",
+            downloadStartFailedFormat = "无法开始下载（{0}），请稍后重试。",
+            progressNoTotalFormat = "{0}下载中 · 已下载 {1}",
+            progressLineFormat = "{0}下载中 {1}% · 已下载 {2} / 共 {3} · 剩余 {4}",
             speedClauseFormat = "约 {0}/秒",
-            etaClauseFormat = "{0}后下完",
+            etaClauseFormat = "预计还需 {0}",
             durationSecondsFormat = "约 {0} 秒",
             durationMinutesFormat = "约 {0} 分钟",
             durationMinutesSecondsFormat = "约 {0} 分 {1} 秒",
             durationHoursFormat = "约 {0} 小时",
             durationHoursMinutesFormat = "约 {0} 小时 {1} 分",
-            stallRestartLine = "刚下的那一截没能接着用，正在重新下一遍（不是你动了什么，不用重开）",
-            stallSwitchLine = "这条更新地址一直没动静，多半是在换另一条更新地址接着试（已经下好的部分留着）",
+            stallRestartLine = "刚才下载的部分无法继续使用，正在重新下载。无需重启游戏，也不需要手动操作。",
+            stallSwitchLine = "当前更新地址暂时没有响应，正在尝试其他地址。已经下载的部分会保留。",
             stallWaitLine =
-                "暂时没有新内容进来：多半在等一等接着下，也可能在换另一条地址试，或在本机重读已经下好的部分" +
-                    "（不用你重开）",
-            stallNoByteLine = "一个内容都还没收到：正在连更新地址，可能还要等一小会儿才动起来（不用你重开）",
-            startedNotifyLine = "开始下载了，进度在通知栏；可以离开这个游戏界面",
+                "暂时没有新的下载进度。应用正在等待服务器响应、尝试其他地址，或检查已经下载的文件。无需重启游戏。",
+            stallNoByteLine = "还没有收到下载内容。正在连接更新地址，请稍等片刻。无需重启游戏。",
+            startedNotifyLine = "已开始下载。可以在通知栏查看进度，也可以离开游戏界面。",
             startedNoNotifyLine =
-                "开始下载了。没给通知权限：通知栏里看不到进度和完成提醒（下载本身照常跑，断了也留断点）；" +
-                    "想看到进度的话，去系统设置里允许本应用发通知后再点一次，会从断点接着下",
-            apkDoneLine = "更新包已下载好，点这条通知就能继续安装",
+                "已开始下载。由于未开启通知权限，通知栏不会显示进度或完成提醒，但下载仍会正常进行；中断后也会保留已下载的部分。若想查看进度，请到系统设置中允许本应用发送通知，再次下载时会从上次中断处继续。",
+            apkDoneLine = "更新安装包已下载完成，点击此通知就能继续安装。",
             apkDoneNoNotifyLine =
-                "更新包已下载好。没给通知权限：结果提醒在通知栏里看不见，" +
-                    "已经直接把它交给系统安装器，按屏幕上的提示完成安装即可（一个字节都不重下）",
+                "更新安装包已下载完成。由于未开启通知权限，通知栏不会显示完成提醒。安装程序已交由系统打开，请按照屏幕提示完成安装，无需重新下载。",
             assetsDoneLine = "数据包已下载好，下次启动游戏时自动应用",
-            cancelledLine = "下载已取消。已下载的部分留着了，再点一次「下载」会从断的地方接着下",
+            cancelledLine = "下载已取消，已下载的部分会保留。再次点击「下载」即可从中断处继续。",
             cancelledNoNotifyLine =
-                "下载已经停下。已下载的部分留着了，再点一次「下载」会从断的地方接着下" +
-                    "（没给通知权限：这条提醒在通知栏里看不见）",
-            failedUnknownLine = "更新下载失败：原因未知，点这条通知可重试",
-            failedLegacyFormat = "更新下载失败：{0}（点这条通知可重试）",
-            causeUnknownPhrase = "原因一时看不出来",
-            retryInNotifyPhrase = "点这条通知可以再来一遍",
-            failedBodyFormat = "更新下载失败：{0}\n你可以这样补救：{1}（{2}）",
-            failureToastFormat = "更新没能下下来。你可以这样补救：{0}（{1}）",
-            retryEntryNotifyLine = "点这条通知就能再试一次",
-            retryEntryGameLine = "回游戏里再点一次「下载」，会从断的地方接着下",
-            settingsRetryLabelFormat = "接着下刚才没下完的那份「{0}」（从断的地方续，不重头下）",
-            actionUnknownLine = "过一会儿再试一次；每次都卡住就等下一次发版，游戏照常玩",
+                "下载已取消，已下载的部分会保留。再次点击「下载」即可从中断处继续。由于未开启通知权限，通知栏不会显示这条提醒。",
+            failedUnknownLine = "更新下载失败，暂时无法确定原因。点击此通知可以重试。",
+            failedLegacyFormat = "更新下载失败：{0}。点击此通知可以重试。",
+            causeUnknownPhrase = "暂时无法确定原因",
+            retryInNotifyPhrase = "点击此通知即可重试",
+            failedBodyFormat = "更新下载失败：{0}\n可以尝试以下方法：{1}（{2}）",
+            failureToastFormat = "更新下载失败。可以尝试以下方法：{0}（{1}）",
+            retryEntryNotifyLine = "点击此通知即可重试。",
+            retryEntryGameLine = "返回游戏，再次点击「下载」即可从中断处继续。",
+            settingsRetryLabelFormat = "继续下载「{0}」（从上次中断处继续，不会重新开始）",
+            actionUnknownLine = "请稍后重试。如果多次失败，可以等待下一版更新；这不会影响你继续玩当前版本。",
             actionAllSourcesLine =
-                "连着几条更新地址都没能下成：过一会儿再试一次，已经下好的部分留着；还是不行就等下一次发版",
-            actionSpaceLine = "这台手机的地方不够了：清掉不用的应用或照片视频，腾出空间后再试；已下的断点留着",
-            actionNetworkLine = "网络晃了一下：过一两分钟再试一次就好，已经下好的部分留着不白下",
-            actionHttpStatusLine = "更新那边这会儿不接活（多半在忙）：过十几分钟再试一次，不用重头下",
-            actionMissingLine = "这条更新地址上暂时找不到这个文件：等一会儿换另一条再试，或者直接等下一次发版",
+                "多个更新地址都无法完成下载。请稍后重试，已下载的部分会保留；如果仍然失败，可以等待下一版更新。",
+            actionSpaceLine = "手机剩余空间不足。请删除不需要的应用、照片或视频，腾出空间后再试；已经下载的部分会保留。",
+            actionNetworkLine = "网络连接中断。请等待一两分钟后重试，已经下载的部分不会丢失。",
+            actionHttpStatusLine = "更新服务器暂时无法处理请求，可能正在忙碌。请十几分钟后再试，无需重新下载已完成的部分。",
+            actionMissingLine = "当前更新地址暂时找不到所需文件。请稍后重试，或等待其他更新地址和下一版发布。",
             actionPlainHttpLine =
-                "这次指的更新地址被拐到了不安全的路子上，已经自动避开：换个网络（比如自家无线）再试",
+                "下载地址跳转到了不安全的连接，应用已停止下载以保护你的数据。请更换网络后重试。",
             actionDigestLine =
-                "下回来的东西和发出来的不是同一份，已经丢掉：这类你自己重试常常也没用，等下一次发版最稳",
-            actionOversizeLine = "更新地址发来的内容比说好的多出一大截，已经中止：这条地址上的包是坏的，等下一次发版",
+                "下载文件与发布者提供的文件不一致，应用已删除这次下载的内容。建议等待开发者重新发布后再更新。",
+            actionOversizeLine = "下载内容超过允许的大小，应用已停止下载。此更新地址上的文件可能有问题，请等待开发者重新发布。",
             actionLocalIoLine =
-                "这台手机上的文件读写没走通：重启一次手机后再试；反复如此就用文件管理器清掉下载目录里的旧更新文件",
+                "手机本地文件读写失败。请重启手机后重试；如果仍然失败，可以使用文件管理器删除下载目录中的旧更新文件。",
             progressNotifyTitle = "正在下载更新",
             cancelNotifyAction = "取消下载",
             channelProgressName = "更新下载进度",
             channelResultName = "更新下载结果",
             apkReadyTitle = "更新包已就绪",
             assetsReadyTitle = "数据包已就位",
+            modPatchReadyTitle = "修复补丁已应用",
+            modPatchDoneText = "补丁生效中：运行中的 Mod 下一回合自动换新",
+            modPatchFailedText = "补丁没能应用，已保持原样；详情见日志",
             assetsRegisterFailedTitle = "数据包没能登记",
             assetsRegisterProblemLine = "下载完成了，但没能登记成「下次启动应用」",
             cancelledNotifyTitle = "下载已取消",
@@ -562,34 +566,33 @@ data class UpdateCopy(
             notStartedNotifyTitle = "下载没能开始",
             downloadBusyToast = "已经有一个下载在跑，请等它结束",
             noNotifyBarStartFailedFormat =
-                "看不到通知栏（{0}），本次没有开始下载；请到系统设置允许本应用发通知后再点一次",
+                "无法显示通知（{0}），本次下载没有开始。请前往系统设置，允许本应用发送通知后再试。",
             apkMissingToast = "安装包不在了，请回游戏里重新下载",
             installerOpenFailedFormat = "系统安装器打不开（{0}），请用文件管理器手动安装",
             systemPausedNotifyTitle = "系统暂停了下载",
-            systemPausedLine = "系统暂停了下载（系统时限），断点已保留，稍后可继续",
-            offerForceUpdateLine = "当前版本已停止支持，必须完成更新：请下载并安装新版本。",
+            systemPausedLine = "系统暂停了下载（达到系统运行时限），已下载的部分会保留，稍后可以继续。",
+            offerForceUpdateLine = "当前版本已停止支持，必须更新后才能继续使用。请下载并安装新版本。",
             wifiOnlyCellularTitle = "已设置为仅 Wi-Fi 下载",
             wifiOnlyCellularBody =
-                "当前为移动数据网络，本次下载将不会开始，也不会再次提示确认。" +
-                    "如需使用移动数据下载，请在设置页关闭「仅 Wi-Fi 下载」。",
+                "当前使用的是移动数据网络。由于已开启「仅 Wi-Fi 下载」，本次下载不会开始，也不会再次询问。如需使用移动数据下载，请前往设置页关闭此选项。",
             downloadingLineFormat = "正在下载：{0}",
             installDoneTitle = "更新安装完成",
-            installDoneLine = "新版本已经装好了",
+            installDoneLine = "新版本已成功安装。",
             installCancelledTitle = "安装已取消",
-            installCancelledLine = "你取消了安装。更新包还留着，点这条通知可以再装一次",
-            installFailedTitle = "更新安装没成功",
+            installCancelledLine = "你取消了安装。更新文件仍保留，点击此通知可以再次安装。",
+            installFailedTitle = "更新安装失败",
             installFailedBodyFormat = "安装失败：{0}",
-            installSessionOpenFailedFormat = "安装会话没跑起来：{0}",
-            installConfirmOpenFailedFormat = "安装会话没跑起来：确认框没拉起来（{0}），点这条通知可以再试",
-            installPathInvalidLine = "安装包不在更新目录里或名字不合法，请回游戏重新下载",
-            installBlockedLine = "安装被系统或设备策略拦下：看看是不是装了设备管理或安全软件在挡",
-            installConflictLine = "与设备上已装的应用冲突（签名不同）：要先卸载旧包才能装——卸载会清掉存档，请先备份",
-            installIncompatibleLine = "与这台设备不兼容，或与已装包的签名不一致：覆盖升级要同一签名，先卸载旧包会清掉存档，请先备份",
-            installInvalidLine = "安装包无效或已损坏：回游戏里重新下载一次再装",
-            installStorageLine = "存储空间不足：请腾出一些空间后再试",
-            installTimeoutLine = "安装超时：请再试一次",
+            installSessionOpenFailedFormat = "无法启动系统安装程序：{0}",
+            installConfirmOpenFailedFormat = "无法打开系统安装确认页面（{0}），点击此通知可以重试。",
+            installPathInvalidLine = "找不到更新文件，或文件名称无效。请返回游戏重新下载。",
+            installBlockedLine = "系统或设备管理策略阻止了安装。请检查设备管理设置或安全软件是否限制了安装。",
+            installConflictLine = "安装包与设备上已有应用的签名不一致。若要卸载旧版本再安装，请注意：卸载会删除存档，请先备份。",
+            installIncompatibleLine = "此安装包与设备不兼容，或签名与已安装版本不一致。覆盖安装要求签名相同；若先卸载旧版本，存档也会被删除，请先备份。",
+            installInvalidLine = "安装文件无效或已损坏。请返回游戏重新下载后再安装。",
+            installStorageLine = "手机存储空间不足。请清理空间后重试。",
+            installTimeoutLine = "安装等待时间过长，请重试。",
             installGenericFailedFormat = "原因不明（错误码 {0}）",
-            installSystemMessageFormat = "{0}（系统原话：{1}）",
+            installSystemMessageFormat = "{0}（系统提示：{1}）",
         )
 
         /** English：结构与 [ZH] 逐条同形（同样几行、同样几个读数），措辞另写，不抄中文。 */
@@ -597,13 +600,16 @@ data class UpdateCopy(
             lang = SettingsLanguage.EN,
             apkLabel = "new version",
             assetsLabel = "data pack",
+            modPatchLabel = "patch",
             justNow = "just now",
             minutesAgoFormat = "{0} minutes ago",
             hoursAgoFormat = "{0} hours ago",
             daysAgoFormat = "{0} days ago",
             problemSeparator = "; ",
             checkingLabel = "Checking for updates...",
-            reminderRestorePhrase = "changed your mind? Turn update reminders back on in the Startup card of Settings",
+            reminderRestorePhrase =
+                "If you want reminders again later, turn update reminders back on in the Startup " +
+                    "section of Settings",
             cellularConfirmBodyFormat =
                 "This device is on mobile data, not Wi-Fi. The {0} download is {1} and will count " +
                     "against the mobile data allowance. If interrupted, the completed portion is retained " +
@@ -615,8 +621,8 @@ data class UpdateCopy(
             offerAssetsLineFormat = "A new data pack is available: {0}{1} to download; " +
                 "applied automatically on the next game launch",
             offerAssetsOnlyExplainerLine =
-                "The installed application is already up to date ({0}). This update concerns the separately " +
-                    "distributed game data (scripts and graphics); reinstallation is not required.",
+                "The app you have installed is already the latest version ({0}). This update contains " +
+                    "only game data, such as scripts and images; you do not need to reinstall the app.",
             offerCellularLine = "Wi-Fi is not connected: continuing will use mobile data and requires confirmation",
             offerNoteLineFormat = "Release notes: {0}",
             offerExpandLabel = "View details",
@@ -625,7 +631,8 @@ data class UpdateCopy(
                 "{0} entries in the release information could not be parsed by this build; " +
                     "processing continued with the remaining entries. See Technical details for the full report.",
             skippedToastFormat = "This version will not be reported again; newer versions still will be. {0}.",
-            skippedNoteFormat = "Update reminders for version {0} are silenced; newer versions still remind you, {1}",
+            skippedNoteFormat = "Update reminders for version {0} are silenced. Newer versions still " +
+                "remind you. {1}",
             checkBusyFormat = "{0} - one check at a time; wait for this result before tapping again, tapping more is not faster.",
             notificationRationaleFormat =
                 "This update requires a {0} download and typically takes several tens of minutes. " +
@@ -633,15 +640,15 @@ data class UpdateCopy(
                     "notice are shown in the notification bar, so this screen may be left. " +
                     "The download also proceeds without permission, but progress will not appear there.",
             noBuiltInMirrorLine =
-                "This build has no update source built in (the addresses were not passed when it was packaged), " +
-                    "so the whole automatic update path is off - this is not a problem with your network.",
-            allMirrorsFailedPhrase = "no update source could be reached",
-            checkFailedFormat = "{0} update sources are configured and none of them answered this time ({1}). " +
-                "Check again once the network is back.",
+                "This build has no update address configured, so it cannot check for or download " +
+                    "updates automatically. This is not a problem with your network.",
+            allMirrorsFailedPhrase = "no update address could be reached",
+            checkFailedFormat = "{0} update addresses are configured and none of them answered this " +
+                "time ({1}). Check your network and try again in a while.",
             checkCrashedFormat = "The update check hit an unexpected error ({0}); the game is unaffected, try again later",
             upToDateFormat = "You are already on the latest version",
-            techExpandLabel = "Show technical details",
-            techCollapseLabel = "Hide technical details",
+            techExpandLabel = "Show technical information",
+            techCollapseLabel = "Hide technical information",
             canCheckFormat = "{0} update addresses are set up and new versions are looked for automatically; {1}",
             canCheckAutoTail = "when one turns up it asks you in a dialog first and never downloads by itself.",
             canCheckManualTail = "but you switched automatic checks off in Settings, so nothing is looked for " +
@@ -665,16 +672,17 @@ data class UpdateCopy(
                 "An update package has been downloaded and is waiting to be installed; " +
                     "tap \"Install downloaded update\" below to install it.",
             installStagedApk = "Install downloaded update",
-            techAddressNoneLine = "Update addresses: none built in",
+            techAddressNoneLine = "Update addresses: not configured",
             techAddressLineFormat = "{0} update addresses, preferred {1}",
-            techVersionsLineFormat = "On this device: app version {0}, data version {1} on disk",
-            techLastSuccessLineFormat = "Last successful check reading {0}",
+            techVersionsLineFormat = "App version: {0} · Current game data version: {1}",
+            techLastSuccessLineFormat = "Last successful check: {0}",
             techNeverSucceededLine = "No check has got through yet",
-            techAttemptLineFormat = "Last attempt (failures included) reading {0}, result marker {1}",
-            techOutcomeLineFormat = "Last check result marker {0}",
+            techAttemptLineFormat = "Last check: {0} · Result: {1}",
+            techOutcomeLineFormat = "Last check result: {0}",
             techDroppedNotesLineFormat = "({0} further original lines were not stored here)",
             techDataArtifactLineFormat =
-                "Data channel choice: the last check used {0}; the data on disk {1}; packages offered this time: {2}",
+                "Game data update method: last time it used {0}; the data on this device {1}; " +
+                    "packages offered this time: {2}",
             dataKindBlockDelta = "the block-level update",
             dataKindFileDelta = "the file-level update",
             dataKindFull = "the full data pack",
@@ -683,9 +691,11 @@ data class UpdateCopy(
             dataDiskUntrusted = "is not trusted",
             dataItemsNone = "none",
             techRejectedFallbackLineFormat =
-            "The version {0} data pack failed verification and was rejected; this time fetching {1} instead",
+                "The game data downloaded last time (version {0}) did not pass verification; " +
+                    "this time it will fetch {1} instead",
             techRejectedSkipLineFormat =
-            "The version {0} data pack failed verification and was rejected; holding off on the data pack this time",
+                "The game data downloaded last time (version {0}) did not pass verification; " +
+                    "no new data will be fetched this time",
             dialogOfferTitle = "Update available",
             dialogOfferAssetsTitle = "Game data update available",
             dialogDeclineButton = "Not now",
@@ -709,17 +719,18 @@ data class UpdateCopy(
             durationHoursFormat = "about {0} hr",
             durationHoursMinutesFormat = "about {0} hr {1} min",
             stallRestartLine =
-                "The part that just came down could not be stitched on, so it is being fetched a second time " +
-                    "(you did not do anything, no need to reopen this)",
+                "The part that just came down could not be reused, so it is being downloaded again. " +
+                    "You do not need to restart the game or do anything manually",
             stallSwitchLine =
-                "This update address has been quiet for a while, so it is probably moving on to the next one " +
-                    "to keep trying (what already came down is kept)",
+                "The current update address is not responding, so other addresses are being tried " +
+                    "(what already came down is kept)",
             stallWaitLine =
-                "Nothing new has come in for a moment: it is probably waiting before continuing, it may also be " +
-                    "trying another address, or re-reading on this phone what already came down (no need to reopen this)",
+                "No new download progress for a while: the app is waiting for the server, trying " +
+                    "another address, or checking the files already downloaded " +
+                    "(no need to restart the game)",
             stallNoByteLine =
-                "Nothing has arrived yet: it is still reaching the update address, it may take a little while " +
-                    "before anything moves (no need to reopen this)",
+                "Nothing has arrived yet: it is still connecting to the update address, please wait " +
+                    "a moment (no need to restart the game)",
             startedNotifyLine =
                 "The download has started, progress shows in the notification bar; you can leave this game screen",
             startedNoNotifyLine =
@@ -749,14 +760,17 @@ data class UpdateCopy(
             settingsRetryLabelFormat =
                 "Finish the {0} that did not come down (continues from where it stopped, nothing starts over)",
             actionUnknownLine =
-                "try again in a little while; if it stalls every time, wait for the next release and keep playing meanwhile",
+                "try again in a little while; if it fails several times, wait for the next update, " +
+                    "which does not stop you playing the current version",
             actionAllSourcesLine =
                 "several update addresses failed one after another: try again in a while, what already came down is " +
                     "kept; if it still fails, wait for the next release",
             actionSpaceLine =
                 "this phone does not have enough room left: clear out apps or photos and videos you do not need, then " +
                     "try again; the part already downloaded stays",
-            actionNetworkLine = "the connection wobbled: try again in a minute or two, what already came down is not lost",
+            actionNetworkLine =
+                "the network connection dropped: try again in a minute or two, what already came " +
+                    "down is not lost",
             actionHttpStatusLine =
                 "the update side is not taking work right now (probably busy): try again in ten or fifteen minutes, no " +
                     "need to start over",
@@ -764,14 +778,14 @@ data class UpdateCopy(
                 "that file is not on this update address at the moment: wait a bit and try another address, or just " +
                     "wait for the next release",
             actionPlainHttpLine =
-                "the address this was pointed at tried to take an unsafe route and it was already dodged: switch " +
-                    "networks (your home Wi-Fi, for example) and try again",
+                "the download address redirected to an insecure connection, so the app stopped the " +
+                    "download to protect your data: switch networks and try again",
             actionDigestLine =
-                "what came down was not the same file that went out, so it was thrown away: trying it yourself rarely " +
-                    "helps here, waiting for the next release is the surest fix",
+                "the downloaded file did not match the file the publisher provided, so it was " +
+                    "deleted: wait for the developer to publish it again before updating",
             actionOversizeLine =
-                "the update address sent far more than the size it promised, so it was stopped: the file on that " +
-                    "address is broken, wait for the next release",
+                "the download went over the allowed size, so the app stopped it: the file on this " +
+                    "update address may be faulty, wait for the developer to publish it again",
             actionLocalIoLine =
                 "reading or writing files on this phone did not go through: restart the phone and try again; if it " +
                     "keeps happening, use a file manager to clear the old update files out of the download folder",
@@ -781,6 +795,9 @@ data class UpdateCopy(
             channelResultName = "Update download alerts",
             apkReadyTitle = "The update file is ready",
             assetsReadyTitle = "The data pack is in place",
+            modPatchReadyTitle = "The patch has been applied",
+            modPatchDoneText = "Patch applied: running mods switch over at the next turn",
+            modPatchFailedText = "The patch could not be applied; everything is left as it was. See logs",
             assetsRegisterFailedTitle = "The data pack could not be written down for the next start",
             assetsRegisterProblemLine = "it came all the way down but did not get written down as the pack to apply at next start",
             cancelledNotifyTitle = "Download cancelled",
@@ -809,18 +826,19 @@ data class UpdateCopy(
             installCancelledLine = "You cancelled the install. The update file is kept; tap this notification to install it again.",
             installFailedTitle = "The update did not install",
             installFailedBodyFormat = "The install failed: {0}",
-            installSessionOpenFailedFormat = "The install could not get started: {0}",
+            installSessionOpenFailedFormat = "The system installer could not be started: {0}",
             installConfirmOpenFailedFormat =
-                "The install could not get started: the confirmation prompt did not come up ({0}); " +
+                "The system's install confirmation page did not open ({0}); " +
                     "tap this notification to try again",
             installPathInvalidLine =
-                "The update file is not in the update folder or its name is invalid: " +
+                "The update file cannot be found, or its name is invalid: " +
                     "go back into the game and download it again",
             installBlockedLine =
                 "The system or a device policy stopped the install: check whether a device-management or security app is in the way",
             installConflictLine =
-                "It clashes with the app already installed on this device (different signatures): the old package has to be " +
-                    "removed first, and removing it clears your saves - back them up before you do",
+                "The update package's signature does not match the app already on this device: if " +
+                    "you uninstall the old version first, note that uninstalling deletes your " +
+                    "saves - back them up before you do",
             installIncompatibleLine =
                 "It does not fit this device, or its signature does not match the installed app: an in-place update needs " +
                     "the same signature; removing the old package clears your saves, so back them up first",
@@ -836,13 +854,15 @@ data class UpdateCopy(
             lang = SettingsLanguage.JA,
             apkLabel = "新しいアプリ",
             assetsLabel = "データパック",
+            modPatchLabel = "修正パッチ",
             justNow = "たった今",
             minutesAgoFormat = "{0} 分前",
             hoursAgoFormat = "{0} 時間前",
             daysAgoFormat = "{0} 日前",
             problemSeparator = "；",
             checkingLabel = "更新を確認しています…",
-            reminderRestorePhrase = "気が変わったら設定の「起動」で更新通知を元に戻せます",
+            reminderRestorePhrase =
+                "あとで通知を再び受け取りたくなったら、設定ページの「起動」欄で復元できます",
             cellularConfirmBodyFormat =
                 "現在は Wi-Fi ではなくモバイルデータ通信です。今回の「{0}」は {1} の取得が必要で、" +
                     "通信量に計上されます。取得が中断された場合、取得済みの部分は保持され、" +
@@ -853,15 +873,15 @@ data class UpdateCopy(
             offerDeltaMarker = "（変更部分のみを含み、データ全体より大幅に小さくなります）",
             offerAssetsLineFormat = "新しいデータパックがあります。{0}{1} を取得し、次回のゲーム起動時に自動で適用されます",
             offerAssetsOnlyExplainerLine =
-                "インストール済みのアプリはすでに最新版です（{0}）。今回の更新対象は、アプリとは別に配布される" +
-                    "ゲームデータ（スクリプトおよび画像）であり、アプリの再インストールは不要です。",
+                "インストール済みのアプリはすでに最新版です（{0}）。今回の更新はゲームデータのみ" +
+                    "（スクリプトや画像など）で、アプリの再インストールは不要です。",
             offerCellularLine = "Wi-Fi に接続していません：続行するとモバイルデータ通信を使用し、追加の確認が必要です",
             offerNoteLineFormat = "更新内容：{0}",
             offerExpandLabel = "詳細を見る",
             offerExpandCountFormat = "{0}（配布側から {1} 件の通知事項）",
             warningsNoteFormat =
                 "配布側の更新情報に、このビルドが解析できない形式が {0} 件ありました。" +
-                    "解析可能な情報のみで処理を続行しました。詳細は「技術詳細」をご確認ください。",
+                    "解析可能な情報のみで処理を続行しました。詳細は「技術情報」をご確認ください。",
             skippedToastFormat = "このバージョンは次回から通知しません。より新しいバージョンは引き続き通知します。{0}。",
             skippedNoteFormat = "バージョン {0} の自動通知をスキップ中です。新しいバージョンは通常どおり通知します。{1}",
             checkBusyFormat = "{0}、確認は一度に1本だけです。結果が出てから押してください。連打しても早くは終わりません。",
@@ -871,13 +891,14 @@ data class UpdateCopy(
                     "この画面を離れることができます。許可しない場合も取得は可能ですが、" +
                     "通知バーには進捗が表示されません。",
             noBuiltInMirrorLine =
-                "このビルドには更新先が組み込まれていません（作成時に更新先を渡さなかったため）、自動更新の経路は全区間オフです——通信環境の問題ではありません。",
+                "このビルドには更新先が設定されていないため、更新の自動確認も取得もできません。" +
+                    "通信環境の問題ではありません。",
             allMirrorsFailedPhrase = "すべての更新先に接続できませんでした",
             checkFailedFormat = "更新先を {0} 件設定していますが、今回は1件も接続できませんでした（{1}）。通信が回復したらもう一度確認してください。",
             checkCrashedFormat = "更新の確認で予期しないエラーがありました（{0}）。ゲームは影響を受けません。あとでもう一度お試しください",
             upToDateFormat = "すでに最新版です",
-            techExpandLabel = "技術詳細を見る",
-            techCollapseLabel = "技術詳細を閉じる",
+            techExpandLabel = "技術情報を見る",
+            techCollapseLabel = "技術情報を閉じる",
             canCheckFormat = "更新先が {0} 件あり、新しい版は自動で探します；{1}",
             canCheckAutoTail = "見つかってもまず確認が出るため、勝手に取得することはありません。",
             canCheckManualTail = "ただし設定ページで自動確認をオフにしているので、「いま更新を確認」を押したときだけ調べます。",
@@ -886,7 +907,7 @@ data class UpdateCopy(
             checkOkLineFormat = "{0}。確認は完了し、更新先への接続は正常です。対応が必要な事項はありません。",
             checkOkNotesLineFormat = "{0}。確認は完了し、更新先への接続は正常です；{1}",
             checkUnreachableLineFormat =
-                "{0}：更新先 {1} 件のいずれにも接続できませんでした。回線の復旧後に自動的に再確認します（詳細は技術詳細に記載されています）。",
+                "{0}：更新先 {1} 件のいずれにも接続できませんでした。回線の復旧後に自動的に再確認します（詳細は技術情報に記載されています）。",
             checkNoMirrorLineFormat = "{0}：このバージョンには利用可能な更新先がありません。通信環境とは関係ありません。",
             checkCrashedLineFormat =
                 "{0}：確認の実行中に予期しないエラーが発生しました。ゲームへの影響はなく、次回の確認は予定どおり実行されます。",
@@ -897,15 +918,16 @@ data class UpdateCopy(
             stagedApkLine =
                 "更新パックをダウンロード済みで、インストール待ちです。下の「ダウンロード済みの更新をインストール」からインストールできます。",
             installStagedApk = "ダウンロード済みの更新をインストール",
-            techAddressNoneLine = "更新先：組み込まれていません",
+            techAddressNoneLine = "更新先：設定されていません",
             techAddressLineFormat = "更新先 {0} 件、第一候補 {1}",
-            techVersionsLineFormat = "この端末のアプリ版 {0}、ディスク上のデータ版 {1}",
-            techLastSuccessLineFormat = "前回成功時刻の生读数 {0}",
+            techVersionsLineFormat = "アプリの版：{0} · 現在のゲームデータ版：{1}",
+            techLastSuccessLineFormat = "前回の成功確認時刻：{0}",
             techNeverSucceededLine = "一度も正常に確認できていません",
-            techAttemptLineFormat = "前回試行（失敗を含む）の生读数 {0}、結果マーク {1}",
-            techOutcomeLineFormat = "前回確認の結果マーク {0}",
+            techAttemptLineFormat = "前回の確認時刻：{0} · 結果：{1}",
+            techOutcomeLineFormat = "前回の確認結果：{0}",
             techDroppedNotesLineFormat = "（残り {0} 件の原文はここに保存されていません）",
-            techDataArtifactLineFormat = "データチャンネルの選択：前回の確認では{0}を使い、ディスク上のデータは{1}；今回の配布パッケージ：{2}",
+            techDataArtifactLineFormat =
+                "ゲームデータの更新方法：前回は{0}を使い、本機のデータ状態は{1}；今回の更新パッケージ：{2}",
             dataKindBlockDelta = "ブロック単位の差分",
             dataKindFileDelta = "ファイル単位の差分",
             dataKindFull = "全量データパック",
@@ -914,9 +936,11 @@ data class UpdateCopy(
             dataDiskUntrusted = "信頼できません",
             dataItemsNone = "1つもありません",
             techRejectedFallbackLineFormat =
-            "バージョン{0}のデータパックは前回、検証に失敗して拒否されたため、今回は{1}を取得します",
+                "前回ダウンロードしたゲームデータ（バージョン {0}）は検証を通過しなかったため、" +
+                    "今回は{1}を取得します",
             techRejectedSkipLineFormat =
-            "バージョン{0}のデータパックは前回、検証に失敗して拒否されたため、今回はデータパックを見送ります",
+                "前回ダウンロードしたゲームデータ（バージョン {0}）は検証を通過しなかったため、" +
+                    "今回は新しいデータの取得を見送ります",
             dialogOfferTitle = "利用可能な更新があります",
             dialogOfferAssetsTitle = "ゲームデータの更新があります",
             dialogDeclineButton = "今回は見送る",
@@ -940,14 +964,16 @@ data class UpdateCopy(
             durationHoursFormat = "約 {0} 時間",
             durationHoursMinutesFormat = "約 {0} 時間 {1} 分",
             stallRestartLine =
-                "さきほど取得した部分を続けられなくなったため、とり直し中です（あなたが何かしたわけではありません、開き直さなくて大丈夫です）",
+                "さきほど取得した部分を続けられなくなったため、ダウンロードをやり直しています。" +
+                    "ゲームの再起動や手動の操作は不要です",
             stallSwitchLine =
                 "この更新先からしばらく何も届いていません。別の更新先に切り替えて試しているところです（取得済み部分は残っています）",
             stallWaitLine =
-                "新しい内容がしばらく届いていません：ひと休みしてから続くことが多半です。別の更新先を試している可能性、" +
-                    "この端末で取得済み部分を読み直している可能性もあります（開き直さなくて大丈夫です）",
+                "しばらく新しい進捗がありません。アプリはサーバーの応答を待つか、別の更新先を試すか、" +
+                    "取得済みのファイルを確認しています。ゲームの再起動は不要です",
             stallNoByteLine =
-                "まだ一内容も届いていません：更新先に接続中で、動き出すまで少し時間がかかることがあります（開き直さなくて大丈夫です）",
+                "まだダウンロード内容が届いていません。更新先に接続中ですのでもう少しお待ちください。" +
+                    "ゲームの再起動は不要です",
             startedNotifyLine = "ダウンロードを始めました。進み具合は通知バーに出ますので、このゲーム画面を離れて構いません",
             startedNoNotifyLine =
                 "ダウンロードを始めました。通知が許可されていないため、通知バーに進み具合と完了の案内は出ません" +
@@ -973,21 +999,28 @@ data class UpdateCopy(
             retryEntryNotifyLine = "この通知を押してもう一度試せます",
             retryEntryGameLine = "ゲームに戻って「ダウンロード」をもう一度押すと、切れた場所から続きます",
             settingsRetryLabelFormat = "とりかけの「{0}」を最後まで取得する（切れた場所から続き、とり直しにはなりません）",
-            actionUnknownLine = "少しおいてもう一度お試しください。毎回同じところで止まる場合は次回の配布を待ち、ゲームはそのまま遊べます",
+            actionUnknownLine =
+                "少しおいてもう一度お試しください。何度も失敗する場合は次回の更新を待っても構いません。" +
+                    "今のバージョンを遊ぶことには影響しません",
             actionAllSourcesLine =
                 "複数の更新先が続けて取得できませんでした：少しおいてもう一度お試しください。取得済み部分は残ります。" +
                     "それでもだめなら次回の配布をお待ちください",
             actionSpaceLine =
                 "この端末の空き容量が足りません：使わないアプリや写真・動画を整理して空きを作ってから再度お試しください。" +
                     "取得済みの続きは残っています",
-            actionNetworkLine = "通信が不安定でした：1〜2 分おいてもう一度お試しください。取得済み部分は無駄になりません",
+            actionNetworkLine =
+                "ネットワーク接続が切れました：1〜2 分おいてもう一度お試しください。取得済み部分は失われません",
             actionHttpStatusLine = "更新側がしばらく対応していません（混雑していることが多いです）：10 数分おいてもう一度お試しください。とり直しは不要です",
             actionMissingLine = "この更新先ではいまそのファイルが見つかりません：少しおいて別の更新先で試すか、次回の配布をお待ちください",
             actionPlainHttpLine =
-                "指定された更新先が安全でない経路に曲がろうとしたため、自動で避けています。通信手段を変えて（ご家庭の Wi-Fi など）もう一度お試しください",
+                "ダウンロード先が安全でない接続に切り替わったため、アプリはデータを保護するために" +
+                    "ダウンロードを停止しました。通信環境を変えてもう一度お試しください",
             actionDigestLine =
-                "届いたものが送り出されたものと同じでなかったため破棄しました。自分で再試行しても直ることが少ないため、次回の配布を待つのが確実です",
-            actionOversizeLine = "更新先から約束より大幅に大きい内容が届いたため中止しました。その更新先のファイルは壊れています。次回の配布をお待ちください",
+                "ダウンロードしたファイルが公開者から提供されたものと一致しなかったため、今回の内容は" +
+                    "削除されました。開発者が再公開してから更新することをおすすめします",
+            actionOversizeLine =
+                "ダウンロード内容が許可されたサイズを超えたため、アプリはダウンロードを停止しました。" +
+                    "この更新先のファイルに問題がある可能性があります。開発者の再公開をお待ちください",
             actionLocalIoLine =
                 "この端末でのファイルの読み書きが通りませんでした：端末を再起動してからもう一度お試しください。繰り返す場合は" +
                     "ファイルマネージャーでダウンロードフォルダ内の古い更新ファイルを消してください",
@@ -997,6 +1030,9 @@ data class UpdateCopy(
             channelResultName = "更新ダウンロードの結果",
             apkReadyTitle = "更新ファイルの準備ができました",
             assetsReadyTitle = "データパックの用意ができました",
+            modPatchReadyTitle = "修正パッチを適用しました",
+            modPatchDoneText = "パッチ適用済み：実行中の Mod は次のターンで自動的に入れ替わります",
+            modPatchFailedText = "パッチを適用できませんでした。何も変更されていません。詳細はログを参照",
             assetsRegisterFailedTitle = "データパックを次回適用として記録できませんでした",
             assetsRegisterProblemLine = "取得は最後まで済みました。ただし次回起動時に適用するものとして記録できませんでした",
             cancelledNotifyTitle = "ダウンロードをやめました",
@@ -1025,16 +1061,19 @@ data class UpdateCopy(
             installCancelledLine = "インストールをキャンセルしました。更新ファイルはそのまま残っています。この通知を押してもう一度インストールできます",
             installFailedTitle = "更新のインストールに失敗しました",
             installFailedBodyFormat = "インストールに失敗しました：{0}",
-            installSessionOpenFailedFormat = "インストールを開始できませんでした：{0}",
+            installSessionOpenFailedFormat = "システムのインストーラーを起動できませんでした：{0}",
             installConfirmOpenFailedFormat =
-                "インストールを開始できませんでした：確認の画面を開けませんでした（{0}）。この通知を押すとやり直せます",
+                "システムのインストール確認画面を開けませんでした（{0}）。" +
+                    "この通知を押すと再試行できます",
             installPathInvalidLine =
-                "インストールするファイルが更新フォルダーにないか、名前が正しくありません：ゲームに戻ってダウンロードし直してください",
+                "更新ファイルが見つからないか、名前が正しくありません。" +
+                    "ゲームに戻ってダウンロードし直してください",
             installBlockedLine =
                 "システムまたは端末の決まりでインストールが止められました：端末管理アプリやセキュリティアプリが妨害していないか確認してください",
             installConflictLine =
-                "この端末に既に入っているアプリと衝突します（署名が違うため）：先に古いものを削除する必要がありますが、" +
-                    "削除するとセーブデータが消えます。先にバックアップしてください",
+                "このインストールパッケージと端末内のアプリは署名が一致しません。古いバージョンを" +
+                    "アンインストールしてからインストールする場合は、アンインストールでセーブデータが" +
+                    "削除される点にご注意ください。先にバックアップしてください",
             installIncompatibleLine =
                 "この端末と適合しないか、既に入っているアプリと署名が一致しません：上書き更新には同じ署名が必要です。" +
                     "古いものを削除するとセーブデータが消えるため、先にバックアップしてください",

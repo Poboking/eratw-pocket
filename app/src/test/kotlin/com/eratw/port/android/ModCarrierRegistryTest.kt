@@ -43,6 +43,7 @@ class ModCarrierRegistryTest {
 
     @Test
     fun `名单非空且 packageId 与载体声明常量一致`() {
+        assumeBuiltinCarriers()
         val providers = ModCarrierRegistry.providers(gameRootWithoutMarkers())
         assertTrue("注册表不许是空表（空表 = B② 等于没落）", providers.isNotEmpty())
         for ((packageId, mod) in providers) {
@@ -50,28 +51,28 @@ class ModCarrierRegistryTest {
             assertTrue("载体实例不许为 null（Pair 第二位）", mod != null)
         }
         assertTrue(
-            "eratw.family 载体必须在册（:mod-family 的 F1 载体是第一个登记项）",
+            "eratw.family 载体必须在册（:samples:family 的 F1 载体是第一个登记项）",
             providers.any { it.first == FamilyDeclarations.PACKAGE_ID },
         )
         assertTrue(
-            "eratw.memory 载体必须在册（:mod-memory 的 M9-1 记忆 Mod 参考实现）",
+            "eratw.memory 载体必须在册（:samples:memory 的 M9-1 记忆 Mod 参考实现）",
             providers.any { it.first == MemoryDeclarations.PACKAGE_ID },
         )
-        // M10-1：Living World Demo 四载体（eratw.lw.*，全部定义在 :mod-livingworld 一个模块内）。
+        // M10-1：Living World Demo 四载体（eratw.lw.*，全部定义在 :samples:livingworld 一个模块内）。
         assertTrue(
-            "eratw.lw.character 载体必须在册（:mod-livingworld 的角色 Mod）",
+            "eratw.lw.character 载体必须在册（:samples:livingworld 的角色 Mod）",
             providers.any { it.first == CharacterDeclarations.PACKAGE_ID },
         )
         assertTrue(
-            "eratw.lw.relationship 载体必须在册（:mod-livingworld 的关系 Mod）",
+            "eratw.lw.relationship 载体必须在册（:samples:livingworld 的关系 Mod）",
             providers.any { it.first == RelationshipDeclarations.PACKAGE_ID },
         )
         assertTrue(
-            "eratw.lw.memory 载体必须在册（:mod-livingworld 的 Living World 记忆 Mod）",
+            "eratw.lw.memory 载体必须在册（:samples:livingworld 的 Living World 记忆 Mod）",
             providers.any { it.first == LwMemoryDeclarations.PACKAGE_ID },
         )
         assertTrue(
-            "eratw.lw.event 载体必须在册（:mod-livingworld 的社交事件 Mod）",
+            "eratw.lw.event 载体必须在册（:samples:livingworld 的社交事件 Mod）",
             providers.any { it.first == EventDeclarations.PACKAGE_ID },
         )
     }
@@ -89,6 +90,7 @@ class ModCarrierRegistryTest {
 
     @Test
     fun `停用标记生效 该载体连实例都不建`() {
+        assumeBuiltinCarriers()
         val root = File(System.getProperty("java.io.tmpdir"), "eratw-modcarrier-off-${System.nanoTime()}")
         val rt2Dir = ModEnablement.rt2Dir(root)
         try {

@@ -40,8 +40,17 @@ class ModLifecycleWireSentinelTest {
             host.contains("session.beginHost.onNewGameStartedHook = { modRuntimeSession?.notifyNewGame() }"),
         )
         assertTrue(
+            "必须定义读档通知钩子",
+            host.contains("session.beginHost.onSaveLoadedHook = {"),
+        )
+        // 读档钩子在 ASYNC-C 起还顺带 bumpAsyncGeneration，故不能钉单行字面量；
+        // 只钉「onSaveLoadedHook 的 lambda 体内确有 notifySaveLoaded 转发」。
+        val saveHookAt = host.indexOf("session.beginHost.onSaveLoadedHook = {")
+        assertTrue("必须定义 onSaveLoadedHook", saveHookAt >= 0)
+        val saveHookEnd = host.indexOf("}", saveHookAt)
+        assertTrue(
             "读档通知必须转发到 modRuntimeSession.notifySaveLoaded",
-            host.contains("session.beginHost.onSaveLoadedHook = { modRuntimeSession?.notifySaveLoaded() }"),
+            saveHookEnd > saveHookAt && host.substring(saveHookAt, saveHookEnd).contains("notifySaveLoaded()"),
         )
         // 接线必须排在 attach 之后：两个 lambda 读的是 modRuntimeSession 字段的**当前值**
         // （赋值后立即执行也不会早，但装配顺序错了会把 null 缓进去）。

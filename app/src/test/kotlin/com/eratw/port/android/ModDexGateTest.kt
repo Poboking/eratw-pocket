@@ -17,11 +17,13 @@ import org.junit.Test
  *
  * 1. `verdict` 三态：未声明 ⇒ `AllowedUndeclared`；声明值 ≤ 引擎 API ⇒ `Allowed`；
  *    声明值 > 引擎 API ⇒ `Rejected`（理由里两个版本号都在）；
- * 2. 判据是**单调增**的：surface 只会往后加，所以「更旧」永远放行，没有「查兼容表再拒」的第二真源
- *    ——compat 表只补拒绝文案，表里缺行 / 有坏行 / 整表为空，判定结果逐条不变；
+ * 2. 判据是**单调增**的：surface 只会往后加，所以「更旧」永远放行；
+ *    compat 表只做**单向收紧**——主判据放行后，表登记「这层 surface 自更高引擎起才提供」即拒载
+ *    （闸 2），表为空 / 缺行 / 坏行 / 读失败一律不参与判定，放行结论逐位不变；
  * 3. compat 表解析：注释 / 空行跳过、坏行计数但不抛、重复 surface 后值覆盖；
  * 4. 信任标记：`<rt2>/<packageId>.trusted` 存在即信任，包名形态闸复用 `ModEnablement`（不越界）；
- * 5. 一键总闸：缺省 **关**（`DEFAULT_MOD_DEX_LOADER = false`）、键名独立、读写回环；
+ * 5. 一键总闸：缺省 **开**（`DEFAULT_MOD_DEX_LOADER = true`，2026-12-01 主人裁定翻闸）、键名独立、
+ *    读写回环；翻闸本体另见 [ModDexGateFlipTest]；
  * 6. `eratw-pack.json` 的可选 `compiledSurface`：合法值原样解析；缺席 / 坏值只丢本字段，不连坐
  *    version / minApi（口径与 `minApi` / `resources` 相反，ADR-013 D2）。
  *
@@ -60,6 +62,11 @@ class ModDexGateTest {
         assertTrue("理由里要同时出现包编译期 surface 与当前引擎 API：$reason", reason.contains("18"))
         assertTrue("理由里要同时出现包编译期 surface 与当前引擎 API：$reason", reason.contains("17"))
         assertTrue("要能上诊断日志看懂处置方向：$reason", reason.contains("需要更新引擎"))
+        assertEquals(
+            "闸 1 的要求面 = 包编译期 surface（装载侧据此投影「引擎太旧」给玩家）",
+            18,
+            (verdict as ModDexGate.Verdict.Rejected).requiredApi,
+        )
     }
 
     @Test
@@ -72,7 +79,7 @@ class ModDexGateTest {
     }
 
     // ------------------------------------------------------------------
-    // 2. compat 表只是信息、不是第二真源
+    // 2. compat 表闸（只能收紧）：拒绝文案后缀 + 闸 2 的拒载判定
     // ------------------------------------------------------------------
 
     @Test
@@ -87,6 +94,95 @@ class ModDexGateTest {
         val plain = (withoutTable as ModDexGate.Verdict.Rejected).reason
         assertTrue("缺少降级提示：$hinted", hinted.contains("自引擎 v19 起提供"))
         assertTrue("提示必须追加在主判据之后：$hinted", hinted.startsWith(plain))
+    }
+
+    @Test
+    fun `闸二 表登记的起供版本高于引擎——主判据放行也拒载且理由带 surface 与两侧版本`() {
+        // 表说「surface 5 要 v99 起」：主判据 5 <= 20 放行，但登记面说这层作者面在 v20 上用不了。
+        val compat = ModDexGate.loadCompatTable("5\t99\n")
+        val verdict = ModDexGate.verdict(metaOf(compiledSurface = 5), engineApiVersion = 20, compat)
+
+        assertTrue("登记面够不着 ⇒ fail-closed 拒载，实际 $verdict", verdict is ModDexGate.Verdict.Rejected)
+        assertFalse("拒载不许放行", verdict.isAllowed)
+        val reason = (verdict as ModDexGate.Verdict.Rejected).reason
+        assertTrue("理由要点名包编译期的 surface：$reason", reason.contains("surface v5"))
+        assertTrue("理由要点包包要求的引擎版本：$reason", reason.contains("v99"))
+        assertTrue("理由要点名当前引擎版本：$reason", reason.contains("v20"))
+        assertTrue("理由要一眼看出是 compat 登记面拒的：$reason", reason.contains("compat 表登记"))
+        assertEquals(
+            "闸 2 的要求面 = 表登记的起供版本（不是包编译期 surface），装载侧据此填版本缺口",
+            99,
+            (verdict as ModDexGate.Verdict.Rejected).requiredApi,
+        )
+    }
+
+    @Test
+    fun `闸二 表登记的起供版本不高于引擎——不拒（表只能收紧、不能凭空多拒）`() {
+        val compat = ModDexGate.loadCompatTable("5\t20\n")
+        assertEquals(
+            "引擎 v20 恰好够着表登记的 v20 ⇒ 维持主判据放行",
+            ModDexGate.Verdict.Allowed,
+            ModDexGate.verdict(metaOf(compiledSurface = 5), 20, compat),
+        )
+        assertEquals(
+            "引擎比表登记的更新 ⇒ 同样放行",
+            ModDexGate.Verdict.Allowed,
+            ModDexGate.verdict(metaOf(compiledSurface = 5), 21, compat),
+        )
+    }
+
+    @Test
+    fun `闸二 未登记空表坏行读失败——判定与接线该表之前逐位一致`() {
+        val others = listOf(
+            "空表" to ModDexGate.SurfaceCompat.EMPTY,
+            "只登记了别的 surface" to ModDexGate.loadCompatTable("18\t99\n"),
+            "坏行表（无合法行）" to ModDexGate.loadCompatTable("5\nnot-a-number\t3\n-1\t2\n"),
+            "读失败降级" to ModCompatTable.load { throw java.io.FileNotFoundException("assets") },
+            "资产缺失降级" to ModCompatTable.load { null },
+        )
+        for ((label, compat) in others) {
+            for (engine in listOf(0, 5, 20)) {
+                assertEquals(
+                    "$label：surface 5 / engine $engine 必须与空表逐位一致",
+                    ModDexGate.verdict(metaOf(compiledSurface = 5), engine),
+                    ModDexGate.verdict(metaOf(compiledSurface = 5), engine, compat),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `闸二 真资产恒等表——全矩阵判定与空表逐位一致（反向证明不多拒不少拒）`() {
+        // 反向证明：随 APK 打包的表是恒等映射（surface N 自引擎 vN 起），所以闸 2 在真资产上
+        // 必须与主判据同结论——放行集合逐值不变，拒绝只可能来自主判据。
+        val real = ModCompatTable.load { assetFile().readText(Charsets.UTF_8) }
+        assertFalse("真资产不许是空表（空表 = 闸 2 在生产里等于没接线）", real.isEmpty)
+        val empty = ModDexGate.SurfaceCompat.EMPTY
+        val surfaces: List<Int?> = listOf(null) + (0..MOD_ENGINE_API_VERSION + 1).toList()
+        for (surface in surfaces) {
+            for (engine in 0..MOD_ENGINE_API_VERSION + 1) {
+                val withReal = ModDexGate.verdict(metaOf(compiledSurface = surface), engine, real)
+                val withEmpty = ModDexGate.verdict(metaOf(compiledSurface = surface), engine, empty)
+                assertEquals(
+                    "surface $surface / engine $engine 的放行结论被真资产表改写了",
+                    withEmpty.isAllowed,
+                    withReal.isAllowed,
+                )
+                when {
+                    surface == null ->
+                        assertEquals(ModDexGate.Verdict.AllowedUndeclared, withReal)
+                    surface <= engine -> assertEquals(
+                        "surface $surface / engine $engine 主判据放行，恒等表不许改成拒载",
+                        ModDexGate.Verdict.Allowed,
+                        withReal,
+                    )
+                    else -> assertTrue(
+                        "surface $surface / engine $engine 主判据必须拒载",
+                        withReal is ModDexGate.Verdict.Rejected,
+                    )
+                }
+            }
+        }
     }
 
     @Test
@@ -208,12 +304,12 @@ class ModDexGateTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `总闸缺省是关且键名独立`() {
+    fun `总闸缺省是开且键名独立`() {
         val sp = FakeSharedPreferences()
 
-        assertFalse("高风险面缺省必须关", UiPrefs.DEFAULT_MOD_DEX_LOADER)
+        assertTrue("2026-12-01 主人裁定翻闸：缺省必须开", UiPrefs.DEFAULT_MOD_DEX_LOADER)
         assertEquals("mod.dex.loader", UiPrefs.KEY_MOD_DEX_LOADER)
-        assertFalse("从来没写过 ⇒ 关", UiPrefs.readModDexLoader(sp))
+        assertTrue("从来没写过 ⇒ 开（出厂行为）", UiPrefs.readModDexLoader(sp))
     }
 
     @Test
@@ -301,6 +397,14 @@ class ModDexGateTest {
     // ------------------------------------------------------------------
 
     private fun tempDir(): File = Files.createTempDirectory("mod-dex-gate").toFile()
+
+    /** 资产按 app 模块工作目录解析（与 ModCompatTableTest 同口径，兼容从仓库根跑）。 */
+    private fun assetFile(): File = listOf(
+        File("src/main/assets/" + ModCompatTable.ASSET_NAME),
+        File("../app/src/main/assets/" + ModCompatTable.ASSET_NAME),
+        File("../../app/src/main/assets/" + ModCompatTable.ASSET_NAME),
+    ).firstOrNull { it.isFile }
+        ?: throw AssertionError("找不到 " + ModCompatTable.ASSET_NAME + "：表必须随 app 模块资产打包")
 
     private fun metaOf(compiledSurface: Int?): PackMeta =
         PackMeta(

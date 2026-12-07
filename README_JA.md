@@ -33,7 +33,7 @@
 | `app` | Compose シェル + アセンブリ + パッケージング。設定画面、入力バー、オーバーレイ、エラーレポート、更新 UI |
 | `platform` | プラットフォーム機能：アセット展開 / 素材インポート、セーブ入出力、オーディオフォーカス、フォント、設定ストレージ（Android library） |
 | `render-canvas` | Android カスタム View：当たり判定と描画。Kotera のディスプレイリストを消費 |
-| `mod-host` | Mod ホスト層：ModStore・導入と並び順・三言語文言表・zip ゲート・診断面（純 JVM、`:platform` と `:app` が消費） |
+| `himera-runtime` | Himera Mod ランタイム：ModStore・導入と並び順・三言語文言表・zip ゲート・診断面＋内蔵キャリヤ登録表（純 JVM、`:platform` と `:app` が消費。HIMERA-W1 で mod-host と mod-registry を統合） |
 | `buildSrc` | パッケージ時のタスクと純関数：アセット staging、コーパスパッチ、erbc 鮮度、ART profile 変換 |
 | `devtools/` | リリース検査、更新マニフェスト / 差分、エラーレポート分診、性能・実機プローブ |
 | `tools/apkpack/` | APK 内容の自己検査：マニフェスト / シャード / STORED / 圧縮口径の照合 |
@@ -51,7 +51,7 @@ JDK 17 以上と Android SDK（AGP 8.8.2）が必要です。コマンドはす�
 
 ```
 parent/
-├── Kotera/   ← エンジン（core-vm / render / sqlite-adapter / mod-* / tools/erbcc）
+├── Kotera/   ← エンジン（core-vm / core-async / render / sqlite-adapter / himera-* / samples / tools/erbcc）
 └── eratw-pocket/  ← 本リポジトリ
 ```
 
@@ -144,7 +144,7 @@ APK 内の実際の文字列と設定（レポートエンドポイント / ト�
 **composite build 接続 + ビルド時バージョン突合。** Kotera は `includeBuild`
 で接続され、依存置換後の APK 内エンジンは常に兄弟チェックアウトのソースから
 ビルドされます。エンジン側の sqlite-adapter（SQLite 実エンジンのプラットフォーム
-接続）と RT2 公式 Mod（mod-family / mod-memory / mod-livingworld）も同じ依存置換で
+接続）と RT2 公式 Mod（samples 配下の family / memory / livingworld）も同じ依存置換で
 APK に入ります。erbcc のバージョンとコンパイラソースフィンガープリントは app の
 ビルド時に検証し、逸脱はビルド失敗。エンジンだけ更新してバイトコードを再ビルドし
 忘れる隙間はありません。

@@ -35,7 +35,7 @@ class ModDiagnosticReportTest {
         // 所以用同一个常量断言，避免每次 ABI 抬版就要手改死数字（对面 MODDX 波次已抬到 21）。
         assertEquals("引擎 API 兼容版本：v${ModApi.VERSION}", lines[3])
         assertEquals("Mod 运行时总闸：开（默认开）", lines[4])
-        assertEquals("代码包装载总闸：未开启（默认关）", lines[5])
+        assertEquals("代码包装载总闸：未开启（默认开）", lines[5])
         assertEquals("已安装 Mod：0 个（启用 0 个，停用 0 个）", lines[6])
         assertEquals("无法读取清单：0 个", lines[8])
         assertEquals("装载失败记录：0 条", lines[9])
@@ -161,7 +161,7 @@ class ModDiagnosticReportTest {
                 codeOverview = ModCodeOverview(dexLoaderEnabled = false, rows = emptyList(), readFailed = false),
             ),
         )
-        assertTrue(report.contains("代码包装载总闸：未开启（默认关）"))
+        assertTrue(report.contains("代码包装载总闸：未开启（默认开）"))
         assertTrue("单包读数必须是「未开启」", report.contains("  代码包：未开启"))
         assertFalse("「未开启」不是「没装」，不许写成缺失破折号", report.contains("  代码包：—"))
         assertFalse("关态不许报版本数（没扫 code/）", report.contains("个版本"))

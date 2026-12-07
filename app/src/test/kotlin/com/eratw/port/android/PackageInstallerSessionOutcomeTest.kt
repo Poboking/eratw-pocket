@@ -105,13 +105,13 @@ class PackageInstallerSessionOutcomeTest {
     fun `STATUS_FAILURE_BLOCKED 是失败 摘要说被拦`() {
         val outcome = ofZh(PackageInstaller.STATUS_FAILURE_BLOCKED, null)
         assertTrue(outcome is InstallSessionOutcome.Failed)
-        assertTrue((outcome as InstallSessionOutcome.Failed).summary.contains("拦下"))
+        assertTrue((outcome as InstallSessionOutcome.Failed).summary.contains("阻止"))
     }
 
     @Test
     fun `STATUS_FAILURE_CONFLICT 的摘要带卸载与存档警示`() {
         val summary = (ofZh(PackageInstaller.STATUS_FAILURE_CONFLICT, null) as InstallSessionOutcome.Failed).summary
-        assertTrue(summary.contains("冲突"))
+        assertTrue(summary.contains("签名不一致"))
         assertTrue(summary.contains("存档"))
     }
 
@@ -138,7 +138,7 @@ class PackageInstallerSessionOutcomeTest {
     @Test
     fun `STATUS_FAILURE_TIMEOUT 的摘要说超时`() {
         val summary = (ofZh(PackageInstaller.STATUS_FAILURE_TIMEOUT, null) as InstallSessionOutcome.Failed).summary
-        assertTrue(summary.contains("超时"))
+        assertTrue(summary.contains("等待时间过长"))
     }
 
     @Test
@@ -160,9 +160,9 @@ class PackageInstallerSessionOutcomeTest {
     fun `系统原话非空就附带进失败摘要 空白则不带`() {
         val withMessage = (ofZh(PackageInstaller.STATUS_FAILURE_STORAGE, "not enough space") as InstallSessionOutcome.Failed).summary
         assertTrue(withMessage.contains("空间不足"))
-        assertTrue(withMessage.contains("系统原话：not enough space"))
+        assertTrue(withMessage.contains("系统提示：not enough space"))
         val blank = (ofZh(PackageInstaller.STATUS_FAILURE_STORAGE, "   ") as InstallSessionOutcome.Failed).summary
-        assertFalse(blank.contains("系统原话"))
+        assertFalse(blank.contains("系统提示"))
     }
 
     @Test

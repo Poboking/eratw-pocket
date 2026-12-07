@@ -65,6 +65,12 @@ class AndroidApiSurfaceGuardTest {
         "com/eratw/port/platform/image/ResourceCsvHost.kt",
         // SpriteBitmapSource：Bitmap/LruCache/SystemClock 上屏取图口平台专属；纯逻辑在 companion packDestSize（SpriteBitmapSourcePackTest 3 例）与 render 的 SpriteAnimeClock/Timeline；取图本体归真机。
         "com/eratw/port/platform/image/SpriteBitmapSource.kt",
+        // SpriteThumbCache：声明式图片槽的缩略图 LOD 缓存。
+        // BitmapFactory 两趟采样（inJustDecodeBounds 量宽高 → 2 的幂 inSampleSize 缩写）是平台唯一的文件级采样口。
+        // 按字节 LRU / 预算夹取 / 失败负缓存 TTL / 逐出延迟回收等纯逻辑全在类内以纯 Kotlin 实现，
+        // 由 SpriteThumbCacheTest 14 例在 android.jar 桩下钉死（泛型 B=String，不触真 Bitmap）。
+        // 解码本体与「CSV 工作表子区域不支持」口径归真机验收（KDoc 已写死，桩下 decodeFile 恒 null）。
+        "com/eratw/port/platform/image/SpriteThumbCache.kt",
         // AndroidInputAdapter：KeyEvent/MotionEvent 事件源只在 Android 存在；规则全在 TouchGestureController 与 KeyMacroController（两文件测试合计 27 例纯 JVM）；事件本体归真机触控验收。
         "com/eratw/port/platform/input/AndroidInputAdapter.kt",
         // AndroidAssetTree：AssetManager 是 APK assets 唯一读取口；解包逻辑在 GameAssetInstaller（GameAssetInstallerTest 17 例用临时目录顶替 GameAssetTree 接口）；AssetManager 三条老脾气口径归真机首启解包。
@@ -75,6 +81,12 @@ class AndroidApiSurfaceGuardTest {
         "com/eratw/port/platform/text/AndroidGlyphMaskHost.kt",
         // AndroidTextMeasure：分段量宽的 Typeface 选族 + Paint.measureText 是 Android 唯一字宽来源（core 侧只有等宽近似）；纯换算（styleMask→字体样式位、charSpace→像素、像素→格、字体族回落）在伴生对象 TextMeasureMath（AndroidTextMeasureTest 纯 JVM 钉死，不建 Context/Paint）；Paint/Typeface 本体归真机验收（KDoc TODO(verify) 登记）。
         "com/eratw/port/platform/text/AndroidTextMeasure.kt",
+        // AndroidAssetSource（ASYNC-C2 资源 Source 端口）：AssetManager 是 APK assets 唯一读取口（AssetManager.open + ACCESS_STREAMING）；mount 路由与缺失口径抽在纯 JVM 的 AssetSourceMounts/AssetSourceRouting，AssetBytesReader 缝让 AndroidAssetSourceTest 用假 reader 钉死 assets/文件系统两分支、缺失返回 null 不抛；AssetManager 读取本体归真机（桩下 open 抛/返回缺省），编译闸 + 真机人工验收（KDoc TODO(verify)）。
+        "com/eratw/port/platform/async/assets/AndroidAssetSource.kt",
+        // AndroidBitmapAssetDecoder（ASYNC-C2/C3 资源 Decoder 端口）：Bitmap/Handler/Looper 是产物类型与主线程 hop 的平台唯一通道；C3 起本类只剩装配，全部分支逻辑（检查点/采样/复用判定/异常包装）在纯 JVM AssetDecodePipeline（AssetDecodePipelineTest 用假 port + 同步 hop + String 产物钉死），采样率纯函数在 BitmapSampleSize，取消检查点经注入 CancellationToken（AndroidBitmapAssetDecoderCancellationTest 钉入口取消与进入 hop）；Handler hop 投递本体归真机（桩下 Handler 不 post），编译闸 + 真机人工验收（KDoc TODO(verify)）。
+        "com/eratw/port/platform/async/assets/AndroidBitmapAssetDecoder.kt",
+        // AndroidBitmapFactory（ASYNC-C3 Decoder 薄绑定）：BitmapFactory.Options/decodeByteArray/Bitmap.Config 是 UI 线程位图创建与 inBitmap 挂载的平台唯一通道；两趟解码的决策全在纯 JVM AssetDecodePipeline（AssetDecodePipelineTest 覆盖成功/复用失配/null/异常/取消），本类只做 Options 构造、decodeByteArray 调用与 PortBitmap 包装；真实像素解码与 inBitmap 命中本体归真机（桩下 decodeByteArray 恒 null），编译闸 + 真机人工验收（KDoc TODO(verify)）。
+        "com/eratw/port/platform/async/assets/AndroidBitmapFactory.kt",
     )
 
     @Test

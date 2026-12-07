@@ -34,19 +34,28 @@ data class PlayerStatsCopy(
         private val ZH = PlayerStatsCopy(
             SettingsLanguage.ZH,
             "匿名玩家数统计",
-            "默认开。每天冷启时报一次随机编号，只用于 README 上的累计人数与今日活跃；不含设备号、账号、位置或存档。关掉后既不出网也不生成编号。",
+            "默认开启。应用每天首次冷启动时会发送一次随机匿名编号，用于统计累计玩家数和每日活跃人数。不会收集设备编号、账号、位置或存档。关闭后，不会发送统计请求，也不会生成匿名编号。",
             "匿名统计说明",
-            "本应用附带一项匿名玩家规模统计，用于帮助开发团队了解移植版的玩家社区规模与每日活跃情况。统计结果仅以聚合计数形式呈现（项目 README 的累计玩家数与今日活跃徽章），不用于任何个体层面的分析或商业目的。",
-            "统计仅在本机生成一枚随机匿名编号，每日冷启动时至多上报一次。上报内容不含设备标识、账号信息、地理位置、存档内容或任何游玩记录；编号无法关联至真实身份。未配置上报通道的构建不会发出任何统计请求。",
-            "该统计默认开启，您可随时在此关闭。关闭后应用立即停止相关网络上报，并不再为本机生成或保存匿名编号；重新开启后恢复每日至多一次的统计。开关状态随时可改，不影响游戏本体功能。",
+            "本应用提供匿名玩家数量统计，帮助开发团队了解移植版的玩家规模和每日活跃情况。统计结果只以汇总数字展示，例如项目说明页面中的累计玩家数和今日活跃人数，不用于识别或分析单个玩家，也不用" +
+                "于商业用途。",
+            "应用只会在本机生成一个随机匿名编号，并在每天首次冷启动时最多上报一次。上报内容不包含设备标识、账号、地理位置、存档或游玩记录，无法据此确认玩家身份。未配置统计服务的版本不会发送统计" +
+                "请求。",
+            "此功能默认开启，你可以随时在这里关闭。关闭后，应用会立即停止发送统计请求，也不会继续生成或保存匿名编号。重新开启后，将恢复为每天最多上报一次。此设置不会影响游戏功能。",
         )
 
         private val EN = PlayerStatsCopy(
             SettingsLanguage.EN,
             "Anonymous player count",
-            "On by default. Sends one random ID per day at launch, used only for the total and today badges in the README. No device ID, account, location or save data. Turn this off to stop reporting and ID generation altogether.",
+            "On by default. On the first cold launch each day the app sends one random anonymous ID, " +
+                "used to count the total number of players and the daily active players. It collects no " +
+                "device ID, account, location or save data. Once it is off, no statistic requests are " +
+                "sent and no anonymous ID is generated.",
             "About anonymous statistics",
-            "This app includes an anonymous player-count statistic that helps the development team understand the size and daily activity of the port's player community. Results are shown only as aggregate counts (the total-players and today-active badges in the project README) and are never used for individual-level analysis or any commercial purpose.",
+            "This app includes an anonymous player-count statistic that helps the development team " +
+                "understand the size of the port's player community and how active it is day to day. " +
+                "Results are shown only as aggregate counts - for example the total-player and " +
+                "today-active figures on the project's description page - and are never used to identify " +
+                "or analyze a single player, or for any commercial purpose.",
             "The statistic generates one random anonymous identifier on this device and reports it at most once per day at cold launch. The report contains no device identifier, account information, location, save contents or gameplay records, and the identifier cannot be linked to a real identity. Builds without a reporting channel configured send no statistics requests at all.",
             "The statistic is enabled by default and can be turned off here at any time. Once disabled, the app immediately stops the related network reports and no longer generates or stores an anonymous identifier for this device; re-enabling resumes the at-most-once-daily statistic. The choice can be changed at any time and does not affect gameplay.",
         )
@@ -54,9 +63,14 @@ data class PlayerStatsCopy(
         private val JA = PlayerStatsCopy(
             SettingsLanguage.JA,
             "匿名プレイヤー数",
-            "既定はオン。起動時に一日一回ランダム ID を送り、README の累計・本日のバッジだけに使います。端末 ID・アカウント・位置・セーブデータは含みません。オフにすると送信も ID 生成も行いません。",
+            "既定はオンです。毎日初めてコールド起動したときにランダムな匿名 ID を 1 回送信し、累計プレイヤー数と" +
+                "日間アクティブ人数の集計に使います。端末 ID・アカウント・位置情報・セーブデータは収集しません。" +
+                "オフにすると統計リクエストの送信も匿名 ID の生成も行いません。",
             "匿名統計に関する説明",
-            "本アプリには匿名のプレイヤー数統計が付属しており、移植版のプレイヤーコミュニティの規模と日々のアクティブ状況を把握するために用いられます。結果は集計値としてのみ表示され（プロジェクト README の累計プレイヤー数と本日アクティブのバッジ）、個人単位の分析や商業目的には一切使用されません。",
+            "本アプリは匿名のプレイヤー数統計を提供しており、開発チームが移植版のプレイヤー規模と日々の" +
+                "アクティブ状況を把握するために用いられます。統計結果は集計値としてのみ表示されます。例えば" +
+                "プロジェクトの説明ページにある累計プレイヤー数と本日アクティブ人数で、個人を特定・分析したり、" +
+                "商業目的に使うことはありません。",
             "統計は本端末でランダムな匿名識別子を 1 つ生成し、毎日のコールド起動時に最大 1 回だけ送信します。送信内容に端末識別子・アカウント情報・位置情報・セーブ内容・プレイ記録は含まれず、識別子が実際の身元に関連付けられることはありません。送信チャネルが設定されていないビルドは統計リクエストを一切送信しません。",
             "本統計は既定でオンになっており、ここでいつでもオフにできます。オフにするとアプリは関連するネットワーク送信を直ちに停止し、本端末の匿名識別子の生成も保存も行いません。再度オンにすると一日最大 1 回の統計が再開されます。この設定はいつでも変更でき、ゲーム本体の機能には影響しません。",
         )

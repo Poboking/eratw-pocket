@@ -92,7 +92,8 @@ class ModRuntimeSwitchWiringTest {
         // 提示文案必须说清「会话构造期参数、重开一局才生效」这一口径（三语各自都有对应说法）。
         assertTrue(
             "提示文案缺「重开一局生效」口径",
-            block.contains("重开一局") && block.contains("restarts") && block.contains("再起動"),
+            block.contains("重新开始一局") && block.contains("start a new game") &&
+            block.contains("新しくゲームを始めて"),
         )
     }
 }

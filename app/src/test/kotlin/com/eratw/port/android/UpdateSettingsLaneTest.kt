@@ -125,7 +125,10 @@ class UpdateSettingsLaneTest {
         // 补之前先把 startupCheckDone 置真：回前台不重复弹窗、不重复出网。
         val body = ui.substringAfter("fun maybeCheckOnResume").substringBefore("fun checkNowInteractive")
         assertTrue(body.contains("startupCheckDone = true"))
-        assertTrue(body.contains("showOfferDialog(activity, offer, result.warnings)"))
+        // PATCH-AUTO 把回前台的结果统一送进 autoApplyPatchOrOffer（命中免弹窗直接开单，落空才弹窗）。
+        // 本用例要钉的两件事一字未改：补查必须把结果送到玩家眼前，且上屏仍只有那一条路。
+        assertTrue("补查结果要走统一的自动/弹窗分派", body.contains("autoApplyPatchOrOffer("))
+        assertTrue("弹窗那条退路还在", body.contains("showOfferDialog(activity, offer, warnings)"))
     }
 
     // ------------------------------------------------------------------

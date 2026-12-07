@@ -4,6 +4,7 @@ import com.eratw.port.core.diag.DiagnosticDomain
 import com.eratw.port.core.diag.DiagnosticOutcome
 import com.eratw.port.core.diag.RuntimeDiagnostics
 import com.eratw.port.core.mod.InteractionPipeline
+import com.eratw.port.core.mod.WitnessFrame
 import com.eratw.port.modapi.EntityId
 import com.eratw.port.modapi.InteractionContext
 import java.util.concurrent.atomic.AtomicInteger
@@ -134,6 +135,40 @@ internal class ModInteractionWire(
             dispatchTurnFrame(contextProvider())
         }
 
+    /**
+     * COM 级触发（FAMILY-READY M4 批次 3）：玩家在语料 `@USERCOM` 指令入口发起互动时，
+     * 经 [comTrigger] 在派发漏斗上一拍只读观察、把 witness 帧送进共享管线——与回合级
+     * （[runTurnFrame]）并列的第三条生产触发点，二者共用同一套上下文口径与失败隔离。
+     *
+     * 零开销口径同回合级：管线无任何已注册 handler 时直接旁路，[contextProvider] 不被调用。
+     */
+    fun runComFrame(contextProvider: () -> InteractionContext): Boolean =
+        if (!pipeline.hasRegisteredHandlers()) {
+            false
+        } else {
+            dispatchTurnFrame(contextProvider())
+        }
+
+    /**
+     * 绑定到 [com.eratw.port.core.mod.FunctionHookWiring] 的 COM 派发触发器：
+     * [keys] 是「算一次互动发起」的函数键集（装配策略，归一为大写），命中即跑一帧 COM 级
+     * 交互（id = [COM_INTERACTION_ID]）。键集为空 = 恒不命中（显式关态）。
+     */
+    fun comTrigger(
+        keys: Set<String> = DEFAULT_COM_TRIGGER_KEYS,
+        contextProvider: () -> InteractionContext,
+    ): com.eratw.port.core.mod.ComDispatchTrigger {
+        val normalized = keys.mapTo(HashSet(keys.size)) { it.trim().uppercase() }
+        return object : com.eratw.port.core.mod.ComDispatchTrigger {
+            override fun matches(functionKey: String): Boolean =
+                normalized.contains(functionKey.trim().uppercase())
+
+            override fun onComDispatch(functionKey: String) {
+                runComFrame(contextProvider)
+            }
+        }
+    }
+
     /** 单次回合级派发（异常兜底 + 失败回写 + 读数行）；保证不把异常抛回页边界。 */
     private fun dispatchTurnFrame(context: InteractionContext): Boolean {
         val result = runCatching { pipeline.run(context) { null } }.getOrElse { t ->
@@ -166,26 +201,43 @@ internal class ModInteractionWire(
     }
 
     companion object {
+        /**
+         * metadata 键名单源 = core `WitnessFrame` 的 `META_*` 常量（L8 起本类不再另写一份字面量，
+         * 键值不变、键序由 core `metadata()` 决定）。
+         */
+
         /** 宿主输入互动的固定 id（引擎无 interaction key 声明字段，只能自造稳定标识）。 */
         const val INTERACTION_ID: String = "host.input"
 
         /** 宿主回合级互动的固定 id（ModDX-4 M4；witness frame 经 metadata 透传）。 */
         const val TURN_INTERACTION_ID: String = "host.turn"
 
+        /** 宿主 COM 级互动的固定 id（FAMILY-READY M4 批次 3；`@USERCOM` 入口触发）。 */
+        const val COM_INTERACTION_ID: String = "host.com"
+
+        /**
+         * COM 触发键缺省集（装配策略）：语料 `@USERCOM` 是玩家指令主入口
+         * （`コマンド関連/USERCOM.ERB:15`）；键归一后按大写比对。
+         */
+        val DEFAULT_COM_TRIGGER_KEYS: Set<String> = setOf("USERCOM")
+
         /** 回合级 metadata 键：在场者角色号清单（逗号分隔，升序；不含 TARGET 本身）。 */
-        const val WITNESS_KEY: String = "witness"
+        const val WITNESS_KEY: String = WitnessFrame.META_WITNESS
 
         /** 回合级 metadata 键：在场者人数（与 [WITNESS_KEY] 条目数一致）。 */
-        const val WITNESS_COUNT_KEY: String = "witnessCount"
+        const val WITNESS_COUNT_KEY: String = WitnessFrame.META_WITNESS_COUNT
 
-        /** 回合级 metadata 键：当前 TARGET 角色号（无效 = -1，如实透传不发明）。 */
-        const val TARGET_KEY: String = "target"
+        /** 回合级 metadata 键：当前 TARGET 角色号（TARGET 无效 ⇒ 无帧 ⇒ 键缺席，不发明哨兵值）。 */
+        const val TARGET_KEY: String = WitnessFrame.META_TARGET
 
         /** 回合级 metadata 键：TARGET 的现在位置读数（`CFLAG` 300 号元素；读不到缺席）。 */
-        const val TARGET_POS_KEY: String = "targetPos"
+        const val TARGET_POS_KEY: String = WitnessFrame.META_TARGET_POS
 
         /** 回合级 metadata 键：边界游戏日读数（与页边界 ② 同一 `DAY` 读数源；读不到缺席）。 */
-        const val DAY_KEY: String = "day"
+        const val DAY_KEY: String = WitnessFrame.META_DAY
+
+        /** 回合级 metadata 键：边界时段档读数（`TIME`；读不到缺席）。 */
+        const val TIME_KEY: String = WitnessFrame.META_TIME
 
         /** 采集来源：控制台按钮点击（含鼠标色字/bg 按钮）、控制台命令/键盘提交。 */
         const val SOURCE_CLICK: String = "click"

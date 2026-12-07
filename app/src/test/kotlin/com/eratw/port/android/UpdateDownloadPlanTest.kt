@@ -359,10 +359,12 @@ class UpdateDownloadPlanTest {
             if (UpdateDownloadPlan.retryOnSameMirror(kind)) {
                 // 只有「再发一次可能不同」的那几类（Network / HttpStatus，UpdateDownloadPlan.kt:103-106）
                 // 才许叫玩家稍后再来一遍。
-                assertTrue("类别 $kind 的退避语义与话术脱节：$action", action.contains("再试一次"))
+                assertTrue("类别 $kind 的退避语义与话术脱节：$action",
+                    action.contains("重试") || action.contains("再试"))
             } else {
                 // 换镜像类：要么换地址再试、要么等下次发版，不许写成「等十几分钟再来」这种空承诺。
-                assertTrue("类别 $kind 的处置没落地：$action", action.contains("再试") || action.contains("发版"))
+                assertTrue("类别 $kind 的处置没落地：$action",
+                    action.contains("重试") || action.contains("再试") || action.contains("发布"))
             }
         }
     }

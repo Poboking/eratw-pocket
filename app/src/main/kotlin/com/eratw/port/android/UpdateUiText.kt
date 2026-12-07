@@ -1,5 +1,6 @@
 package com.eratw.port.android
 
+import android.content.Context
 import com.eratw.port.core.update.UpdatePolicy
 
 /**
@@ -53,6 +54,30 @@ object UpdateUiText {
         val assets = info.assets?.takeIf { offer.assetsNeeded } ?: return null
         val artifact = offer.dataArtifact ?: assets.artifact
         return DownloadJob(artifact, UpdateDownloadKind.Assets, copy.assetsLabel, assets.version)
+    }
+
+    /**
+     * mod 补丁通道的成单（PATCH-AUTO）：清单 `modpatch-<pkg>` 组里挑第一个「比本机账新」
+     * 且体积在自动闸内的条目。没有命中 = null（老清单 / 都已应用 / 超闸不走自动档）。
+     *
+     * 与 [jobFor] 的关系：APK 与数据通道优先（它们是大版本载体，弹窗语义不变），mod 补丁是
+     * 纯修复面、只在主通道没有事可做的拍子由调用方显式问一次 —— 一次检查最多开一单，
+     * 多包修复逐拍消化。单调账读 [UiPrefs.modPatchAppliedVersion]（导入成功后才记账），
+     * 体积闸与数据通道同一把（[UpdateUi.AUTO_APPLY_MAX_BYTES]，钱包论证只对大件成立）。
+     */
+    fun modPatchJobFor(copy: UpdateCopy, info: com.eratw.port.core.update.UpdateInfo, context: Context): DownloadJob? {
+        return info.modPatches.firstOrNull { entry ->
+            entry.version > UiPrefs.modPatchAppliedVersion(context, entry.packageId) &&
+                entry.artifact.sizeBytes <= UpdateUi.AUTO_APPLY_MAX_BYTES
+        }?.let { entry ->
+            DownloadJob(
+                artifact = entry.artifact,
+                kind = UpdateDownloadKind.ModPatch,
+                label = copy.modPatchLabel,
+                assetsVersion = entry.version,
+                modPatch = entry,
+            )
+        }
     }
 
     /** 蜂窝要不要二次确认：口径在 core 的 `UpdatePolicy.autoDownloadAllowed`，这里只是接线。 */

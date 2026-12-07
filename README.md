@@ -32,7 +32,7 @@
 | `app` | Compose 壳层 + 装配 + 出包；含设置页、输入条、覆盖层、错误上报与更新 UI |
 | `platform` | 平台能力：资源解包 / 素材导入、存档导入导出、音频焦点、字体、设置存储（Android library） |
 | `render-canvas` | Android 自绘 View：命中区与绘制，消费 Kotera 的显示列表 |
-| `mod-host` | Mod 宿主机层：ModStore / 安装与排序 / 三语文案表 / zip 闸 / 诊断面（纯 JVM，:platform 与 :app 消费） |
+| `himera-runtime` | Himera Mod 运行时：ModStore / 安装与排序 / 三语文案表 / zip 闸 / 诊断面 + 内置载体注册表（纯 JVM，:platform 与 :app 消费；HIMERA-W1 由 mod-host 与 mod-registry 合流） |
 | `buildSrc` | 出包期任务与纯函数：随包资产 staging、语料补丁、erbc 新鲜度、ART profile 转换 |
 | `devtools/` | 出包体检、更新清单 / 差量、错误报告分诊、性能与真机探针等开发工具 |
 | `tools/apkpack/` | APK 内容自检：清单 / 分片 / STORED / 压缩口径逐类对账 |
@@ -48,7 +48,7 @@
 
 ```
 parent/
-├── Kotera/   ← 引擎（core-vm / render / sqlite-adapter / mod-* / tools/erbcc）
+├── Kotera/   ← 引擎（core-vm / core-async / render / sqlite-adapter / himera-* / samples / tools/erbcc）
 └── eratw-pocket/  ← 本仓
 ```
 
@@ -135,8 +135,8 @@ Canvas 上；命中区、滚动、输入预填都来自引擎侧纯 JVM 的 `ren
 
 **composite build 接线 + 构建期版本对账。** Kotera 以 `includeBuild` 接入，
 依赖替换之后，APK 里的引擎永远是同级检出的那份源码编出来的；引擎侧的
-sqlite-adapter（SQLite 真实引擎的平台接线）与 RT2 官方 Mod（mod-family /
-mod-memory / mod-livingworld）也走同一依赖替换进入 APK。erbcc 版本与编译器
+sqlite-adapter（SQLite 真实引擎的平台接线）与 RT2 官方 Mod（samples 下的
+family / memory / livingworld）也走同一依赖替换进入 APK。erbcc 版本与编译器
 源码指纹在 app 构建时校验，发现漂移即构建失败——「引擎升了、字节码没重编」的
 错配窗口不存在。
 

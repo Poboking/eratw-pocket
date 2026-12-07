@@ -91,7 +91,7 @@ class ModImportBatchRetryWiringTest {
         val activity = sourceOf("SettingsActivity.kt")
         // 键的定义在 mod-host 的文案表里（app 只是消费方），先确认键本身在。
         val copySource = java.io.File(
-            "../mod-host/src/main/kotlin/com/eratw/port/android/ModImportCopy.kt",
+            "../himera-runtime/src/main/kotlin/com/eratw/port/android/ModImportCopy.kt",
         ).readText()
         assertTrue(
             "批次进度句必须有键（否则进度行只能不渲染）",

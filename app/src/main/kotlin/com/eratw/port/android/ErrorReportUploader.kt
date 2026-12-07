@@ -3,6 +3,7 @@ package com.eratw.port.android
 import android.content.Context
 import android.util.Log
 import com.eratw.port.core.diag.ErrorReportUpload
+import com.eratw.port.platform.storage.AtomicFiles
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -11,6 +12,7 @@ import java.net.URL
 import java.nio.channels.FileLock
 import java.nio.channels.OverlappingFileLockException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 错误报告上报器（方案③「Serverless 上报端点」，2026-10-27）。
@@ -104,18 +106,24 @@ object ErrorReportUploader {
     fun uploadPendingSyncForCrash(context: Context): Int {
         if (!endpointConfigured(context)) return -1
         val app = context.applicationContext
-        var sent = -1
+        // 跨线程传递必须走 atomic：`worker.join` 超时返回只说明「没等到」，不建立 happens-before，
+        // 普通 var 的读值在 JMM 下不保证可见（读到的可能是启动前的 -1，也可能是撕裂的中间态）。
+        val sent = AtomicInteger(-1)
         val worker = Thread({
-            sent = runCatching { uploadPending(app, crashMode = true) }.getOrElse {
-                Log.w(TAG, "崩溃路上补发失败（不再重试，进程即将退出）", it)
-                -1
-            }
+            sent.set(
+                runCatching { uploadPending(app, crashMode = true) }.getOrElse {
+                    Log.w(TAG, "崩溃路上补发失败（不再重试，进程即将退出）", it)
+                    -1
+                },
+            )
         }, "eratw-report-crash")
         worker.isDaemon = true
         worker.start()
         runCatching { worker.join(CRASH_SYNC_JOIN_MS) }
-        if (worker.isAlive) Log.w(TAG, "崩溃补发未在 ${CRASH_SYNC_JOIN_MS}ms 内跑完，留给下次冷启动")
-        return sent
+        if (worker.isAlive) {
+            Log.w(TAG, "崩溃补发未在 ${CRASH_SYNC_JOIN_MS}ms 内跑完，计数未定，留给下次冷启动")
+        }
+        return sent.get()
     }
 
     /**
@@ -153,6 +161,14 @@ object ErrorReportUploader {
     /** 单份上传：POST 报告全文，2xx = 成功。超时按 crashMode 取档。 */
     private fun uploadOne(endpoint: String, token: String, file: File, crashMode: Boolean): Boolean {
         val timeout = if (crashMode) ErrorReportUpload.CRASH_TIMEOUT_MS else ErrorReportUpload.TIMEOUT_MS
+        // **一次性读定**：声明长度与实写字节必须是同一份读数。此前 `file.length()` 与
+        // `inputStream` 是两次独立读盘，中间若被日志端追加/截断，`setFixedLengthStreamingMode`
+        // 声明的长度就与实际写入量不符（HttpURLConnection 抛
+        // `expected N bytes but received M` / 或发出一条长度对不上的请求），整份报告丢掉。
+        // 报告本身受 [ErrorReportUpload.MAX_BODY_BYTES] 约束，读进堆无压力；这里再核一次体积，
+        // 免得「扫描之后又长胖」的那一份把闸门绕过去。
+        val body = file.readBytes()
+        if (body.size > ErrorReportUpload.MAX_BODY_BYTES) return false
         val conn = URL(endpoint).openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "POST"
@@ -162,10 +178,8 @@ object ErrorReportUploader {
             conn.setRequestProperty("Content-Type", "text/plain; charset=utf-8")
             conn.setRequestProperty(ErrorReportUpload.TOKEN_HEADER, token)
             conn.setRequestProperty(ErrorReportUpload.NAME_HEADER, file.name)
-            conn.setFixedLengthStreamingMode(file.length().toInt())
-            file.inputStream().use { input ->
-                conn.outputStream.use { output -> input.copyTo(output) }
-            }
+            conn.setFixedLengthStreamingMode(body.size)
+            conn.outputStream.use { output -> output.write(body) }
             val code = conn.responseCode
             return code in 200..299
         } finally {
@@ -271,17 +285,17 @@ internal object ReportUploadQueue {
     /**
      * 把 [name] 记进已上报索引并**当场**落盘（滚动上限走 core 的 `mergeIndex`）。
      *
+     * 落盘走 [AtomicFiles.writeText]（临时件 + `fsync` + 三级换名）：`writeText` 直写会留下
+     * 「索引只剩半行」的窗口，而索引是「这份报告到底发没发过」的唯一判据 —— 半行索引会让
+     * [readIndex] 读到一个既不在盘上也匹配不上的名字，那份报告下次冷启动再发一次。
+     *
      * @return false = 写不成（目录建不出 / 磁盘满）；调用方只 Log，下次可能重发，可接受。
      */
-    fun recordUploaded(indexFile: File, name: String, existing: Set<String>): Boolean = runCatching {
-        val parent = indexFile.parentFile
-        if (parent != null && !parent.isDirectory && !parent.mkdirs()) return false
-        indexFile.writeText(
+    fun recordUploaded(indexFile: File, name: String, existing: Set<String>): Boolean =
+        AtomicFiles.writeText(
+            indexFile,
             ErrorReportUpload.mergeIndex(existing, listOf(name)).joinToString("\n"),
-            Charsets.UTF_8,
         )
-        true
-    }.getOrDefault(false)
 
     /**
      * 扫目录补发：返回成功份数（超限/空报告本地拒发不计入成功，按规则记进索引）。

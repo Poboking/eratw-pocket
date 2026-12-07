@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
 import com.eratw.port.core.host.FileOps
+import com.eratw.port.platform.async.assets.ResourceNameResolver
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -47,7 +48,7 @@ class GameImageFiles(
     private val gameRoot: File,
     @Suppress("unused") private val fileOps: FileOps? = null,
     private val maxSide: Int = DEFAULT_MAX_SIDE,
-) {
+) : ResourceNameResolver {
 
     /** 只量尺寸不分配像素（`<img>` 缺 `width` 时推纵横比用）；见 [resourceNameSize] 的建实例理由。 */
     private fun newBoundsOnly(): BitmapFactory.Options =
@@ -229,15 +230,20 @@ class GameImageFiles(
      * 索引必须是**并发安全**的：`locate` 不只读，未命中时还要把「原样带扩展名」那条
      * 直查结果回填进索引，而调用方 [SpriteBitmapSource] 同时被 VM 线程（排版量宽）与
      * 绘制线程（每帧取图）用 —— 普通 `HashMap` 的边读边写会丢条目甚至死循环。
+     *
+     * 同时是 ASYNC-P2 取图收口的 [ResourceNameResolver] 生产实现：`AssetTableImageProvider`
+     * 经此口拿到真实文件后，由 `GameRootResourceKeyMapper` 取相对 gameRoot 路径挂
+     * `AssetSourceMounts.GAME` 键，与 legacy `decodeByResourceName` **同源同索引**，不另写目录扫描。
      */
-    private fun locate(resource: String): File? {
+    override fun locate(resource: String): File? {
         val key = resource.trim().lowercase()
         if (key.isEmpty() || key.contains("..")) return null
-        index[key]?.let { return it }
-        // 带扩展名的写法（`title.webp`）：原样试一次
-        val direct = File(gameRoot, key)
-        if (direct.isFile) index.putIfAbsent(key, direct)
-        return index[key]
+        // 缓存命中经 elvis 短路直接返回；未命中才做 gameRoot 直查（带扩展名写法）并回填索引。
+        return index[key] ?: run {
+            val direct = File(gameRoot, key)
+            if (direct.isFile) index.putIfAbsent(key, direct)
+            index[key]
+        }
     }
 
     /**

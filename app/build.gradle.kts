@@ -12,20 +12,6 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-// 引擎仓检出位置：core-vm / render / erbcc 都在姊妹仓 Kotera，与本仓同级（../Kotera）。
-// 本脚本要在配置期读引擎仓的两个面：版本常量源码（erbc 新鲜度对账）与 core-vm 源码树（编译器指纹）。
-val engineHome: File = File(rootProject.projectDir.parentFile, "Kotera")
-val coreVmVersionSrc: File = listOf(
-    File(engineHome, "core-vm/src/main/kotlin/com/eratw/port/core/Version.kt"),
-    rootProject.file("core-vm/src/main/kotlin/com/eratw/port/core/Version.kt"),
-).firstOrNull { it.isFile }
-    ?: throw GradleException("找不到 core-vm 的 Version.kt：请把 Kotera 仓库检出在本仓同级目录（../Kotera）")
-val coreVmKotlinSrc: File = listOf(
-    File(engineHome, "core-vm/src/main/kotlin"),
-    rootProject.file("core-vm/src/main/kotlin"),
-).firstOrNull { it.isDirectory }
-    ?: throw GradleException("找不到 core-vm 源码根：请把 Kotera 仓库检出在本仓同级目录（../Kotera）")
-
 // 目标 ABI 白名单：默认只留真机在用的两个 32/64 位 ARM 变体；
 // -PeratwAbi=x86_64 之类的值覆盖它（逗号分隔）。当前无 jniLibs，故不影响现有产物。
 val abiList: List<String> = (providers.gradleProperty("eratwAbi").orNull ?: "arm64-v8a,armeabi-v7a")
@@ -53,9 +39,12 @@ val abiList: List<String> = (providers.gradleProperty("eratwAbi").orNull ?: "arm
 //   缺省不给 = 随包字节与改前逐字节相同。第三方语料（-PeratwForeignCorpus）自带自己的图，
 //   给了 seed 也忽略并 warn；-PeratwRequireComplete 下非第三方语料缺 seed 直接判红。
 //
-// 新鲜度（CMP-66）：给了 erbc 目录就必须能自证「出自当前编译器 + 当前语料」——按
-// erbcc 的 manifest 对账 version / build-mode（受限档拒随包）/ 容器版本 / program.erbc
-// 摘要 / 逐文件源 sha / **编译器指纹 compiler-digest**（编译器源码改过没重编 ⇒ 拒）。
+// 新鲜度（PK-3 收口）：给了 erbc 目录就必须能自证「出自当前 Rust 默认链 + 当前语料 +
+// 当前补丁集」——stageGameAssets 执行体调 devtools/rust_manifest_freshness.py，以 Rust 侧
+// manifest.txt 为唯一判据：corpus-root 字段、source 逐文件 size/sha、corpus-patches-digest
+// （复用 rustcc_entry 帧摘要）、corpus-patch 留痕 ↔ index.yaml、artifact 四件套自证；红文案
+// 指名到具体字段/文件。旧 CMP-66 内核（version/build-mode/compiler-digest 口径）不再是 app
+// staging 的判据（ErbcFreshness.kt 与 freshness-parity 内核保留给既有单测/其它 lane）。
 // 显式 `-PeratwErbcDir` 不符即**失败**；兜底目录沿用「警告 + report
 // 标记」的旧政策，正式包由 -PeratwRequireComplete 挡。fixture 流程（伪产物没有真
 // manifest）用 -PeratwAllowStaleErbc=1 放行，该开关与 -PeratwRequireComplete 互斥。
@@ -114,6 +103,35 @@ fun requireDir(label: String, path: String): File {
 }
 
 val skipBundledAssets = providers.gradleProperty("eratwSkipAssets").isPresent
+
+// ===========================================================================
+// HIMERA-H2：内置 MOD 默认不随包（2026-12-03 主人令）
+//
+// 「内置 MOD」是两样东西，一起管：
+//   ① 盘上资产 `src/main/assets-samples/mods/rt2/`（7 份 manifest + demo 的 .erbm，8 件）；
+//      解包器会把它投到游戏根 `mods/rt2`，冷启即注册；
+//   ② Kotlin 载体 `:samples:family` / `:samples:memory` / `:samples:livingworld`，经 `:himera-runtime`
+//      生成的 `ModRegistry.carriers` 编译进 dex 并装配。
+// 缺省**两样都不进包**：assets-samples 不挂进 assets、`:himera-runtime` 生成空表、样例模块
+// 连依赖都不挂。要随包（开发档 / 需要内置 mod 的调试）显式给 `-PhimeraSamples=1`，
+// 此时行为与改造前逐字节一致。
+//
+// 跑 app 的载体相关单测与 modgen 资产对账也要带 `-PhimeraSamples=1`：那些用例以内置载体
+// 为输入，缺省档的 `ModRegistry.carriers` 是空表（这是「默认不进包」的直接后果，不是缺陷）。
+// ===========================================================================
+val himeraSamples: Boolean =
+    when (val raw = providers.gradleProperty("himeraSamples").orNull?.trim()?.lowercase()) {
+        null, "", "0", "false", "off", "no" -> false
+        "1", "true", "on", "yes" -> true
+        else -> throw GradleException("-PhimeraSamples 只认 1/0（true/false），实际给的是「$raw」")
+    }
+
+if (himeraSamples) {
+    // AGP 只认 `src/main/assets`；`assets-samples` 不是默认目录，不加 srcDir 就永远不进包 ——
+    // 这是「解耦」在构建面唯一需要的动作。
+    android.sourceSets.getByName("main").assets.srcDir("src/main/assets-samples")
+}
+
 // SHELL-PROFILE：第三方移植目标的独立身份与版本线。无 `-P` 时三值逐字回落 eraTW 现值
 // （包名 com.eratw.port.android / 0.2.47 / 23），保证 eraTW 出包路径零变化。
 // 第三方包必须换 applicationId：否则 versionCode 从 1 起算会低于已装的 eraTW 而装不上，
@@ -129,12 +147,73 @@ val versionCodeOverride: Int = providers.gradleProperty("eratwVersionCode").orNu
 // 程序条目（program.erbc / program.parts / program.meta）是否允许 DEFLATE。缺省 false = STORED。
 val erbcCompressed = providers.gradleProperty("eratwErbcCompress").isPresent
 // 正式包用：随包五类条目缺任一项就 fail，免得静默出一个「装上也玩不了」的包。
+// 引擎仓检出位置：core-vm / render / erbcc 都在姊妹仓 Kotera，与本仓同级（../Kotera）。
+// 本脚本要在配置期读引擎仓的多个面：版本常量源码（erbc 新鲜度对账）、core-vm 源码树（编译器指纹）、
+// NativePlugin 账本投影与 himera-api 契约真源（ABI 兼容表）。
+val engineHome: File = File(rootProject.projectDir.parentFile, "Kotera")
+val coreVmVersionSrc: File = listOf(
+    File(engineHome, "core-vm/src/main/kotlin/com/eratw/port/core/Version.kt"),
+    rootProject.file("core-vm/src/main/kotlin/com/eratw/port/core/Version.kt"),
+).firstOrNull { it.isFile }
+    ?: throw GradleException("找不到 core-vm 的 Version.kt：请把 Kotera 仓库检出在本仓同级目录（../Kotera）")
+val coreVmKotlinSrc: File = listOf(
+    File(engineHome, "core-vm/src/main/kotlin"),
+    rootProject.file("core-vm/src/main/kotlin"),
+).firstOrNull { it.isDirectory }
+    ?: throw GradleException("找不到 core-vm 源码根：请把 Kotera 仓库检出在本仓同级目录（../Kotera）")
+
 val requireComplete = providers.gradleProperty("eratwRequireComplete").isPresent
 // BADAPPLE 字符画帧（`bad/`，6573 个 txt、44.6 MB）只有 TITLE.ERB 的 @BADAPPLE 演示会读，
 // 而演示在本移植缺省关闭（`#DIM CONST TITLE_DEMO_ENABLED = 0`）⇒ 打开这个开关可以把它
 // 从随包目录里剔掉：APK 少 44.6 MB，云测上传与首启解包都更快。想恢复演示时去掉开关即可
 // （GameAssetInstaller 对缺失的 `bad/` 目录是容忍的：assets.listDir 返回空表即跳过）。
 val skipBadFrames = providers.gradleProperty("eratwSkipBadFrames").isPresent
+
+// NativePlugin 装配层：逗号分隔的插件 id。
+// **缺省 = 账本派生**（`specs/native-plugins.enabled.txt`，由 devtools/gen_native_plugins.py
+// 从 native-plugins.input.yaml 的 `enabled` 生成）。Gradle 配置期读不到 core-vm 的 Kotlin
+// 常量，但能读这份行式投影 —— 于是 app / erbcc / 出包脚本三处读的是同一账本，
+// 不存在「账本加插件、app 忘同步」这类静默失效（PLUGIN-ENABLE-1）。
+// 显式 -PeratwNativePlugins=none = 不注册任何适配器（CALLSHARP 未注册名走官方缺插件形态）。
+// 禁载与装配已解耦：插件的禁载由账本 enabled=false 派生，本侧不掺和。
+val enabledIdsFile = listOf(
+    File(engineHome, "specs/native-plugins.enabled.txt"),
+    rootProject.file("specs/native-plugins.enabled.txt"),
+).firstOrNull { it.isFile }
+    ?: throw GradleException("找不到 specs/native-plugins.enabled.txt：请把 Kotera 仓库检出在本仓同级目录（../Kotera）")
+require(enabledIdsFile.isFile) {
+    "缺少 $enabledIdsFile（NativePlugin 账本投影）：先跑 python devtools/gen_native_plugins.py"
+}
+val ledgerEnabledIds = enabledIdsFile.readLines()
+    .map { it.trim() }
+    .filter { it.isNotEmpty() && !it.startsWith("#") }
+    .joinToString(",")
+val nativePluginsRaw = providers.gradleProperty("eratwNativePlugins").orElse(ledgerEnabledIds).get().trim()
+
+// python 解析链：-PeratwPython → ERATW_PYTHON → PATH 上的 python/python3。
+// 配置期一次解析；ABI 兼容表任务、rustccCompileErbc、stageGameAssets 内的 Rust manifest 闸共用。
+fun resolveEratwPython(): String? {
+    val override = providers.gradleProperty("eratwPython").orNull
+        ?: providers.environmentVariable("ERATW_PYTHON").orNull
+    if (!override.isNullOrBlank()) return override.trim()
+    val isWindows = providers.systemProperty("os.name").getOrElse("").lowercase().contains("win")
+    val names = if (isWindows) listOf("python.exe", "python3.exe") else listOf("python3", "python")
+    val pathVar = providers.environmentVariable("PATH").getOrElse("")
+    for (dir in pathVar.split(File.pathSeparatorChar)) {
+        if (dir.isBlank()) continue
+        for (name in names) {
+            val candidate = File(dir, name)
+            if (candidate.isFile && candidate.canExecute()) return candidate.absolutePath
+        }
+    }
+    return null
+}
+
+val eratwPython = resolveEratwPython()
+val eratwPythonMissingHint =
+    "找不到 python（试过 -PeratwPython、ERATW_PYTHON、PATH 上的 python/python3）。" +
+        "本仓 devtools 出包链（rustcc_entry / rust_manifest_freshness / gen_abi_compat）依赖 python，" +
+        "钉死版本请用 -PeratwPython=<python 可执行文件绝对路径>。"
 
 val gameRootProp = providers.gradleProperty("eratwGameRoot").orNull
 val gameRootEnv = providers.environmentVariable("ERATW_GAMEDIR").orNull
@@ -151,12 +230,12 @@ val bundledErbcDir: File? = when {
     skipBundledAssets -> null
     erbcDirProp != null -> requireDir("eratwErbcDir", erbcDirProp)
     erbcDirEnv != null && File(erbcDirEnv).isDirectory -> File(erbcDirEnv)
-    // 兜底找 erbcc 的输出：`:tools:erbcc:compileCorpus` 的缺省落 `tools/erbcc/build/erbc-out/erbc.v1`，
-    // 而 erbcc 自己的 `--out` 帮助文案写的是 `tools/erbcc/erbc-out/`（Main.kt:60）—— 两处都试，
+    // 兜底找 erbcc 的输出：PK-1 起规范生产者是 `devtools/rustcc_entry.py`（默认 Rust 链，
+    // 其 --out 缺省 = tools/erbcc/build/erbc-out，产物在其下 erbc.v1/）；旧 Gradle 链
+    // `:tools:erbcc:compileCorpus`（入口 --legacy-kotlin）同样落 tools/erbcc/build/erbc-out/erbc.v1。
+    // erbcc 自己的 `--out` 帮助文案写的是 `tools/erbcc/erbc-out/`（Main.kt:60）—— 两处都试，
     // 免得「明明编了却没随包」这种问题要靠人肉猜路径。
     else -> listOf(
-        File(engineHome, "tools/erbcc/build/erbc-out/erbc.v1"),
-        File(engineHome, "tools/erbcc/erbc-out/erbc.v1"),
         File(projectDir, "../tools/erbcc/build/erbc-out/erbc.v1"),
         File(projectDir, "../tools/erbcc/erbc-out/erbc.v1"),
     ).firstOrNull { it.isDirectory }
@@ -448,8 +527,12 @@ android {
         // 0.2.481 / 25（2026-11-20）：一键出包工具按发版要求自动抬号。
         // 0.2.484 / 28（2026-11-26）：一键出包工具按发版要求自动抬号。
         // 0.2.486 / 30（2026-11-27）：一键出包工具按发版要求自动抬号。
-        versionCode = 30
-        versionName = "0.2.486"
+        // 0.2.487 / 31（2026-12-02）：一键出包工具按发版要求自动抬号。
+        // 0.2.488 / 32（2026-12-03）：一键出包工具按发版要求自动抬号。
+        // 0.2.489 / 33（2026-12-03）：一键出包工具按发版要求自动抬号。
+        // 0.2.490 / 34（2026-12-07）：一键出包工具按发版要求自动抬号。
+        versionCode = 34
+        versionName = "0.2.490"
         // SHELL-PROFILE：第三方包用版本账本的值覆盖上面的 eraTW 号段（缺省 -P 时空 ⇒ 不覆盖）。
         // 覆盖写在字面量之后，pack_one 仍按第一处 `versionCode = <n>` 抬 eraTW 的号，互不干扰。
         if (versionCodeOverride > 0) versionCode = versionCodeOverride
@@ -500,6 +583,13 @@ android {
         val buildStamp = (providers.gradleProperty("eratwBuildStamp").orNull ?: "unknown")
             .replace("\\", "\\\\").replace("\"", "\\\"")
         buildConfigField("String", "eratwBuildStamp", "\"$buildStamp\"")
+
+        // NativePlugin 启用集合：宿主装配与设置页动态卡片共用这一个构建期读数。
+        // 不写进 resValue —— 它不是玩家配置，只有 dex 内的唯一真相；格式由
+        // NativePluginAssembly.parseEnabledIds 统一解析（none/off/0/false = 空表）。
+        val nativePluginsLiteral = nativePluginsRaw.replace("\\", "\\\\").replace("\"", "\\\"")
+        buildConfigField("String", "eratwNativePlugins", "\"$nativePluginsLiteral\"")
+
 
         // M10-CLOUD 取证装置（androidTest）需要；uiautomator 只能取 2.3.0——2.4.0 的 minSdk 是 23，
         // 会在 manifest 合并处挡住本工程的 minSdk 21（runner/core 1.7.0 与 monitor 1.8.0 都是 minSdk 21）。
@@ -612,6 +702,12 @@ android {
                 "META-INF/*.version",
                 "kotlin/**",
                 "**/*.kotlin_builtins",
+                // `:render` 的 classpath 字体资源会被打进 APK 根（fonts/*.ttf），与
+                // `syncRenderFonts` 同步到 assets/fonts 的同一批文件重复。Android 运行期只用
+                // `assets/fonts`（Typeface.createFromAsset + AndroidFontWidthRuler 的资产读取口），
+                // 根下这份只服务 JVM 单测/桌面工具；不进包省约 8.7 MiB（实测 8 条 ttf 的
+                // 压缩后体积）。advance.txt 保留，不赌任何一处 classpath 读取口。
+                "fonts/*.ttf",
             )
         }
     }
@@ -625,15 +721,16 @@ kotlin {
 
 dependencies {
     implementation("com.eratw.port:core-vm")
+    // ASYNC-C 第一期：宿主侧帧泵 / 心跳诊断 / 异步存档只用 core-async 的 P0 公开面
+    // （EngineAsyncRuntime / JobSystem / VmMailbox / TimerQueue / EngineClock）。
+    implementation("com.eratw.port:core-async")
     implementation(project(":render-canvas"))
     implementation(project(":platform"))
-    // Wave 2A：Mod 领域的纯 JVM 宿主机层（ModStore / 文案表 / zip 闸 / 诊断面），
-    // 经 :platform 的 api 也已可见，这里显式声明是为了让 app 自己直接吃到的面有据可查。
-    implementation(project(":mod-host"))
-    // RT2-B②：Kotlin mod 载体注册表的组合根。2026-11-16 起名单由 :mod-registry 构建期
-    // 扫 @ModCarrier 生成（ModRegistry.carriers），不再在 app 里逐个点名载体模块；
-    // 各载体模块仍只 api :mod-api（F1 判据），core-vm 不从它们漏进宿主。
-    implementation("com.eratw.port:mod-registry")
+    // Himera Mod Framework 运行时（HIMERA-W1：宿主机 + 载体注册表同住一个模块）。
+    // 2026-11-16 起载体名单由构建期扫 @ModCarrier 生成（ModRegistry.carriers），不在 app 里
+    // 逐个点名载体模块；各载体模块仍只 api :himera-api（F1 判据），core-vm 不从它们漏进宿主。
+    // 2026-12-07 HIMERA-W1 合流：原宿主机与载体注册表是两个模块、两行依赖，现在只认一个组合根。
+    implementation(project(":himera-runtime"))
     coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
     // 壳层 Compose：只用于输入条 / 右侧选项栏 / 覆盖层 / 设置入口；游戏画面仍是
     // CanvasConsoleView（经 AndroidView 嵌入），渲染与命中路径零改动。
@@ -655,11 +752,11 @@ dependencies {
     // :tools:erbcc 的 ErbModuleCompiler / SignatureExport。test-only，不进 APK。
     testImplementation("com.eratw.port:erbcc")
     // 载体白盒集成测试（ModCarrierRegistryTest / ModHeirWireTest / ModArbitrationRoundWireTest
-    // 等直读 FamilyMod / CharacterMod 的实例面）：:mod-registry 的载体依赖已改 implementation
+    // 等直读 FamilyMod / CharacterMod 的实例面）：:himera-runtime 的载体依赖已改 implementation
     // 做生产面编译期隔断，测试源集要自己点名。test-only：不进 APK，也不进生产编译面。
-    testImplementation("com.eratw.port:mod-family")
-    testImplementation("com.eratw.port:mod-memory")
-    testImplementation("com.eratw.port:mod-livingworld")
+    testImplementation("com.eratw.port:samples-family")
+    testImplementation("com.eratw.port:samples-memory")
+    testImplementation("com.eratw.port:samples-livingworld")
     // T2-63：把随包的 baseline profile 在「非 Android 12」机型上真正落地。
     //
     // APK 里的 `assets/dexopt/baseline.prof` 只有 API 31+（Android 12）由 dex2oat 在**安装时**
@@ -759,7 +856,7 @@ val gameAssetsRoot = layout.buildDirectory.dir("generated/gameAssets")
 if (allowStaleErbc && requireComplete) {
     throw GradleException(
         "-PeratwAllowStaleErbc 与 -PeratwRequireComplete 互斥：正式包必须能证明 erbc 产物新鲜" +
-            "（CMP-66 的 version/源 sha 对账），fixture 才用放行开关。",
+            "（PK-3 Rust manifest 新鲜度闸：corpus-root/source/digest/补丁留痕/artifact），fixture 才用放行开关。",
     )
 }
 
@@ -825,8 +922,8 @@ if (bundlingEnabled) {
         cfgGameRoot?.let { root ->
             cfgDataDirs.forEach { name -> File(root, name).takeIf { it.isDirectory }?.let { corpusDirInputs.from(it) } }
             cfgConfigFiles.forEach { name -> File(root, name).takeIf { it.isFile }?.let { configFileInputs.from(it) } }
-            // CMP-66：语料根本身也是输入 —— 否则「ERB 改了、erbc 没重编」会被 UP-TO-DATE 整个
-            // 跳过，新鲜度对账根本没机会跑（实测：只改 ERB 再跑，`stageGameAssets UP-TO-DATE`）。
+            // 语料根本身也是输入 —— 否则「ERB 改了、erbc 没重编」会被 UP-TO-DATE 整个跳过，
+            // Rust manifest 新鲜度闸根本没机会跑（实测：只改 ERB 再跑，`stageGameAssets UP-TO-DATE`）。
             File(root, "ERB").takeIf { it.isDirectory }?.let { corpusErb.set(it) }
         }
         // root=game 的语料补丁（CSV/_Rename.csv 等）在 staging 时改随包字节；索引改了必须重跑。
@@ -834,6 +931,12 @@ if (bundlingEnabled) {
         erbccVersionSource.set(coreVmVersionSrc)
         compilerSources.from(fileTree(coreVmKotlinSrc) { include("**/*.kt") })
         repoRoot.set(engineHome)
+        // PK-3：stageGameAssets 执行体内的 Rust manifest 新鲜度闸（buildSrc 调
+        // devtools/rust_manifest_freshness.py）共用配置期解析出的 python；跨机复用 pin 产物时
+        // 可用 -PeratwErbcCorpusRoot=<本机 ERB 根> 覆盖 manifest 里的 corpus-root。
+        pythonExecutable.set(eratwPython ?: "python")
+        providers.gradleProperty("eratwErbcCorpusRoot").orNull?.takeIf { it.isNotBlank() }
+            ?.let { corpusRootOverride.set(it) }
     }
 
     android.sourceSets.getByName("main").assets.srcDir(gameAssetsRoot)
@@ -858,4 +961,194 @@ tasks.register("stageErbcAssets") {
     group = "deprecated"
     description = "已并入 stageGameAssets（随包口径见 app/build.gradle.kts 文件头）"
     if (bundlingEnabled) dependsOn("stageGameAssets") else doLast { logger.lifecycle("stageErbcAssets: 随包已关闭，无事可做（-PeratwSkipAssets 或未给游戏根/产物）") }
+}
+
+// PK-3：erbc 编译段收口到唯一入口 devtools/rustcc_entry.py。命令构造（cargo build --release +
+// erbcc.exe compile；--legacy-kotlin 逐字保留旧 :tools:erbcc:compileCorpus Gradle 链）只在
+// rustcc_entry.py 一处，本任务不重复抄参数。
+//
+// 链选择与 devtools/pack_one/src/main.rs 的 step_erbc **同型**（一致性优先，不另发明一套）：
+//   · devtools/erbc-degraded-allowlist.tsv 在册降级 0 条（strict）→ rustcc_entry 默认链
+//     （cargo build + erbcc.exe compile，入口内建语料 staging + manifest 追记）；
+//   · 在册 >0 条（compat）→ 自动追加 --legacy-kotlin 走旧 Gradle 链。
+// 为什么需要这个条件：它**不是兜底**。Rust 默认链的诚实闸目前会拒绝 compat 模式（Rust 链尚未
+// 承接 compile --mode compat / --allow-parse-failures 的容错能力，那是 R9 lane 的事）；在册降级
+// 清零后本任务自动回到默认链，无需手改参数。
+//
+// 本任务保持显式 opt-in，**不**挂进 preBuild / stageGameAssets 依赖图：stageGameAssets 只消费
+// 已产出的 erbc.v1（其新鲜度闸在任务执行体内调 devtools/rust_manifest_freshness.py，见
+// buildSrc StageGameAssetsTask）；把一次数分钟的编译挂进每次 staging 会让日常打包被迫重编。
+// 用法：./gradlew :app:rustccCompileErbc [-PeratwGameRoot=<游戏根>] [-PeratwErbcDir=<erbc.v1 父目录>]
+//       [-PeratwNativePlugins=id,id]
+val degradedAllowlistFile = rootProject.file("devtools/erbc-degraded-allowlist.tsv")
+val degradedActiveCount: Int = if (degradedAllowlistFile.isFile) {
+    degradedAllowlistFile.readLines()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !it.startsWith("#") }
+        .size
+} else {
+    0
+}
+val rustccUseLegacyKotlin = degradedActiveCount > 0
+logger.lifecycle(
+    "eratw: erbc 编译链选择：degraded 在册 $degradedActiveCount 条 → " +
+        if (rustccUseLegacyKotlin) {
+            "rustcc_entry --legacy-kotlin（compat 容错档；Rust 默认链尚未承接 compat，非兜底）"
+        } else {
+            "rustcc_entry 默认链（strict：cargo build + erbcc.exe compile，入口内建 staging）"
+        },
+)
+tasks.register<Exec>("rustccCompileErbc") {
+    group = "eratw"
+    description = "经 devtools/rustcc_entry.py 编译 erbc.v1 四件套（唯一编译入口；degraded>0 自动 --legacy-kotlin）"
+    executable = eratwPython ?: "python"
+    val gameRoot = providers.gradleProperty("eratwGameRoot").orNull?.takeIf { it.isNotBlank() }
+        ?: providers.environmentVariable("ERATW_GAMEDIR").orNull?.takeIf { it.isNotBlank() }
+    val corpusArgs = if (gameRoot != null) listOf("--corpus", File(gameRoot, "ERB").absolutePath) else emptyList()
+    val outArgs = providers.gradleProperty("eratwErbcDir").orNull?.takeIf { it.isNotBlank() }
+        ?.let { listOf("--out", File(it).absolutePath) } ?: emptyList()
+    // 与 pack_one step_erbc 同型：在册降级 >0 才加 --legacy-kotlin；0 条走默认链。
+    val chainArgs = if (rustccUseLegacyKotlin) listOf("--legacy-kotlin") else emptyList()
+    args = listOf("devtools/rustcc_entry.py") + corpusArgs + outArgs +
+        listOf("--native-plugins", nativePluginsRaw) + chainArgs
+    workingDir = rootProject.projectDir
+    doFirst {
+        if (rustccUseLegacyKotlin) {
+            logger.lifecycle(
+                "eratw: rustccCompileErbc 执行档=compat（degraded 在册 $degradedActiveCount 条）→ " +
+                    "rustcc_entry --legacy-kotlin。这不是兜底：Rust 默认链的诚实闸目前拒绝 compat 模式" +
+                    "（compat 容错能力尚未由 Rust 链承接，属 R9 lane）；在册降级清零后自动回默认链。",
+            )
+        } else {
+            logger.lifecycle(
+                "eratw: rustccCompileErbc 执行档=strict（degraded 在册 0 条）→ rustcc_entry 默认链" +
+                    "（cargo build --release + erbcc.exe compile，入口内建语料 staging 与 manifest 追记）",
+            )
+        }
+    }
+}
+
+
+// ---------------------------------------------------------------------------
+// ABI 兼容表（assets/mod-api-abi-compat.tsv）生成与漂移闸（ADR-013 D2 信息面）
+//
+// 那张表原先**手写**：表头 + 29 组「# vN = 人工摘要」+ `N<TAB>N` 恒等行，靠 ModCompatTableTest
+// 断言「行恰为 1..MOD_ENGINE_API_VERSION」兜底。手写的失效模式是「bump 了版本、忘了补行」——
+// 测试只在人跑测试时报红，构建本身不拦，表就悄悄落后于引擎 API。
+//
+// 现在唯一真源是 `himera-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt`：
+//   · 行集合 = 该文件 `object ModApi` 的 `const val VERSION`（= :app 侧 MOD_ENGINE_API_VERSION，
+//     见 app/src/main/kotlin/com/eratw/port/android/ModVersionReadout.kt:23 的转发常数）；
+//   · 每行说明 = 该对象 KDoc 里「`N` = …」版本条目的首段逐字截取 + 条目行号区间。
+// 生成器 `devtools/gen_abi_compat.py` 只认这一个文件，脚本里**不抄任何版本号**（ADR-013 D2：
+// 表是信息面、不是第二真源；真源只能是 ModApi.kt）。
+//
+// 接线口径：
+//   · `:app:genAbiCompatTsv` —— 重写那份资产（bump ModApi.VERSION 后跑一次，产物随提交入库）；
+//   · `:app:checkAbiCompatTsv` —— `--check` 逐字节比对，漂移即失败；它挂在 `:app:check` 上，
+//     所以 `./gradlew check` / CI 在「改了 VERSION 没重新生成」时直接报红，不必等人记得跑测试。
+//     app/src/test/.../ModCompatTableGeneratedTest.kt 再独立复核一遍（测试面也拦得住）。
+// 缺 python 时**不静默放行**：闸与测试都会明确报错并给出接线办法（-PeratwPython / ERATW_PYTHON），
+// 放行等于把闸关掉，比不放闸更糟。
+// ---------------------------------------------------------------------------
+
+val abiCompatRepoRoot = if (File(engineHome, "himera-api").isDirectory) engineHome else rootProject.projectDir
+val abiCompatGenerator = rootProject.file("devtools/gen_abi_compat.py")
+val abiCompatModApiSource = listOf(
+    File(engineHome, "himera-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt"),
+    rootProject.file("himera-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt"),
+).firstOrNull { it.isFile }
+    ?: throw GradleException("找不到 himera-api 的 ModApi.kt：请把 Kotera 仓库检出在本仓同级目录（../Kotera）")
+val abiCompatAssetFile = file("src/main/assets/mod-api-abi-compat.tsv")
+
+// python 解析链（resolveEratwPython / eratwPython / eratwPythonMissingHint）已上移到脚本前部，
+// 供 stageGameAssets 内的 Rust manifest 闸、rustccCompileErbc 与下面两个 ABI 兼容表任务共用。
+
+val genAbiCompatTsv = tasks.register<Exec>("genAbiCompatTsv") {
+    group = "eratw"
+    description = "从 ModApi.kt 的 VERSION 与版本表 KDoc 重写 assets/mod-api-abi-compat.tsv（禁止手改）"
+    val py = eratwPython
+    val generator = abiCompatGenerator
+    val repoRootDir = abiCompatRepoRoot
+    val assetFile = abiCompatAssetFile
+    executable = py ?: "python"
+    args(generator.absolutePath, "--root", repoRootDir.absolutePath, "--out", assetFile.absolutePath)
+    inputs.file(generator)
+    inputs.file(abiCompatModApiSource)
+    outputs.file(assetFile)
+    doFirst {
+        if (py == null) throw GradleException("genAbiCompatTsv: $eratwPythonMissingHint")
+    }
+}
+
+val checkAbiCompatTsv = tasks.register<Exec>("checkAbiCompatTsv") {
+    group = "eratw"
+    description = "ABI 兼容表漂移闸：ModApi.kt 与 assets/mod-api-abi-compat.tsv 不一致即失败（挂 :app:check）"
+    val py = eratwPython
+    val generator = abiCompatGenerator
+    val repoRootDir = abiCompatRepoRoot
+    val assetFile = abiCompatAssetFile
+    executable = py ?: "python"
+    args(generator.absolutePath, "--root", repoRootDir.absolutePath, "--out", assetFile.absolutePath, "--check")
+    inputs.file(generator)
+    inputs.file(abiCompatModApiSource)
+    // 不声明 assetFile 为输入：它同时是 genAbiCompatTsv 的声明输出，而 check 必须在 gen 重写**之后**
+    // 才读得到新内容、又绝不能 dependsOn(gen)（那会让闸恒绿）。Gradle 对「同一文件既是 A 的输出又是
+    // B 的未声明输入」会在两者同一次调用时判 configuration 冲突；本任务无 outputs、每次真跑，
+    // 少了这条 inputs 只丢 UP-TO-DATE 判据（本来就没有），换来 gen + check 同调用可跑。
+    // 无 outputs ⇒ 每次 check 都真跑（秒级），不吃 UP-TO-DATE。
+    doFirst {
+        if (py == null) throw GradleException("checkAbiCompatTsv: $eratwPythonMissingHint")
+    }
+}
+
+// 挂闸：`tasks.matching{}.configureEach` 而不是 `named("check")` —— 后者在任务缺失时配置期就炸，
+// 而本脚本有 `-PeratwSkipAssets` 之类会改变任务图的开关。
+tasks.matching { it.name == "check" }.configureEach { dependsOn(checkAbiCompatTsv) }
+
+// ---------------------------------------------------------------------------
+// PK-3：Rust manifest 新鲜度/对账闸（轻量独立入口）
+//
+// 判据本体 = devtools/rust_manifest_freshness.py：读 Rust 侧 manifest.txt 的 corpus-root /
+// source 逐文件 sha / corpus-patches-digest / corpus-patch 留痕 / artifact 自证，替代旧 CMP-66
+// 口径。stageGameAssets 任务执行体内部调的是**同一个脚本**（buildSrc StageGameAssetsTask），
+// 本任务只提供「不跑整段 staging、秒级直跑闸」的入口，供取证 / CI / 手动对账。
+// 用法：./gradlew --configure-on-demand :app:checkRustManifestFreshness [-PeratwErbcDir=<erbc.v1 父目录>]
+//       [-PeratwErbcCorpusRoot=<本机 ERB 根>] [-PeratwForeignCorpus=1]
+// ---------------------------------------------------------------------------
+tasks.register<Exec>("checkRustManifestFreshness") {
+    group = "eratw"
+    description = "Rust manifest.txt 新鲜度/对账闸（corpus-root/source/digest/补丁留痕/artifact）"
+    executable = eratwPython ?: "python"
+    val erbcDir = bundledErbcDir
+    val manifestFile = erbcDir?.let { File(it, "manifest.txt") }
+    // 必须绝对路径：Exec 工作目录是 :app projectDir（eratw-android/app），相对路径会被
+    // 解析成 app/devtools/... 而找不到脚本。
+    val gateScript = rootProject.file("devtools/rust_manifest_freshness.py")
+    val patchesDir = rootProject.file("devtools/corpus-patches")
+    val foreignCorpus = providers.gradleProperty("eratwForeignCorpus").orNull
+        ?.trim()?.lowercase() in setOf("1", "true")
+    args = buildList {
+        add(gateScript.absolutePath)
+        if (erbcDir != null) {
+            addAll(listOf("--manifest", File(erbcDir, "manifest.txt").absolutePath, "--erbc-dir", erbcDir.absolutePath))
+        }
+        addAll(listOf("--patches-dir", patchesDir.absolutePath, "--repo-root", engineHome.absolutePath))
+        if (foreignCorpus) add("--foreign-corpus")
+    }
+    doFirst {
+        if (eratwPython == null) throw GradleException("checkRustManifestFreshness: $eratwPythonMissingHint")
+        if (!gateScript.isFile) {
+            throw GradleException("checkRustManifestFreshness: 缺闸脚本：${gateScript.absolutePath}")
+        }
+        if (erbcDir == null) {
+            throw GradleException(
+                "checkRustManifestFreshness: 未解析到 erbc.v1 目录（先跑 :app:rustccCompileErbc，" +
+                    "或用 -PeratwErbcDir=<erbc.v1 父目录> 指定；-PeratwSkipAssets=1 时随包口径关闭）",
+            )
+        }
+        if (manifestFile == null || !manifestFile.isFile) {
+            throw GradleException("checkRustManifestFreshness: 缺 manifest.txt：${manifestFile?.absolutePath}")
+        }
+    }
 }

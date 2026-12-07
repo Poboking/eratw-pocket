@@ -24,6 +24,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,7 +37,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -71,7 +73,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -92,6 +93,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.RoundRect
@@ -104,6 +106,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -127,9 +130,12 @@ import com.eratw.port.android.ui.design.glassRule
 import com.eratw.port.android.ui.design.shellHalo
 import com.eratw.port.android.ui.design.ShellGlassCard
 import com.eratw.port.android.ui.design.ShellField
+import com.eratw.port.android.ui.design.ShellFilterChip
 import com.eratw.port.android.ui.design.ShellMotion
 import com.eratw.port.android.ui.design.ShellPress
 import com.eratw.port.android.ui.design.ShellProgress
+import com.eratw.port.android.ui.design.ShellRadioRow
+import com.eratw.port.android.ui.design.ShellRadioRowStyle
 import com.eratw.port.android.ui.design.ShellShape
 import com.eratw.port.android.ui.design.ShellSkeletonRow
 import com.eratw.port.android.ui.design.ShellSpace
@@ -147,6 +153,7 @@ import com.eratw.port.core.config.SettingsConstraint
 import com.eratw.port.core.config.SettingsEntry
 import com.eratw.port.core.config.SettingsGroupView
 import com.eratw.port.core.config.SettingsKind
+import com.eratw.port.core.policy.NativePluginAssembly
 import com.eratw.port.core.config.SettingsModel
 import com.eratw.port.core.config.SettingsSaveImpact
 import com.eratw.port.core.config.SettingsSetResult
@@ -180,25 +187,44 @@ import com.eratw.port.android.market.InstallOutcome
 import com.eratw.port.android.market.InstalledPack
 import com.eratw.port.android.market.MarketBridgeOutcome
 import com.eratw.port.android.market.MarketBridgeUi
-import com.eratw.port.android.market.MarketChrome
 import com.eratw.port.android.market.MarketChromeActions
 import com.eratw.port.android.market.MarketContract
 import com.eratw.port.android.market.MarketCopy
+import com.eratw.port.android.market.MarketFetcher
+import com.eratw.port.android.market.MarketIndexEntry
+import com.eratw.port.android.market.MarketResourceInstallOutcome
+import com.eratw.port.android.market.MarketResourceInstallSession
+import com.eratw.port.android.market.MarketResourceInstallUi
+import com.eratw.port.android.market.MarketResourceInstaller
 import com.eratw.port.android.market.MarketUpdateBatch
 import com.eratw.port.android.market.MarketUpdateFailure
 import com.eratw.port.android.market.MarketUpdateReport
 import com.eratw.port.android.market.MarketEndpointUi
 import com.eratw.port.android.market.MarketGameBridge
+import com.eratw.port.android.market.MarketGameEffect
+import com.eratw.port.android.market.MarketGameState
+import com.eratw.port.android.market.MarketImportRecord
 import com.eratw.port.android.market.MarketImportsLedger
 import com.eratw.port.android.market.MarketIndexState
 import com.eratw.port.android.market.MarketOptimistic
 import com.eratw.port.android.market.MarketPackageUninstall
+import com.eratw.port.android.market.MarketJson
+import com.eratw.port.android.market.MarketPackBuilder
+import com.eratw.port.android.market.MarketZip
+import com.eratw.port.android.market.JsonObject
+import com.eratw.port.android.market.JsonString
 import com.eratw.port.android.market.MarketPhrases
+import com.eratw.port.android.market.MarketPublishActions
+import com.eratw.port.android.market.MarketPublishCopy
+import com.eratw.port.android.market.MarketPublishState
+import com.eratw.port.android.market.MarketPublisher
+import com.eratw.port.android.market.MarketPublishSession
+import com.eratw.port.android.market.PublishCodes
+import com.eratw.port.android.market.PublishZipPaths
 import com.eratw.port.android.market.MarketRefreshOutcome
 import com.eratw.port.android.market.MarketService
 import com.eratw.port.android.market.MarketServiceImpl
 import com.eratw.port.android.market.MarketFavoritesStore
-import com.eratw.port.android.market.MarketReadouts
 import com.eratw.port.android.market.MarketStatsHttpFetcher
 import com.eratw.port.android.market.MarketStatsLoader
 import com.eratw.port.android.market.MarketStatsState
@@ -208,13 +234,17 @@ import com.eratw.port.android.market.MarketVerifierImpl
 import com.eratw.port.android.market.MarketViewModel
 import com.eratw.port.android.market.MarketViewModel.MarketUiEvent
 import com.eratw.port.android.market.UninstallOutcome
+import com.eratw.port.android.market.WorkshopPage
+import com.eratw.port.android.market.WorkshopPublishHost
 import com.eratw.port.android.ui.EratwFilledButton
 import com.eratw.port.android.ui.EratwGhostButton
 import com.eratw.port.android.ui.EratwGhostTone
 import com.eratw.port.android.ui.EratwInk
-import com.eratw.port.render.font.BundledFontFamilies
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -434,6 +464,12 @@ class SettingsActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 发布面板跨重建恢复（MarketPublishSession KDoc）：上传线程还挂着时把面板弹回，
+        // 别让作者看着 Idle 空表单以为「什么都没发生」再点一次上传 = 重复开 PR。
+        // 只认 busy：Done/Failed 且面板已关的旧回执不该在下次进设置页时强行弹出。
+        if (MarketPublishSession.busy.get()) {
+            MarketPublishSession.visible = true
+        }
         // 这一页打开时要读盘：`GameStorage.gameRoot()` 会建目录、`SettingsStore.load()`
         // 会解析 emuera.config。配置文件被改坏、存储只读、目录被外部删掉都会在这两步抛 ——
         // 而它和游戏是**同一个进程**，这一页崩一次就是整局跟着死。
@@ -459,6 +495,12 @@ class SettingsActivity : ComponentActivity() {
         gameRootFile = GameStorage(this).gameRoot()
         // 市场服务装配（组长接线①，CONTRACT-MKM-W1）：filesDir 在 onCreate 后才就绪，
         // 不能挂字段初始化期；构造零 IO（真实 IO 全部延迟到首次取数/装卸调用）。
+        marketResourceImports = MarketImportsLedger(
+            File(
+                File(filesDir, MarketContract.DIR_NAME),
+                MarketResourceInstallSession.LEDGER_FILE,
+            ),
+        )
         marketService = MarketServiceImpl(
             marketRoot = File(filesDir, MarketContract.DIR_NAME),
             verifier = MarketVerifierImpl(),
@@ -499,26 +541,6 @@ class SettingsActivity : ComponentActivity() {
         )
         marketFavoritesStore =
             MarketFavoritesStore(File(File(filesDir, MarketContract.DIR_NAME), MarketContract.FAVORITES_FILE))
-        // 入口卡概览（CONTRACT-MKM-STATS-UI §2）：零网络盘读一次，读完落屏；失败留 null =
-        // 卡面统计格演「—」。installed() 带在位自愈（与开页 sweep 后台段同一服务实例、
-        // 同一把 mutationLock 串行，无并发写竞争）；占用读数从同一条核验结果折出，不二扫。
-        Thread({
-            val service = marketService ?: return@Thread
-            val index = service.indexState()
-            val packs = (index as? MarketIndexState.Ok)?.index
-            val installed = runCatching { service.installed() }.getOrElse {
-                Log.w(TAG, "市场：入口卡已装读数读取失败", it)
-                emptyList()
-            }
-            val overview = MarketEntryOverview(
-                packCount = packs?.packs?.size,
-                installedCount = installed.size,
-                installedBytes = installed.sumOf { it.bytes },
-                favoriteCount = marketFavoritesStore.read().size,
-                syncedAtMs = packs?.fetchedAtMs,
-            )
-            runOnUiThread { if (!isFinishing) marketEntryOverview = overview }
-        }, "market-overview").start()
         // 库内清扫（CONTRACT-MKM-W5-GC 挂账接线）：开设置页后台扫一次被超越版本（幂等 + 锁内，
         // 与装卸互斥；W4-UI3 已装列表按包去重后，旧版本目录只剩这里能清）。零 UI、失败只记日志。
         // sweepSuperseded 是实现类方法（骨架 MarketService 接口零改动口径），须按 MarketServiceImpl 调。
@@ -645,11 +667,78 @@ class SettingsActivity : ComponentActivity() {
                     modImportCopy = ModImportCopy.of(lang),
                     modImportState = modImportState,
                     onOpenModImport = ::openModImport,
-                    // 市场入口卡（MKM-W1）：与补丁导入卡同一口径——语言在 setContent 单路取好传入，
-                    // 卡片只做「按这个 copy 出词」；打开动作走 ::openMarket。
-                    marketCopy = marketCopy,
-                    marketEntryOverview = marketEntryOverview,
-                    onOpenMarket = ::openMarket,
+                    // 创意工坊标签页（2026-12-04 从「顶栏药丸 + 覆盖层」迁来）：宿主把整页与
+                    // 全部接线装进这一枚 lambda；语言在 setContent 单路取好（marketCopy），
+                    // 页内只做「按这个 copy 出词」。进档即按 TTL 两段式刷新（enterWorkshop）。
+                    workshopContent = { onExit ->
+                        LaunchedEffect(Unit) { enterWorkshop() }
+                        WorkshopPage(
+                            state = marketState,
+                            copy = marketCopy,
+                            serviceReady = marketService != null,
+                            embedded = true,
+                            actions = MarketChromeActions(
+                                // 工坊内的「返回」= 回 Mod 档（页还在，只是换目的地）。
+                                onDismiss = onExit,
+                                onPull = { marketReload(force = true) },
+                                onFilterKind = { kind -> marketPost(MarketUiEvent.FilterChanged(kind), marketCopy) },
+                                onInstall = { row -> marketInstall(row, marketCopy) },
+                                // 资源包取消：行卡按钮只在 installingKey 命中且该行是资源包时出现，
+                                // 置位后由安装器在下载进度 / 下载收口 / 导入收口三处探针接住。
+                                onCancelInstall = { marketResourceCancel.set(true) },
+                                onBridgeImport = { row -> marketBridgeImport(row, marketCopy) },
+                                onUninstallRequest = { row ->
+                                    marketPost(MarketUiEvent.UninstallConfirm(row), marketCopy)
+                                },
+                                onUninstallConfirm = { marketRunUninstall(marketCopy) },
+                                onUninstallCancel = {
+                                    marketPost(MarketUiEvent.UninstallConfirm(null), marketCopy)
+                                },
+                                onEndpointDraftChange = { draft ->
+                                    marketPost(MarketUiEvent.EndpointDraftChanged(draft), marketCopy)
+                                },
+                                onEndpointSave = { marketSaveEndpoint(marketState.endpointDraft, marketCopy) },
+                                onEndpointReset = { marketSaveEndpoint("", marketCopy) },
+                                onToggleFavorite = { row -> marketToggleFavorite(row, marketCopy) },
+                                onFavoritesOnly = { only ->
+                                    marketPost(MarketUiEvent.FavoritesOnlyChanged(only), marketCopy)
+                                },
+                                onBrowseQueryChange = { query ->
+                                    marketPost(MarketUiEvent.BrowseQueryChanged(query), marketCopy)
+                                },
+                                onBrowseSort = { sort ->
+                                    marketPost(MarketUiEvent.BrowseSortChanged(sort), marketCopy)
+                                },
+                                onDownloadedOnly = { only ->
+                                    marketPost(MarketUiEvent.DownloadedOnlyChanged(only), marketCopy)
+                                },
+                                // C3「全部更新」：顺序逐项装，单项失败不中断（回执 = UpdateBatchFinished）。
+                                onUpdateAll = ::marketUpdateAll,
+                            ),
+                            // 发布档（WORKSHOP-2）：作者面是工坊第三格，与安装链无交集。
+                            publish = WorkshopPublishHost(
+                                copy = MarketPublishCopy.of(lang),
+                                files = publishFiles,
+                                state = publishState,
+                                channelReady = publishChannelReady,
+                                prefill = publishPrefill,
+                                reading = publishReading,
+                                actions = MarketPublishActions(
+                                    onPickFiles = { pickPublishFiles.launch(Unit) },
+                                    onSubmit = ::marketPublish,
+                                    onCancelUpload = ::cancelPublish,
+                                    // 档位本身就是「打开」；宿主没有额外的开合门。
+                                    onDismiss = {},
+                                    onOpenPr = { url ->
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                        if (runCatching { startActivity(intent) }.isFailure) {
+                                            toast(url)
+                                        }
+                                    },
+                                ),
+                            ),
+                        )
+                    },
                     backgroundPackState = backgroundPackState,
                     bgmPackState = bgmPackState,
                     archivePackState = archivePackState,
@@ -746,37 +835,8 @@ class SettingsActivity : ComponentActivity() {
                         ),
                     )
                 }
-                // 口上市场覆盖层（MKM-W1）：入口卡片点「打开市场」后弹出；按需组合，关掉即从
-                // 组合树摘除。服务未装配（取数管线未合流，marketService = null）时按诚实态出词，
-                // 入口卡与覆盖层照样可开（market-source.ts NO_SERVICE_VIEW 口径）。
-                if (marketVisible) {
-                    MarketChrome(
-                        state = marketState,
-                        copy = marketCopy,
-                        serviceReady = marketService != null,
-                        actions = MarketChromeActions(
-                            onDismiss = { marketVisible = false },
-                            onPull = { marketReload(force = true) },
-                            onFilterKind = { kind -> marketPost(MarketUiEvent.FilterChanged(kind), marketCopy) },
-                            onInstall = { row -> marketInstall(row, marketCopy) },
-                            onBridgeImport = { row -> marketBridgeImport(row, marketCopy) },
-                            onUninstallRequest = { row -> marketPost(MarketUiEvent.UninstallConfirm(row), marketCopy) },
-                            onUninstallConfirm = { marketRunUninstall(marketCopy) },
-                            onUninstallCancel = { marketPost(MarketUiEvent.UninstallConfirm(null), marketCopy) },
-                            onEndpointDraftChange = { draft ->
-                                marketPost(MarketUiEvent.EndpointDraftChanged(draft), marketCopy)
-                            },
-                            onEndpointSave = { marketSaveEndpoint(marketState.endpointDraft, marketCopy) },
-                            onEndpointReset = { marketSaveEndpoint("", marketCopy) },
-                            onToggleFavorite = { row -> marketToggleFavorite(row, marketCopy) },
-                            onFavoritesOnly = { only ->
-                                marketPost(MarketUiEvent.FavoritesOnlyChanged(only), marketCopy)
-                            },
-                            // C3「全部更新」：顺序逐项装，单项失败不中断（回执 = UpdateBatchFinished）。
-                            onUpdateAll = ::marketUpdateAll,
-                        ),
-                    )
-                }
+                // 创意工坊不再是覆盖层（2026-12-04）：它整页迁进设置页的独立标签档，
+                // 接线随 workshopContent lambda 一起交给 SettingsScreen（见 setContent 调用点）。
                 // 「清除已导入素材」的二次确认：卡片上的按钮只置 clearTarget，这里才真正动手。
                 // 形态与「恢复默认设置」那张确认框一致（共享 [ShellAlertDialog] + 警示色确认键），句子
                 // 全部来自 ResourcePackCopy，壳层不拼字。
@@ -1320,8 +1380,78 @@ class SettingsActivity : ComponentActivity() {
     // 后台 Thread 阻塞跑、经 runOnUiThread 落屏——照 ModImportController 后台线程模式）。
     // -----------------------------------------------------------------
 
-    /** 市场覆盖层是否打开（[MarketChrome] 的组合时机）。 */
-    private var marketVisible by mutableStateOf(false)
+    /* ---- 发布面（作者一键上传）：状态长在 [MarketPublishSession]（进程级），
+         本类只做装配转发——旋转 / 重建换实例，上传线程的落屏与表单恢复不丢。 ---- */
+
+    /** 已选好的待发布文件（SAF 读成字节；路径相对包根，`files/` 前缀由打包器统一加）。 */
+    private var publishFiles: List<MarketPackBuilder.SourceFile>
+        get() = MarketPublishSession.files
+        set(value) {
+            MarketPublishSession.files = value
+        }
+
+    /** 发布流程状态（空闲 / 上传中 / 成功带 PR 链接 / 失败带人话）。 */
+    private var publishState: MarketPublishState
+        get() = MarketPublishSession.state
+        set(value) {
+            MarketPublishSession.state = value
+        }
+
+    /** 选完文件后的读取期（SAF 流读 / 解 zip）：文件卡给进度条，选择按钮置灰。 */
+    private var publishReading: Boolean
+        get() = MarketPublishSession.reading
+        set(value) {
+            MarketPublishSession.reading = value
+        }
+
+    /**
+     * 发布文件读取批号：只增不减，最后一次选择赢。
+     *
+     * 「重新选择」在读取中不限点（作者换主意时不该被一条只读的进度条锁住），于是两批
+     * 读取会同时在后台跑；哪条先读完不确定，完成回调若不做批号比对，先发起的旧批晚回来
+     * 就会把新选的这一批覆盖掉（作者看到自己刚选的包被上一批替换）。批号只住 Activity
+     * 实例里、只由 UI 线程读写——它管的是界面输赢，跨进程重建不需要延续。
+     */
+    private var publishReadSeq = 0L
+
+    /** 单飞闸：打包与上传都在后台线程，重复点按钮不该开第二条 PR。 */
+    private val publishBusy: AtomicBoolean get() = MarketPublishSession.busy
+
+    /**
+     * 「这一轮发布已经有人喊停了」：横跨「打包 → 上传」两段（取消可能落在打包期，
+     * 那时上传器还没被调用），让作者在打包中途点取消也能真的停下来。
+     */
+    private val publishCancelRequested: AtomicBoolean get() = MarketPublishSession.cancelRequested
+
+    /**
+     * 上传器实例复用（进程级单例）：[MarketPublisher] 的单飞闸是实例内的 AtomicBoolean，
+     * 每次 new 等于那道闸恒开；取消上传也只认这一个实例上那条连接。
+     */
+    private val marketPublisher: MarketPublisher get() = MarketPublishSession.publisher
+
+    /**
+     * 发布通道的构建期配置（一个安装包终身不变，读一次就够）。
+     *
+     * 出包时 `pack_release.py` 注入同一对 `eratw_report_endpoint` / `eratw_report_token`
+     * （上报面与发布面共用一台 Worker）。空 = 一键上传用不了，面板要先把这件事说出来，
+     * 而不是让作者填完表点上传才吃一句「未启用」。
+     */
+    private val publishEndpoint: String by lazy {
+        runCatching { getString(R.string.eratw_report_endpoint) }.getOrDefault("")
+    }
+    private val publishToken: String by lazy {
+        runCatching { getString(R.string.eratw_report_token) }.getOrDefault("")
+    }
+    private val publishChannelReady: Boolean by lazy {
+        publishEndpoint.isNotBlank() && publishToken.isNotBlank()
+    }
+
+    /** 从已有 zip 解包时带出来的元数据（表单初值）；散文件发布时为 null。 */
+    private var publishPrefill: MarketPackBuilder.Draft?
+        get() = MarketPublishSession.prefill
+        set(value) {
+            MarketPublishSession.prefill = value
+        }
 
     /**
      * 市场界面状态（快照 / 分组 / 互斥闸 / 进度 / 卸载确认框 / 端点草稿）。
@@ -1331,6 +1461,15 @@ class SettingsActivity : ComponentActivity() {
     private var marketState by mutableStateOf(MarketViewModel.initial(BuildConfig.VERSION_NAME))
 
     /**
+     * 资源包安装的取消探针（单飞标志：市场的 installingKey 已保证同一时刻只有一条安装在跑）。
+     * 起步清零、点击置位、四条收口路径与异常一律复位——语义见 [MarketResourceInstallSession]。
+     *
+     * **进程级而非实例字段**：855 MiB 下载期间转屏 / 切语言会重建 Activity，实例字段会让
+     * 新界面的取消按钮与旧后台线程各读一份标志、取消静默失效（同款坑见 :2942 的导入写闸注释）。
+     */
+    private val marketResourceCancel: AtomicBoolean get() = MarketResourceInstallSession.cancel
+
+    /**
      * 市场服务实例（[MarketService] 门面缝）。实现 = mkm-pipe 路交付的 [MarketServiceImpl]，
      * 组长接线（CONTRACT-MKM-W1 需组长接线①）：[onCreateCore] 开头构造，根 = `<filesDir>/market`，
      * 校验缝 = domain 路交付的 [MarketVerifierImpl]。字段本身保 nullable（覆盖层「服务未装配」
@@ -1338,17 +1477,21 @@ class SettingsActivity : ComponentActivity() {
      */
     private var marketService: MarketService? = null
 
+    /**
+     * 资源包导入台账（[MarketImportsLedger] 的独立文件：`market/resource-imports.jsonl`）。
+     *
+     * 工坊行「已导入游戏」的版本证据，与素材现状读数双证（见
+     * [MarketViewModel.MarketSnapshot.resourceReady]）。**不复用桥的 imports.jsonl**：
+     * 那份写权归 [MarketGameBridge]，本类只读；资源包没有 rt2 包身份，混进去会让桥的
+     * 「这块 (kind,id) 装进过游戏」判据多出一批无包身的记录。onCreateCore 装配。
+     */
+    private lateinit var marketResourceImports: MarketImportsLedger
+
     /** 下载量统计编排（缓存+TTL+降级，CONTRACT-MKM-STATS-UI §1 D1）；onCreateCore 装配。 */
     private lateinit var marketStatsLoader: MarketStatsLoader
 
     /** 本机收藏存储（落盘真源，CONTRACT-MKM-STATS-UI §1 D2）；onCreateCore 装配。 */
     private lateinit var marketFavoritesStore: MarketFavoritesStore
-
-    /**
-     * 市场入口卡概览读数（CONTRACT-MKM-STATS-UI §2）：onCreateCore 后台盘读一次落屏，
-     * 收藏 toggle 后同步收藏计数；null = 还没读出来（卡面统计格演「—」，不演假零）。
-     */
-    private var marketEntryOverview by mutableStateOf<MarketEntryOverview?>(null)
 
     /**
      * 「装进游戏」接线桥（wire 路交付的 [MarketGameBridge]；CONTRACT-MKM-W3-UI2 裁定 2 的
@@ -1383,6 +1526,15 @@ class SettingsActivity : ComponentActivity() {
     ) { uris ->
         // 选完先进「只读预览」：确认后才调 [runModImport]（预览先于导入；取消不留盘面）。
         if (!uris.isNullOrEmpty()) startModImportPreview(uris)
+    }
+
+    /**
+     * SAF 多选「要发布的文件」：与 [pickModFiles] 同一份契约（同样要点名 zip 的 mime 才不被
+     * 部分 OEM 选择器藏起来），但去向完全不同——这里只读字节进发布面板，不进导入链，
+     * 一个字节都不落盘。
+     */
+    private val pickPublishFiles = registerForActivityResult(OpenModDocuments()) { uris ->
+        if (!uris.isNullOrEmpty()) loadPublishFiles(uris)
     }
 
     // -----------------------------------------------------------------
@@ -1478,6 +1630,28 @@ class SettingsActivity : ComponentActivity() {
             for (other in PackSlot.entries) {
                 if (other == slot) continue
                 setPackState(other, ResourcePackUiReducer.reduce(packStateOf(other), ResourcePackEvent.StatusRefreshed(status)))
+            }
+        }
+    }
+
+    /**
+     * 从盘上重读素材现状并推给三张卡（工坊资源包安装完走这一条）。
+     *
+     * 设置页开卡时只扫一次；工坊装背景图 / BGM 是同一批文件、却发生在那次扫描之后，
+     * 不补这一扫，素材卡会一直挂着装之前的「0 张图 / 0 首曲」——玩家看到的就是
+     * 「包拉下来了，页面里什么都没变」。读失败（null）不推：保持原读数比装作全零诚实。
+     */
+    private fun refreshResourcePackStatus() {
+        val status = runCatching { ResourcePackStore.scanStatus(gameRootFile) }
+            .onFailure { Log.w(TAG, "素材现状重扫失败（保留原读数）", it) }
+            .getOrNull() ?: return
+        runOnUiThread {
+            if (isFinishing) return@runOnUiThread
+            for (slot in PackSlot.entries) {
+                setPackState(
+                    slot,
+                    ResourcePackUiReducer.reduce(packStateOf(slot), ResourcePackEvent.StatusRefreshed(status)),
+                )
             }
         }
     }
@@ -1682,9 +1856,369 @@ class SettingsActivity : ComponentActivity() {
     // 纯函数里**，本段只做线程编排与事件投递。
     // -----------------------------------------------------------------
 
-    /** 打开市场覆盖层并按 TTL 两段式刷新（stale 段先秒上屏，revalidate 段后台回源）。 */
-    private fun openMarket() {
-        marketVisible = true
+    /**
+     * 读选中的待发布文件（后台线程，SAF 流读）。
+     *
+     * 两种输入走两条路：
+     * - **单个 zip** = 「已经有包、改一版重发」，或「玩家手上现成的口上包」。市场容器会顺带
+     *   把清单预填回表单；裸口上包（`ERB/…`）直接当内容收，两种形态都由 [PublishZipPaths] 认。
+     * - **多份散文件** = 「一堆 ERB 直接打成包」。文件名即包内路径（SAF 不给目录树，一律平铺），
+     *   **一次多选只出一个包**。
+     *
+     * 混选（zip + 散文件）直接拒：两种意图同时出现时，猜错一次就是发出去一个结构不对的包。
+     * 读侧失败带封闭码落 [MarketPublishState.Failed]（UI 按 code 出三语，码面见 [failedText]）。
+     *
+     * 换批先清场：旧文件集留着而新一批读失败，作者会以为「新选的没生效、旧的就发了」。
+     */
+    private fun loadPublishFiles(uris: List<Uri>) {
+        val seq = ++publishReadSeq
+        publishState = MarketPublishState.Idle
+        publishFiles = emptyList()
+        publishPrefill = null
+        publishReading = true
+        Thread {
+            var problem: MarketPublishState.Failed? = null
+            var files: List<MarketPackBuilder.SourceFile> = emptyList()
+            var prefill: MarketPackBuilder.Draft? = null
+            runCatching {
+                val single = uris.singleOrNull()
+                val singleName = single?.let { displayNameOf(it, "") }.orEmpty()
+                if (single != null && looksLikeZip(single, singleName)) {
+                    val unpacked = readZipPackage(single, singleName.ifBlank { LOOSE_FILE_FALLBACK_NAME })
+                    files = unpacked.first
+                    prefill = unpacked.second
+                } else {
+                    files = readLooseFiles(uris)
+                }
+            }.onFailure {
+                problem = when (it) {
+                    // 读侧自产错误：码与槽位随行，UI 按码出三语。
+                    is PublishReadError -> MarketPublishState.Failed(it.message ?: it.code, it.code, it.args)
+                    // 容器闸拒绝（MarketZip.Reject）：码面与端点同封闭集，原样透传。
+                    is MarketZip.Reject -> MarketPublishState.Failed(it.message ?: it.code, it.code)
+                    else -> MarketPublishState.Failed(it.message ?: "读取失败")
+                }
+            }
+            runOnUiThread {
+                // 批号不是最新 = 这一批已被后一次选择取代：结果与读取闸都不许碰
+                // （尤其是 publishReading——新一批还在读，旧批不能替它把进度条关掉）。
+                // 状态长在进程级会话里，Activity 已结束也照常收口：漏掉会让下个实例永远转圈。
+                if (seq != publishReadSeq) return@runOnUiThread
+                // 先落文件、再关读取闸：顺序反过来会让作者看到「读完 → 又变回空」的闪。
+                if (problem != null) {
+                    publishState = problem!!
+                } else {
+                    publishFiles = files
+                    publishPrefill = prefill
+                }
+                publishReading = false
+            }
+        }.start()
+    }
+
+    /**
+     * 单选的那一个是不是 zip：先看文件名，再看 provider 报的 mime，最后看文件头 `PK`。
+     *
+     * 为什么要三层：部分 OEM 文件管理器（以及网盘 provider）返回的 `DISPLAY_NAME` 是空串，
+     * 甚至没有扩展名——只按名字判会把玩家的口上包当成「一堆散文件」读，解出来是个二进制块。
+     * 三层里任一命中就走解包路径；都不命中才按散文件处理。
+     */
+    private fun looksLikeZip(uri: Uri, name: String): Boolean =
+        name.endsWith(MarketContract.ZIP_SUFFIX, ignoreCase = true) ||
+            runCatching { contentResolver.getType(uri) }
+                .getOrNull()
+                ?.lowercase()
+                ?.let { it in ZIP_MIMES } == true ||
+            runCatching {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    val head = ByteArray(2)
+                    input.read(head) == 2 && head[0] == ZIP_MAGIC[0] && head[1] == ZIP_MAGIC[1]
+                } ?: false
+            }.getOrDefault(false)
+
+    /**
+     * 解一个 zip：返回（包内全部文件，可选的清单预填）。
+     *
+     * 两种 zip 都收（路径规划在 [PublishZipPaths]，纯函数有单测）：
+     * - **市场容器**：根级 `pack.json` + `files/…`，解出来正好能预填表单（旧包改版发布）；
+     * - **玩家自己的口上包**：一层 `ERB` 目录加若干 .ERB，直接躺在 zip 根，没有 `files/` 这层。以前只认
+     *   容器，口上包一律判「不像市场包」——玩家点完选择器什么反应都没有（2026-12-04 修）。
+     */
+    private fun readZipPackage(
+        uri: Uri,
+        name: String,
+    ): Pair<List<MarketPackBuilder.SourceFile>, MarketPackBuilder.Draft?> {
+        val work = java.io.File(cacheDir, "market-publish")
+        work.deleteRecursively()
+        work.mkdirs()
+        // 半截清理挂 finally：解包被闸拒（容器撒谎 / 路径穿越）时 unpack 目录不该留在 cacheDir。
+        try {
+            val zip = java.io.File(work, "in.zip")
+            contentResolver.openInputStream(uri)?.use { input ->
+                zip.outputStream().use { output -> input.copyTo(output) }
+            } ?: throw PublishReadError("read-failed", listOf(name), "读不到 $name（可能已被移动或没有读权限）")
+            if (zip.length() > MarketContract.MAX_UPLOAD_BYTES) {
+                throw PublishReadError(
+                    PublishCodes.ZIP_TOO_BIG,
+                    emptyList(),
+                    "$name 有 ${MarketContract.humanBytes(zip.length())}，超过单次上传上限 " +
+                        MarketContract.humanBytes(MarketContract.MAX_UPLOAD_BYTES),
+                )
+            }
+            val outDir = java.io.File(work, "unpack")
+            // 宽松档（FREEFORM）：只留安全闸，不要求顶层必须是 files/——玩家的口上包就是 ERB/…。
+            // 安装链（MarketInstaller）仍走缺省严格档，两套口径各自独立。
+            MarketZip.extract(zip, outDir, MarketZip.Layout.FREEFORM)
+            val plan = PublishZipPaths.plan(
+                outDir.walkTopDown()
+                    .filter { it.isFile }
+                    .map { it.relativeTo(outDir).invariantSeparatorsPath }
+                    .toList(),
+            )
+            if (plan.files.isEmpty()) {
+                // 码面走读侧封闭集（failedText 认 zip-no-content），别自造码——自造码只会掉进兜底文案。
+                throw PublishReadError("zip-no-content", listOf(name), "$name 里没有任何可发布的文件")
+            }
+            val files = plan.files.map { rel ->
+                // 包内路径是**相对内容根**的：容器（files/…）与套了包装壳的包必须经 absolute 拼回，
+                // 直接用 File(outDir, rel) 会读到不存在的路径（旧包改版重发一律「找不到文件」）。
+                val diskRel = PublishZipPaths.absolute(plan, rel)
+                val file = java.io.File(outDir, diskRel)
+                if (!file.isFile) {
+                    // 规划只搬条目名，盘上真没有 = 解包被跳过（大小写 / 编码差异），点名别吞。
+                    throw PublishReadError("read-failed", listOf(diskRel), "解出来的包里找不到 $diskRel")
+                }
+                MarketPackBuilder.SourceFile(rel, file.readBytes())
+            }
+            val total = files.sumOf { it.bytes.size.toLong() }
+            if (total > MarketContract.MAX_UNPACKED_BYTES) {
+                throw PublishReadError(
+                    "total-too-big",
+                    listOf(
+                        MarketContract.humanBytes(total),
+                        MarketContract.humanBytes(MarketContract.MAX_UNPACKED_BYTES),
+                    ),
+                    "$name 解开后有 ${MarketContract.humanBytes(total)}，超过上限 " +
+                        MarketContract.humanBytes(MarketContract.MAX_UNPACKED_BYTES),
+                )
+            }
+            // 预填只在这份 zip 里真带清单时做：清单位置由规划给出（容器可能在包装壳里），
+            // 口上包的根级没有 pack.json，读了也是空。
+            val prefill = plan.manifest
+                ?.let { java.io.File(outDir, it) }
+                ?.takeIf { it.isFile }
+                ?.let { parseDraft(it.readText(Charsets.UTF_8)) }
+            return files to prefill
+        } finally {
+            work.deleteRecursively()
+        }
+    }
+
+    /** 从清单读回表单初值（只是便利：读不懂就当没有，不拦发布）。 */
+    private fun parseDraft(text: String): MarketPackBuilder.Draft? {
+        val obj = MarketJson.parseOrNull(text) as? JsonObject ?: return null
+        fun str(key: String): String = (obj.opt(key) as? JsonString)?.value.orEmpty()
+        return MarketPackBuilder.Draft(
+            id = str("id"),
+            version = str("version"),
+            name = str("name"),
+            author = str("author"),
+            license = str("license"),
+            minAppVersion = str("minAppVersion").ifBlank { "0.0.0" },
+            kind = str("kind").ifBlank { MarketContract.KIND_KOJO },
+            summary = str("summary").ifBlank { null },
+            // sourceUrl 过去漏读：改版重发时清单里声明的来源链接静默丢失（PR 里凭空少一行）。
+            sourceUrl = str("sourceUrl").ifBlank { null },
+        )
+    }
+
+    /**
+     * 读一批散文件（多选）。
+     *
+     * **一次多选 = 一个包**：勾中的每个文件都进同一个 `files/`（文件名即包内路径），不是
+     * 一个文件一个包。作者把同一角色的十几份口上一起勾上，发出去的就是一个口上包，这正是
+     * 口上分卷最常见的形态。
+     *
+     * 逐份累计解压后总量：散文件这条路上没有容器可核，全靠这里挡 —— 契约上限 128 MB 是端点
+     * 也认的数，超过它一定传不上去，先在这里停手，别把手机内存吃穿。
+     *
+     * 重名消歧：SAF 只给显示名、不给目录，两个不同文件夹里的 `口上_01.ERB` 会撞成同一条
+     * 包内路径。旧行为是整批拒（`file-duplicate`），作者看着「明明选了两个文件」却发不出去；
+     * 现在给后来者补 ` (2)` 后缀，两份内容都留住。
+     */
+    private fun readLooseFiles(uris: List<Uri>): List<MarketPackBuilder.SourceFile> {
+        val named = uris.map { uri -> uri to displayNameOf(uri, LOOSE_FILE_FALLBACK_NAME) }
+        // 判 zip 走 looksLikeZip（名字 → mime → `PK` 魔数三层）：只按扩展名判会把改了名、
+        // 或者 provider 干脆不给名字的口上包当成散文件读，读出来是一块二进制。
+        val zips = named.filter { (uri, name) -> looksLikeZip(uri, name) }
+        if (zips.isNotEmpty()) {
+            throw if (zips.size == named.size) {
+                PublishReadError(
+                    "multi-zip",
+                    listOf(zips.size.toString()),
+                    "一次只能发布一个压缩包；当前选择了 ${zips.size} 个。",
+                )
+            } else {
+                PublishReadError(
+                    "mixed-zip",
+                    emptyList(),
+                    "请不要同时选择压缩包和其他文件。可以只选择一个压缩包，或只选择普通文件。",
+                )
+            }
+        }
+        var total = 0L
+        val used = HashSet<String>(named.size * 2)
+        return named.map { (uri, name) ->
+            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: throw PublishReadError("read-failed", listOf(name), "读不到 $name（可能已被移动或没有读权限）")
+            if (bytes.size > PUBLISH_FILE_MAX_BYTES) {
+                throw PublishReadError(
+                    "file-too-big",
+                    listOf(name, MarketContract.humanBytes(PUBLISH_FILE_MAX_BYTES)),
+                    "$name 超过单文件上限 ${MarketContract.humanBytes(PUBLISH_FILE_MAX_BYTES)}",
+                )
+            }
+            total += bytes.size
+            if (total > MarketContract.MAX_UNPACKED_BYTES) {
+                throw PublishReadError(
+                    "total-too-big",
+                    listOf(
+                        MarketContract.humanBytes(total),
+                        MarketContract.humanBytes(MarketContract.MAX_UNPACKED_BYTES),
+                    ),
+                    "已选内容超过 ${MarketContract.humanBytes(MarketContract.MAX_UNPACKED_BYTES)}，" +
+                        "请拆成几个包分别发布",
+                )
+            }
+            MarketPackBuilder.SourceFile(uniqueName(name, used), bytes)
+        }
+    }
+
+    /** 重名补 ` (2)`、` (3)`…：同一批里的包内路径必须唯一，否则整批会被 `file-duplicate` 拒掉。 */
+    private fun uniqueName(name: String, used: MutableSet<String>): String {
+        if (used.add(name)) return name
+        val dot = name.lastIndexOf('.')
+        val base = if (dot > 0) name.substring(0, dot) else name
+        val ext = if (dot > 0) name.substring(dot) else ""
+        var seq = 2
+        while (true) {
+            val candidate = "$base ($seq)$ext"
+            if (used.add(candidate)) return candidate
+            seq++
+        }
+    }
+
+    /**
+     * 读侧失败（带封闭码 + 模板槽位）：以异常形态穿越读链，在 [loadPublishFiles] 收口成
+     * [MarketPublishState.Failed]——UI 按 [code] 出三语，[message]（中文）是未知码的兜底。
+     */
+    private class PublishReadError(
+        val code: String,
+        val args: List<String>,
+        message: String,
+    ) : RuntimeException(message)
+
+    /**
+     * 一键发布：打包在后台线程、上传在同一条线程接着做，结果只经 [publishState] 落屏。
+     *
+     * 不自动重试：失败信息原样给作者看，由人决定改包还是重发——静默重试只会在 GitHub 侧
+     * 刷出重复 PR。上传期间 [publishBusy] 挡住重复点击，[cancelPublish] 是唯一的出口。
+     *
+     * 话术走三语表（[MarketPublishCopy]）：打包 / 上传 / 取消三句过去硬编码中文，
+     * EN/JA 作者一直看着中文进度句；进度回调按已写字节更新同一格 note。
+     */
+    private fun marketPublish(draft: MarketPackBuilder.Draft) {
+        if (!publishBusy.compareAndSet(false, true)) return
+        val files = publishFiles
+        val copy = MarketPublishCopy.of(language)
+        publishCancelRequested.set(false)
+        publishState = MarketPublishState.Uploading(copy.packing)
+        Thread {
+            val outcome = runCatching {
+                val built = MarketPackBuilder.build(draft, files)
+                // 打包这几秒里作者可能已经点了取消：这时连请求都不该发。
+                if (publishCancelRequested.get()) {
+                    MarketPublisher.Outcome.Cancelled
+                } else {
+                    val total = built.zipBytes.size.toLong()
+                    val totalText = MarketContract.humanBytes(total)
+                    runOnUiThread {
+                        publishState = MarketPublishState.Uploading(
+                            copy.fill(copy.uploadingFormat, totalText),
+                            sentBytes = 0,
+                            totalBytes = total,
+                        )
+                    }
+                    marketPublisher.publish(publishEndpoint, publishToken, null, built) { sent ->
+                        // 进度在上传线程回调；落屏前查一遍现行状态，取消后的迟到回调不覆盖终态。
+                        runOnUiThread {
+                            if (MarketPublishSession.state is MarketPublishState.Uploading) {
+                                publishState = MarketPublishState.Uploading(
+                                    copy.fill(
+                                        copy.uploadingProgressFormat,
+                                        MarketContract.humanBytes(sent),
+                                        totalText,
+                                    ),
+                                    sentBytes = sent,
+                                    totalBytes = total,
+                                )
+                            }
+                        }
+                    }
+                }
+            }.getOrElse { throwable ->
+                // 打包被判定层拒：code 随行（UI 按码出三语）；其它异常（含 OOM 兜底）无码回退原话。
+                val code = (throwable as? MarketPackBuilder.Invalid)?.code
+                MarketPublisher.Outcome.Unreachable(throwable.message ?: "打包失败", code)
+            }
+            runOnUiThread {
+                publishBusy.set(false)
+                publishState = when (outcome) {
+                    is MarketPublisher.Outcome.Accepted -> MarketPublishState.Done(outcome.prUrl, outcome.reused)
+                    is MarketPublisher.Outcome.Rejected -> MarketPublishState.Failed(
+                        outcome.message,
+                        outcome.code,
+                        pendingKey = outcome.pendingKey,
+                    )
+                    is MarketPublisher.Outcome.Unreachable -> MarketPublishState.Failed(outcome.message, outcome.code)
+                    MarketPublisher.Outcome.Cancelled -> MarketPublishState.Cancelled
+                }
+            }
+        }.start()
+    }
+
+    /**
+     * 取消正在进行的上传：先给一句「正在取消」，再断连接。
+     *
+     * 收尾仍走 [marketPublish] 那条线程的 `runOnUiThread`（它回来时落成
+     * [MarketPublishState.Cancelled]）——这里不抢先写终态，否则线程回来会覆盖。
+     * 两个标志都置上：一个横跨「打包 → 上传」由 [MarketPublishSession] 持有，一个只认正在跑的那条连接。
+     */
+    private fun cancelPublish() {
+        if (publishState !is MarketPublishState.Uploading) return
+        // 取消中保留现行字节读数：进度带从「传到这里」平滑停住，不是跳回扫描带再重新解释一遍。
+        val current = publishState as? MarketPublishState.Uploading
+        publishState = MarketPublishState.Uploading(
+            MarketPublishCopy.of(language).cancelling,
+            sentBytes = current?.sentBytes ?: MarketPublishState.PROGRESS_UNKNOWN,
+            totalBytes = current?.totalBytes ?: MarketPublishState.PROGRESS_UNKNOWN,
+        )
+        publishCancelRequested.set(true)
+        marketPublisher.cancel()
+    }
+
+    /**
+     * 进工坊标签档的取数接线（2026-12-04 从「开覆盖层」改来）：TTL 两段式刷新
+     * （stale 段先秒上屏，revalidate 段后台回源）+ 统计 / 收藏读盘。页的显隐不再由
+     * 宿主持有——档位本身（SettingsScreen 的 WORKSHOP 档）就是组合时机。
+     */
+    private fun enterWorkshop() {
+        // 空闲态每次开工坊都从空表单起：上一轮选好却没发的 zip 预填会让人以为「已经选好了」。
+        // 有回执（上传中 / 已开 PR / 失败 / 已取消）就留着——把 Done 一并清掉等于让作者
+        // 永远看不到那条 PR 链接；作者要发新包时点「选择文件」自然会进下一轮。
+        // 读取中不清：清场会把「正在读」的进度条抹掉，而那条读线程还在后台跑（选完重进
+        // 工坊这一跳不该让作者以为刚才的选择被丢了）。
+        if (publishState is MarketPublishState.Idle && !publishReading) MarketPublishSession.resetForNewSheet()
         marketReload(force = false)
         marketLoadStats()
         marketLoadFavorites()
@@ -1726,7 +2260,6 @@ class SettingsActivity : ComponentActivity() {
             val next = if (key in current) current - key else current + key
             if (marketFavoritesStore.write(next)) {
                 marketPost(MarketUiEvent.FavoriteToggled(next), copy)
-                marketEntryOverview = marketEntryOverview?.copy(favoriteCount = next.size)
             } else {
                 Log.w(TAG, "市场：收藏落盘失败 kind=${row.entry.kind} id=${row.entry.id}")
             }
@@ -1734,8 +2267,13 @@ class SettingsActivity : ComponentActivity() {
     }
 
     /**
-     * 刷新：force=false = 打开时的两段式（先本地段秒上屏，再按 TTL 回源，market-panel.ts:207-223）；
-     * force=true = 「拉取列表」的硬回源（无视 TTL）。服务阻塞调用 ⇒ 全部挪后台线程。
+     * 刷新：先本地段秒上屏（force=true 时跳过，已有一屏就别闪），随后**一律硬回源**。
+     *
+     * 2026-12-04 修：`force=false` 原先透传 `refreshIndex(false)`，落进 6 小时 TTL 就拿盘上
+     * 旧索引直接回 `Cached`——别人刚上传的资源包最长要等 6 小时才现身，玩家只会觉得「工坊里
+     * 根本没有」。索引只有 1 KB，显式打开时校准一次的代价远小于「看不到新包」；
+     * TTL 从此只省后台轮询，不再把新内容藏起来。回源失败仍走 Stale（[marketPullNote] 出词），
+     * 本地快照已经上屏，旧表不丢。
      */
     private fun marketReload(force: Boolean) {
         val service = marketService ?: return
@@ -1748,7 +2286,7 @@ class SettingsActivity : ComponentActivity() {
             }
             // 回源回执三态（CONTRACT-MKM-W6 缝 1）：Fresh/Cached/Stale 各出各的词；
             // Stale 时本机现列表以 indexState() 权威（快照重读，坏响应不覆盖盘上文件）。
-            val outcome = service.refreshIndex(force)
+            val outcome = service.refreshIndex(force = true)
             val note = marketPullNote(copy, outcome, service.indexState())
             marketPost(MarketUiEvent.PullDone(marketLocalSnapshot(service, copy), note), copy)
         }
@@ -1764,12 +2302,27 @@ class SettingsActivity : ComponentActivity() {
     ): MarketViewModel.MarketSnapshot = runCatching {
         val index = service.indexState()
         val packs = (index as? MarketIndexState.Ok)?.index?.packs ?: emptyList()
+        val installed = service.installed()
+        // 资源包不进市场库台账（直投游戏根、两包合计 1 GiB 级），行内「已导入」要两条证据：
+        // ① 导入台账记着我们装过哪一版（玩家自己导入的同名素材不能冒充）；
+        // ② 盘上素材现状仍可用（文件被清掉就回到「安装」）。
+        // 台账读或扫描失败都按未导入呈现：不知道就不替玩家下结论。
+        val resourceStatus = runCatching { ResourcePackStore.scanStatus(gameRootFile) }
+            .onFailure { Log.w(TAG, "市场：资源包现状扫描失败（按未导入呈现）", it) }
+            .getOrNull()
+        val resourceLedger = runCatching { marketResourceImports.all() }
+            .onFailure { Log.w(TAG, "市场：资源包导入台账读不出（按未导入呈现）", it) }
+            .getOrNull()
+            ?: emptyList()
+        val resourceReady = MarketResourceInstallUi.importedVersions(resourceStatus, resourceLedger)
         MarketOptimistic.snapshotOf(
             index = index,
             updates = packs.associate { MarketViewModel.indexRowKey(it) to service.updateCheck(it) },
-            installed = service.installed(),
+            installed = installed,
             installedBytes = service.installedBytes(),
             endpoint = service.endpoint(),
+            gameState = marketGameStateOf(installed),
+            resourceReady = resourceReady,
         )
     }.getOrElse { e ->
         Log.w(TAG, "市场：本地快照读取失败（按失败句呈现）", e)
@@ -1779,6 +2332,26 @@ class SettingsActivity : ComponentActivity() {
             installed = emptyList(),
             installedBytes = 0L,
             endpoint = MarketContract.DEFAULT_INDEX_URL,
+        )
+    }
+
+    /**
+     * 已装行的游戏侧生效态（C3 双状态）：台账末条（谁被装进过游戏、哪个包身份）+ `mods/rt2`
+     * 产物在盘，判定收口在 [MarketGameEffect]（纯函数，定向单测钉死）。
+     *
+     * 台账读不出 / 桥未装配 = 空表：行内状态留空（不知道就不说话），不因为一个附加读数把
+     * 整个市场页判成读取失败。
+     */
+    private fun marketGameStateOf(installed: List<InstalledPack>): Map<String, MarketGameState> {
+        val records = marketImportsLedger?.let { ledger ->
+            runCatching { ledger.all() }
+                .onFailure { e -> Log.w(TAG, "市场：游戏侧生效态的台账读不出（行内状态留空）", e) }
+                .getOrNull()
+        } ?: return emptyMap()
+        return MarketGameEffect.of(
+            installed = installed,
+            records = records,
+            rt2Dir = ModRuntimeAssembly.manifestDirFor(gameRootFile),
         )
     }
 
@@ -1895,6 +2468,13 @@ class SettingsActivity : ComponentActivity() {
         val entry = row.entry
         val isUpdate = row.action == MarketViewModel.MarketRowAction.UPDATE
         val key = MarketViewModel.indexRowKey(entry)
+        // 官方资源包是只下载不上传的第五种 kind：128 MiB 老链既按声明体积读整包进堆、又只认
+        // 四项落库，220 MB / 855 MiB 的素材包必炸。按 kind 分流，判据与列表按钮同源；
+        // 下面非资源包的原路径逐位不动。
+        if (MarketResourceInstallUi.isResource(entry)) {
+            marketInstallResource(entry, key, copy, isUpdate)
+            return
+        }
         // 一键更新链的总闸读数照 marketBridgeImport 口径：UI 线程一次取好随调用进线程（后台线程不碰 prefs）。
         val modRuntimeOn = UiPrefs.modRuntime(this)
         marketPost(MarketUiEvent.InstallStarted(key, MarketPhrases.installBusyPhrase(copy, isUpdate, entry.name)), copy)
@@ -1942,51 +2522,188 @@ class SettingsActivity : ComponentActivity() {
     }
 
     /**
-     * 装库成功的落屏（CONTRACT-MKM-W4-UI3 裁定 1）：装库成功后条件链调桥——台账里有该
-     * `(kind,id)` 记录（玩家此前装过游戏）才把新版自动装进游戏；台账无记录只装库，不擅自改
-     * 游戏状态。完成句两形态折算在 [MarketUpdateChain.doneNote]；乐观落账随 InstallFinished
-     * 的记账条走（kind/id 与索引条目同源，manifest-mismatch 闸保证装回来的就是这一条）。
+     * 官方资源包的专用安装链（CONTRACT-ASSETVAULT §2 要求 3）：流式落 cache、整包 sha256
+     * 对账、再交给 [ResourcePackStore] 直接导入游戏，不进市场库、不记账、不调口上包桥。
+     *
+     * 进度两段都不编造：下载字节由安装器透传并标 DOWNLOAD，经 [MarketUiEvent.InstallProgress]
+     * 进状态机；导入段收 [ResourcePackProgress] 原样投递 [MarketUiEvent.ResourceImportProgress]。
+     * Ok / Rejected / Failed / Cancelled 四态都发 InstallFinished 收口状态行，临时包由安装器清理。
      */
-    private fun marketInstallOkFinished(key: String, copy: MarketCopy, pack: InstalledPack, modRuntimeOn: Boolean) {
-        val chain = marketUpdateChainOutcome(pack.kind, pack.id, pack, modRuntimeOn)
-        // A-3：一键更新链真的把新版装进游戏了（桥 Ok）⇒ 与「装进游戏」同一个侧面出口置重开标记。
-        if (chain is MarketBridgeOutcome.Ok) {
-            runOnUiThread { UiPrefs.setModRestartPending(this) }
+    private fun marketInstallResource(
+        entry: MarketIndexEntry,
+        key: String,
+        copy: MarketCopy,
+        isUpdate: Boolean,
+    ) {
+        // 进程级单飞：同一帧里的第二次点击直接丢弃，不许两条线程同时往游戏根写。
+        if (!MarketResourceInstallSession.busy.compareAndSet(false, true)) return
+        // 宿主读数与文案在 UI 线程一次取好，随调用进后台线程。
+        val resourceCache = File(cacheDir, "market-resource")
+        val resourceCopy = ResourcePackCopy.of(language)
+        val cancelLabel = SettingsStrings.of(language).cancelText
+        // 单飞安装从干净标志起跑：上一次取消/结束后遗留的置位不许误伤这一轮。
+        marketResourceCancel.set(false)
+        marketPost(MarketUiEvent.InstallStarted(key, MarketPhrases.installBusyPhrase(copy, isUpdate, entry.name)), copy)
+        marketAsync {
+            try {
+                val installer = MarketResourceInstaller(MarketFetcher(), resourceCache)
+                val outcome = runCatching {
+                    installer.install(
+                        entry = entry,
+                        gameRoot = gameRootFile,
+                        onDownloadProgress = { phase, done, total ->
+                            marketPost(MarketUiEvent.InstallProgress(phase, done, total), copy)
+                        },
+                        onImportProgress = { progress ->
+                            marketPost(MarketUiEvent.ResourceImportProgress(progress), copy)
+                        },
+                        // 取消探针接上宿主标志：下载进度 / 下载收口 / 导入收口三处都读它。
+                        cancelled = { marketResourceCancel.get() },
+                    )
+                }.getOrElse { e ->
+                    Log.w(TAG, "市场：资源包安装未预期异常", e)
+                    MarketResourceInstallOutcome.Failed(e.message ?: e::class.simpleName ?: "")
+                }
+                val note = when (outcome) {
+                    // 取消态也上屏：复用失败模板 + 三语取消词，不把状态行留成进行中。
+                    MarketResourceInstallOutcome.Cancelled ->
+                        copy.fill(copy.resourceImportFailedFormat, entry.name, cancelLabel)
+                    else -> MarketResourceInstallUi.outcomeNote(copy, resourceCopy, entry, outcome)
+                }
+                marketPost(MarketUiEvent.InstallFinished(key, note, null), copy)
+                // 台账先落再重读行状态：同一条 IO 线程顺序执行，row 刷新时必能看到这一版。
+                // 只有 Ok（installer 已保证落盘数 > 0）才记；拒装/取消不留下「已导入」假象。
+                if (outcome is MarketResourceInstallOutcome.Ok) {
+                    runCatching {
+                        marketResourceImports.upsert(
+                            MarketImportRecord(
+                                kind = MarketContract.KIND_RESOURCE,
+                                id = entry.id,
+                                version = entry.version,
+                                packageId = "",
+                                importedAtMs = System.currentTimeMillis(),
+                            ),
+                        )
+                    }.onFailure { e -> Log.w(TAG, "市场：资源包导入台账写不进（本轮按未导入呈现）", e) }
+                }
+                // 不只在 Ok 时刷新：上限/单条失败造成的部分落盘也要让素材卡与行状态反映
+                // 盘上真相，否则半成品既不可见也没法复装。扫描两棵小树，代价可忽略。
+                refreshResourcePackStatus()
+                marketService?.let { service ->
+                    runCatching {
+                        marketPost(MarketUiEvent.InstalledRevalidated(marketLocalSnapshot(service, copy)), copy)
+                    }.onFailure { e -> Log.w(TAG, "市场：资源包导入后的行状态重读失败（保留原读数）", e) }
+                }
+            } finally {
+                // 三条收口（含异常）+ 单飞闸 + 取消标志一起复位；漏一处就会卡死后续安装。
+                MarketResourceInstallSession.busy.set(false)
+                marketResourceCancel.set(false)
+            }
         }
+    }
+
+    /** 更新链的折叠结果：桥段五态 + 口上包是否已自动排热启用。 */
+    private data class MarketUpdateChainResult(
+        val outcome: MarketBridgeOutcome?,
+        val hotQueued: Boolean = false,
+    )
+
+    /**
+     * 装库成功的落屏。
+     *
+     * **首次安装 = 下载 / 启用两段**：台账无记录时只落市场库，启用是玩家在已装行上的
+     * 独立动作。**已启用包的更新自动生效**：台账有记录且未被 `.off` 停用时自动调桥；
+     * 口上包再排热启用（下一回合生效、不重启），Mod 包照旧置重开标记。
+     *
+     * 乐观落账随 InstallFinished 的记账条走（kind/id 与索引条目同源，manifest-mismatch
+     * 闸保证装回来的就是这一条）。
+     */
+    private fun marketInstallOkFinished(
+        key: String,
+        copy: MarketCopy,
+        pack: InstalledPack,
+        modRuntimeOn: Boolean,
+    ) {
+        val chain = marketUpdateChainOutcome(pack, modRuntimeOn)
         marketPost(
             MarketUiEvent.InstallFinished(
                 key,
-                MarketUpdateChain.doneNote(copy, pack.name, pack.version, chain),
+                MarketUpdateChain.doneNote(
+                    copy,
+                    pack.name,
+                    pack.version,
+                    chain.outcome,
+                    hotQueued = chain.hotQueued,
+                ),
                 pack,
             ),
             copy,
         )
+        // C3 双状态：装库（可能连同自动桥）同时改了「库内版本」与「游戏侧产物」两条事实，
+        // 乐观行只是显示先行 —— 再读一次盘面落已装面，否则行内生效态与占用要等下次手动
+        // 刷新才对得上。service 缺位 = 市场未装配（此函数不会被调），兜底跳过。
+        marketService?.let { service ->
+            runCatching {
+                marketPost(MarketUiEvent.InstalledRevalidated(marketLocalSnapshot(service, copy)), copy)
+            }.onFailure { e -> Log.w(TAG, "市场：装库后的已装面重读失败（保留乐观读数）", e) }
+        }
     }
 
     /**
-     * 一键更新链的桥段（CONTRACT-MKM-W4-UI3 裁定 1）：判定真源 = [MarketUpdateChain.run]
-     * （JVM 级假桥单测钉调用次数的那条缝）。台账查询缝 = [MarketImportsLedger.lookup]
-     * （只读，null = 无记录）；台账读不出（IOException）按「无记录」处理——不知道玩家装没
-     * 装过游戏时，宁可只装库也不擅动游戏状态。桥或台账缝缺位（诚实态分支）= 链不跑。
+     * 更新链（自动生效半边）：仅当台账里已有该 `(kind,id)` 记录、且旧产物未被 `.off`
+     * 停用时才自动调桥；口上包桥 Ok 后再排热启用，队列失败回退重开标记。
+     * 台账读不出按「从未装进游戏」处理（只装库，不擅动游戏状态）；首次安装不自动桥。
      */
     private fun marketUpdateChainOutcome(
-        kind: String,
-        id: String,
         pack: InstalledPack,
         modRuntimeEnabled: Boolean,
-    ): MarketBridgeOutcome? {
-        val seams = marketGameBridge?.let { bridge -> marketImportsLedger?.let { ledger -> bridge to ledger } }
-            ?: return null
-        val (bridge, ledger) = seams
-        val hasRecord = runCatching { ledger.lookup(kind, id) }
-            .onFailure { e -> Log.w(TAG, "市场：更新链的导入台账读不出（按从未装进游戏处理）", e) }
-            .getOrNull() != null
-        return MarketUpdateChain.run(
-            installOk = true,
-            ledgerHasRecord = hasRecord,
-            pack = pack,
-            modRuntimeEnabled = modRuntimeEnabled,
-        ) { p, on -> bridge.importInstalled(p, modRuntimeEnabled = on) }
+    ): MarketUpdateChainResult {
+        val bridge = marketGameBridge
+        val ledger = marketImportsLedger
+        val record = if (bridge != null && ledger != null) {
+            runCatching { ledger.lookup(pack.kind, pack.id) }
+                .onFailure { e -> Log.w(TAG, "市场：更新链的导入台账读不出（按从未装进游戏处理）", e) }
+                .getOrNull()
+        } else {
+            null
+        }
+        val rt2Dir = ModRuntimeAssembly.manifestDirFor(gameRootFile)
+        // 首次安装（台账无记录）与玩家主动停用（`.off`）都不自动桥：新版本只落库，等玩家自己启用。
+        val outcome = if (bridge != null && record != null &&
+            !ModEnablement.isDisabled(rt2Dir, record.packageId)
+        ) {
+            MarketUpdateChain.run(
+                installOk = true,
+                ledgerHasRecord = true,
+                pack = pack,
+                modRuntimeEnabled = modRuntimeEnabled,
+            ) { p, on -> bridge.importInstalled(p, modRuntimeEnabled = on) }
+        } else {
+            null
+        }
+        return when (outcome) {
+            null -> MarketUpdateChainResult(null)
+            is MarketBridgeOutcome.Ok -> if (modRuntimeEnabled && pack.kind == MarketContract.KIND_KOJO) {
+                marketUpdateHotRebuild(outcome)
+            } else {
+                runOnUiThread { UiPrefs.setModRestartPending(this) }
+                MarketUpdateChainResult(outcome)
+            }
+            else -> MarketUpdateChainResult(outcome)
+        }
+    }
+
+    /**
+     * 口上包更新桥 Ok 后请运行中会话**重建链换版本**。
+     *
+     * 产物已由市场更新链写好，此处只提交「按盘面重建」的意图（恒接收，不再逐文件校验）；
+     * 页边界若因声明面或活跃尾段帧不能重建，会自行回退「下次启动生效」并回写结果。
+     */
+    private fun marketUpdateHotRebuild(
+        outcome: MarketBridgeOutcome.Ok,
+    ): MarketUpdateChainResult {
+        ModHotChangeRequests.submit(ModHotChangeRequests.Request.Update(outcome.packageId))
+        return MarketUpdateChainResult(outcome, hotQueued = true)
     }
 
     /**
@@ -2008,7 +2725,27 @@ class SettingsActivity : ComponentActivity() {
             val removed = if (outcome is UninstallOutcome.Ok) rec else null
             // 卸载联动（CONTRACT-MKM-W4-UNLINK 组长接线）：库全清后顺路清游戏产物与台账
             // （fail-soft；Cleaned/Kept 静默，失败缀一句人话在卸载成功句后，detail 不上屏）。
-            val syncNote = if (removed != null) marketUninstallSyncNote(service, rec, copy) else null
+            val bridge = marketGameBridge
+            // 热摘除要在联动台账被清之前取 packageId（Cleaned 之后 record 就没了）。
+            val hotPackageId = if (
+                removed != null && rec.kind == MarketContract.KIND_KOJO && bridge != null
+            ) {
+                marketImportsLedger?.let { ledger ->
+                    runCatching { ledger.lookup(rec.kind, rec.id)?.packageId }.getOrNull()
+                }
+            } else {
+                null
+            }
+            val syncOutcome = if (removed != null && bridge != null) {
+                marketUninstallSyncOutcome(bridge, service, rec)
+            } else {
+                null
+            }
+            // 口上包产物真被删掉（Cleaned）⇒ 请运行中的会话在下一个页边界按剩余盘面热摘除。
+            if (syncOutcome is BridgeSyncOutcome.Cleaned && hotPackageId != null) {
+                ModHotChangeRequests.submit(ModHotChangeRequests.Request.Remove(hotPackageId))
+            }
+            val syncNote = syncOutcome?.let { uninstallSyncNoteOf(it, copy) }
             val note = buildString {
                 append(MarketPhrases.uninstallPhrase(copy, rec.name, outcome))
                 if (syncNote != null) {
@@ -2030,16 +2767,6 @@ class SettingsActivity : ComponentActivity() {
             }
         }
     }
-
-    /**
-     * 卸载联动一步（组长接线①，CONTRACT-MKM-W4-UNLINK）：剩余版本以服务权威在位表现算，
-     * 交桥 [MarketGameBridge.syncUninstalled] 三相位清产物与台账。Kept/Cleaned 静默返回 null；
-     * Failed 或未预期异常返回 [MarketCopy.uninstallSyncFailedFormat] 人话（problem 原话只进日志）。
-     */
-    private fun marketUninstallSyncNote(service: MarketService, rec: InstalledPack, copy: MarketCopy): String? =
-        marketGameBridge?.let { bridge ->
-            uninstallSyncNoteOf(marketUninstallSyncOutcome(bridge, service, rec), copy)
-        }
 
     /** 联动结果折算：仅 Failed 出一句人话（problem 原话已在 [marketUninstallSyncOutcome] 进日志）；Cleaned/Kept 静默。 */
     private fun uninstallSyncNoteOf(outcome: BridgeSyncOutcome, copy: MarketCopy): String? =
@@ -2173,14 +2900,35 @@ class SettingsActivity : ComponentActivity() {
             )
             refreshFailureHistory(recorder)
         }
-        // 盘面已变 ⇒ 先置标记，再落屏（顺序上不依赖 UI 是否还在）。
+        // 口上包走**热启用**：产物已落 mods/rt2，直接把单模块请求排进运行中会话的
+        // 页边界队列（[ModHotChangeRequests]）——成功即下一回合生效、不重开；入队
+        // 失败才回退「下次启动生效」标记。Mod/字典/模板仍走重开口径（热换代码面不安全）。
+        var hotQueued = false
         if (outcome is MarketBridgeOutcome.Ok) {
-            runOnUiThread { UiPrefs.setModRestartPending(this) }
+            if (modRuntimeOn && rec.kind == MarketContract.KIND_KOJO) {
+                val rt2Dir = ModRuntimeAssembly.manifestDirFor(gameRootFile)
+                hotQueued = ModHotChangeRequests.submit(
+                    ModHotChangeRequests.Request.Add(
+                        packageId = outcome.packageId,
+                        manifestFile = File(
+                            rt2Dir,
+                            outcome.packageId + ModPackageInventory.MANIFEST_EXTENSION,
+                        ),
+                        moduleFile = File(
+                            rt2Dir,
+                            outcome.packageId + ModPackageInventory.MODULE_EXTENSION,
+                        ),
+                    ),
+                )
+            }
+            if (!hotQueued) {
+                runOnUiThread { UiPrefs.setModRestartPending(this) }
+            }
         }
         marketPost(
             MarketUiEvent.InstallFinished(
                 row.key,
-                MarketBridgeUi.bridgeNote(copy, rec.name, outcome),
+                MarketBridgeUi.bridgeNote(copy, rec.name, outcome, hotQueued),
                 if (outcome is MarketBridgeOutcome.Ok) rec else null,
             ),
             copy,
@@ -2363,6 +3111,16 @@ class SettingsActivity : ComponentActivity() {
             threadName = "eratw-modimport",
             onBusy = {
                 Log.w(TAG, "补丁导入请求被忽略：mods/rt2 写闸被 ${RT2_WRITE_GATE.owner()} 占着")
+                // 忙拒必须见人：闸被另一项写盘占着时 beforeLaunch 与线程一次都不跑，
+                // 只写日志会让玩家停在预览页以为「点了没反应」，再点几次还是一样。
+                // 文案走既有 runImportRejectedRt2BusyFormat（三语表早就有，此前无人使用）。
+                if (!isFinishing) {
+                    Toast.makeText(
+                        this,
+                        copy.fill(copy.runImportRejectedRt2BusyFormat, singleName),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
             },
             beforeLaunch = {
                 // 记下本次入参：万一这只包是加密的，玩家输密码后要能原样重跑（见 retryModImportWithPassword）。
@@ -2980,6 +3738,15 @@ class SettingsActivity : ComponentActivity() {
         val trail = runCatching { File(run, RunTrail.TRAIL_FILE).readLines() }
             .getOrDefault(emptyList())
             .filter { it.isNotBlank() }
+        // 上一轮（真正崩掉的那一局）：冷启时归档下来的三份副本。
+        // 没有这一节，玩家「崩了之后再导出」拿到的永远是崩溃后新进程的轨迹（见 PreviousRun）。
+        val previous = PreviousRun(
+            state = runCatching { File(run, RunTrail.PREV_STATE_FILE).readText() }.getOrNull(),
+            trail = runCatching { File(run, RunTrail.PREV_TRAIL_FILE).readLines() }
+                .getOrDefault(emptyList())
+                .filter { it.isNotBlank() },
+            stage = runCatching { File(run, RunTrail.PREV_STAGE_FILE).readText() }.getOrNull(),
+        )
         val now = LocalDateTime.now()
         val report = RunDiagnostics.reportText(
             state = state,
@@ -2987,6 +3754,7 @@ class SettingsActivity : ComponentActivity() {
             headerLines = ErrorReportCollector.headerLines(this),
             buildStamp = BuildConfig.eratwBuildStamp,
             generatedAtText = now.format(DIAG_TIME),
+            previous = previous,
         )
         val dir = ErrorReportCollector.reportDir(this)
         if (!dir.isDirectory && !dir.mkdirs()) return null
@@ -3188,18 +3956,22 @@ private fun SettingsTheme(content: @Composable () -> Unit) {
 }
 
 /**
- * 设置页的四个分区（顶栏下方的一排标签页）。
+ * 设置页的五个分区（顶栏下方的一排标签页）。
  *
  * 分档的依据是**写什么**，不是主题：[PORT] 与 [ABOUT] 里的东西随改随存、只落
  * `SharedPreferences`（`UiPrefs`）和根本不写；[ENGINE] 那一档是原版 Emuera 的
  * `emuera.config` 条目，改完必须点「保存」才生效；[MOD] 不写配置，只读写游戏根
  * 下的 Mod 状态（清单、`mods/rt2` 目录里的 `.off` 启停标记、卸载）与投放素材、
- * 补丁文件（补丁与图像类素材要重启才生效）。
+ * 补丁文件（补丁与图像类素材要重启才生效）；[WORKSHOP] 是创意工坊整页（逛包 /
+ * 装卸 / 发布），2026-12-04 从「顶栏药丸 + 覆盖层」提为独立标签页——它是与
+ * 「改配置」并列的目的地，不该藏在任何一档的列表末尾或一颗描边按钮里。
  */
 private enum class SettingsZone(val accent: Color) {
     PORT(UiColors.ZonePort),
     ENGINE(UiColors.ZoneEngine),
     MOD(UiColors.ZoneMod),
+    // 工坊用独立的樱粉：逛包与改素材是两块不同的目的地，标签条上不能读成同一档。
+    WORKSHOP(UiColors.ZoneWorkshop),
     ABOUT(UiColors.ZoneAbout),
     ;
 
@@ -3213,6 +3985,7 @@ private fun SettingsStrings.zoneTabLabel(zone: SettingsZone): String = when (zon
     SettingsZone.PORT -> zonePortTab
     SettingsZone.ENGINE -> zoneEngineTab
     SettingsZone.MOD -> zoneModTab
+    SettingsZone.WORKSHOP -> zoneWorkshopTab
     SettingsZone.ABOUT -> zoneAboutTab
 }
 
@@ -3220,7 +3993,15 @@ private fun SettingsStrings.zoneTabLabel(zone: SettingsZone): String = when (zon
 // 页面骨架
 // =====================================================================
 
-/** 设置页的整页骨架：顶栏（返回 / 标题 / 全部重置）→ 列表 → 底部「保存」区。 */
+/**
+ * 设置页的整页骨架：顶栏（返回 / 标题 / 全部重置）→ 分区标签条 → 内容区 → 底部「保存」区。
+ *
+ * [workshopContent] 是创意工坊标签档的内容 lambda（2026-12-04 从「顶栏药丸 + 覆盖层」迁来）：
+ * 宿主把 [WorkshopPage] 连同全部接线装进这一枚，本屏只在 WORKSHOP 档渲染它；`null` = 宿主没接
+ * 工坊 ⇒ 标签条整格不出（不演死档）。lambda 收到的 `onExit` 是「回 Mod 档」——工坊页内的返回
+ * 动作（服务缺席提示、系统返回键）统一走它。形参表内不写注释：`ModReinstallRetryWireTest`
+ * 的逐名解析器按行取参名，任何注释行都会混进形参表。
+ */
 @Composable
 private fun SettingsScreen(
     filePath: String,
@@ -3247,9 +4028,7 @@ private fun SettingsScreen(
     modImportCopy: ModImportCopy,
     modImportState: ModImportUiState,
     onOpenModImport: () -> Unit,
-    marketCopy: MarketCopy,
-    marketEntryOverview: MarketEntryOverview?,
-    onOpenMarket: () -> Unit,
+    workshopContent: (@Composable (onExit: () -> Unit) -> Unit)?,
     resourcePackCopy: ResourcePackCopy,
     backgroundPackState: ResourcePackUiState,
     bgmPackState: ResourcePackUiState,
@@ -3306,9 +4085,25 @@ private fun SettingsScreen(
     var commandEndWait by remember { mutableStateOf(UiPrefs.commandEndWait(context)) }
     // 长页忙碌提示（PRAY-BUSY，默认开）：随改随存，下一次会话装配生效（宿主构造期定死）。
     var busyIndicator by remember { mutableStateOf(UiPrefs.busyIndicator(context)) }
+    // 异步引擎/流式回复总开关（ASYNC-C，默认开）：随改随存，下一次会话装配生效。
+    var asyncEngineEnabled by remember { mutableStateOf(UiPrefs.asyncEngineEnabled(context)) }
+    // AI 等待期横带恒显示（默认开，产品默认值待玩家确认）：随改随存，下一次会话装配生效。
+    var aiWaitBandAlwaysVisible by remember {
+        mutableStateOf(UiPrefs.aiWaitBandAlwaysVisible(context))
+    }
+    // 流式文本只走临时行（默认开，产品默认值待玩家确认）：随改随存，下一次会话装配生效。
+    var streamingLiveLineOnly by remember {
+        mutableStateOf(UiPrefs.streamingLiveLineOnly(context))
+    }
     // 混合覆盖层总开关（HYBRID-UI-1，默认关 = 100% 原版控制台）：随改随存，**返回游戏立刻生效**
     // （MainActivity.onResume 热切：开态下一帧起叠槽位，关态当场清空节点与命中闸、零开销）。
     var hybridUiEnabled by remember { mutableStateOf(UiPrefs.hybridUiEnabled(context)) }
+    // 叙事译文叠层开关（NARR-1 批次 2c，默认关）：开 = 下一局起 console 打印先查预译缓存，
+    // miss 静默回退原文；关 = 打印链保持原版逐字节输出。
+    var narrTranslationEnabled by remember { mutableStateOf(UiPrefs.narrTranslationEnabled(context)) }
+    // 声明式渲染逐包开关（RENDER-OPEN，默认全开）：存的是「关闭名册」，随改随存。总闸仍是
+    // hybridUiEnabled —— 总闸关时卡片整块不渲染，名册读都不读。
+    var renderOpenDisabled by remember { mutableStateOf(UiPrefs.readRenderOpenDisabledPackages(context)) }
     // 逐帧诊断记录（玩家取证通道，默认关）：开 = 回到游戏画面后每帧记一条版面事实，
     // 「分享诊断」时整段进报告；关 = 立刻摘掉并清空环（当场生效，不必等回游戏）。
     var frameTrace by remember { mutableStateOf(UiPrefs.frameTraceEnabled(context)) }
@@ -3328,6 +4123,13 @@ private fun SettingsScreen(
     var modSortDescending by remember { mutableStateOf(true) }
     var modBatchSelection by remember { mutableStateOf(ModBatchSelection.Empty) }
     val modScanScope = rememberCoroutineScope()
+    // 插件配置卡的状态与作用域外提（2026-12-03 复查）：本屏是懒加载网格，卡滚出视口会被回收。
+    // 卡内 `remember` 一丢，密钥草稿要重敲；卡内 scope 更狠 —— 玩家一点「测试连接」再滚一下，
+    // 协程被连人带请求取消，回来只剩一个复原的按钮、没有任何结果，正是主人实测的「点了没反应」。
+    // 与上面 modQuery / modBatchSelection 外提同一条纪律：要活过回收的 state 不许放卡里。
+    // 容器是**通用**的（Map<pluginId, Any>）：骨架不认识任何具体插件的状态类型，加插件不改这里。
+    val pluginPanelHost = remember { PluginPanelHost() }
+    val pluginPanelScope = rememberCoroutineScope()
     LaunchedEffect(modManageRoot, modScanRequest) {
         modScanBusy = true
         modManageScan = withContext(Dispatchers.IO) { ModManageScanner.scan(modManageRoot) }
@@ -3421,6 +4223,12 @@ private fun SettingsScreen(
                 val rt2Dir = ModEnablement.rt2Dir(modManageRoot)
                 // marker 是唯一真源：逐项写盘，任何一项失败就把该行回滚成旧值（与单项同口径）。
                 val failed = allowed.filterNot { ModEnablement.setEnabled(rt2Dir, it, enabled) }
+                // 「重开生效」标记的口径是**有任意一项启停成功**就置位（单项路径同判据：写成功才置）：
+                // 部分失败时成功的那几项盘面已经变了，当前局仍跑旧装配，返回游戏必须照常询问；
+                // 全失败 = 盘面没动，才不置。
+                if (modBatchRestartPending(allowed.size, failed.size)) {
+                    UiPrefs.setModRestartPending(context)
+                }
                 if (failed.isNotEmpty()) {
                     val failedSet = failed.toHashSet()
                     val oldEnabled = before.mods.associate { it.packageId to it.enabled }
@@ -3434,8 +4242,6 @@ private fun SettingsScreen(
                         },
                     )
                     Toast.makeText(context, text.modManageToggleFailed, Toast.LENGTH_LONG).show()
-                } else {
-                    UiPrefs.setModRestartPending(context)
                 }
                 // 无论部分失败还是全成，盘面都动过 ⇒ 排一次重扫对齐读数（只排一次）。
                 modScanRequest += 1
@@ -3523,6 +4329,9 @@ private fun SettingsScreen(
     var confirmRestore by remember { mutableStateOf(false) }
     // 当前分区（页内状态，不落盘）：进页先看移植版功能，原版引擎那一档要主动翻过去。
     var zone by remember { mutableStateOf(SettingsZone.DEFAULT) }
+    // Mod 档「高级与技术诊断」披露组（2026-12-04 UI 收口）：玩家面默认只看功能卡，
+    // 运行读数 / 诊断导出 / 代码包 / 加载顺序这类反馈问题才用的项默认收起。
+    var modAdvancedExpanded by rememberSaveable { mutableStateOf(false) }
     val gridState = rememberLazyStaggeredGridState()
     // 换档必须回到列表顶：网格记的是「第几格」，从条目最多的引擎档翻到一半再切回来，
     // 会停在短列表的末尾，看着像上面的卡片被吃掉了。
@@ -3554,7 +4363,13 @@ private fun SettingsScreen(
                 onSave = onSave,
                 onSaveAndRestart = onSaveAndRestart,
             )
-            ZoneTabs(zone = zone, onZone = { zone = it }, text = text)
+            ZoneTabs(
+                zone = zone,
+                onZone = { zone = it },
+                text = text,
+                // 宿主没接工坊内容时整格不出（与「不演死按钮」同一纪律）。
+                workshopVisible = workshopContent != null,
+            )
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 // 关于档的底子：深空 + 顶部一团极淡的分区光晕。玻璃卡要「后面有东西可透」才有
                 // 玻璃感；没有这层光，半透明的卡面只会读成「变暗的灰块」。其余档不加（功能页要实底扫读）。
@@ -3565,6 +4380,18 @@ private fun SettingsScreen(
                 // 只动 alpha（不碰布局、不动滚动位置），换档时玩家刚滚到哪就还在哪。
                 val zoneFade = rememberShellFade(zone)
                 CompositionLocalProvider(LocalZoneAccent provides zone.accent) {
+                    // 工坊档不渲染设置网格：内容是宿主接进来的 [WorkshopPage]（逛包 / 装卸 /
+                    // 发布整页），换档淡入与分区色照旧共用这一层 Box。
+                    if (zone == SettingsZone.WORKSHOP && workshopContent != null) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxSize()
+                                .graphicsLayer { alpha = zoneFade },
+                        ) {
+                            workshopContent { zone = SettingsZone.MOD }
+                        }
+                    } else {
                     LazyVerticalStaggeredGrid(
                         state = gridState,
                         columns = StaggeredGridCells.Fixed(layout.columns),
@@ -3723,11 +4550,39 @@ private fun SettingsScreen(
                                                 UiPrefs.setBusyIndicator(context, enabled)
                                             },
                                         ),
+                                        asyncEngineEnabled = SwitchUi(
+                                            checked = asyncEngineEnabled,
+                                            onChange = { enabled ->
+                                                asyncEngineEnabled = enabled
+                                                UiPrefs.setAsyncEngineEnabled(context, enabled)
+                                            },
+                                        ),
+                                        aiWaitBandAlwaysVisible = SwitchUi(
+                                            checked = aiWaitBandAlwaysVisible,
+                                            onChange = { enabled ->
+                                                aiWaitBandAlwaysVisible = enabled
+                                                UiPrefs.setAiWaitBandAlwaysVisible(context, enabled)
+                                            },
+                                        ),
+                                        streamingLiveLineOnly = SwitchUi(
+                                            checked = streamingLiveLineOnly,
+                                            onChange = { enabled ->
+                                                streamingLiveLineOnly = enabled
+                                                UiPrefs.setStreamingLiveLineOnly(context, enabled)
+                                            },
+                                        ),
                                         hybridUiEnabled = SwitchUi(
                                             checked = hybridUiEnabled,
                                             onChange = { enabled ->
                                                 hybridUiEnabled = enabled
                                                 UiPrefs.setHybridUiEnabled(context, enabled)
+                                            },
+                                        ),
+                                        narrTranslation = SwitchUi(
+                                            checked = narrTranslationEnabled,
+                                            onChange = { enabled ->
+                                                narrTranslationEnabled = enabled
+                                                UiPrefs.setNarrTranslationEnabled(context, enabled)
                                             },
                                         ),
                                         modRuntime = SwitchUi(
@@ -3744,6 +4599,21 @@ private fun SettingsScreen(
                                                 UiPrefs.setInputKnobFraction(context, f)
                                             },
                                         ),
+                                    )
+                                }
+                                // 声明式渲染接管（§7-5 单包管理）：独立卡片，判断全在 RenderOpenManage，
+                                // 读数口未安装（旧包 / 总闸关）时卡片整块不渲染，与从前逐像素一致。
+                                val renderOpenRows = RenderOpenStatusEntry.read()
+                                if (renderOpenRows != null) item(key = "ui-render-open") {
+                                    RenderOpenManageCard(
+                                        text = text,
+                                        rows = renderOpenRows,
+                                        disabledPackages = renderOpenDisabled,
+                                        onToggle = { packageId, enabled ->
+                                            UiPrefs.setRenderOpenPackageEnabled(context, packageId, enabled)
+                                            renderOpenDisabled =
+                                                UiPrefs.readRenderOpenDisabledPackages(context)
+                                        },
                                     )
                                 }
                                 // 画面左右留白居中（圆屏适配）：独立卡片，复用既有共用件，不改 ControlCard 形参。
@@ -3965,11 +4835,11 @@ private fun SettingsScreen(
 
                                 // 已安装 Mod（2026-11-26 从「移植版」档整体迁入本档）：玩家进 Mod
                                 // 档先看「装了什么、哪些没生效」，再谈导入与素材。清单只是盘上
-                                // `mods/rt2/` 的镜像（manifest + `.off` 标记），进页扫一次、每次切换
-                                // 开关后重扫；界面不做乐观更新，失败只弹提示。紧随其后的运行读数 /
-                                // 诊断 / 信任 / 代码包 / 加载顺序共用同一次扫描，保证「列表 N / 摘要 M」
-                                // 不分叉。RT2-GATE-OPEN 起卡尾还有只读诊断摘要 + 复制（读数与
-                                // `DevToolsHost.modgate` 同源 [ModGateDiagnostics]）。
+                                // `mods/rt2/` 的镜像（manifest + `.off` 标记），进页在 IO 线程扫一次；
+                                // 启停 / 卸载先本地更新、盘面失败回滚，成功只排一次异步重扫。紧随其后的
+                                // 运行读数 / 诊断 / 信任 / 代码包 / 加载顺序共用同一次扫描，保证
+                                // 「列表 N / 摘要 M」不分叉。只读诊断摘要在紧随其后的独立诊断卡里
+                                // （读数与 `DevToolsHost.modgate` 同源 [ModGateDiagnostics]）。
                                 item(key = "ui-mod-manage") {
                                     ModManageCard(
                                         text = text,
@@ -4039,82 +4909,16 @@ private fun SettingsScreen(
                                         ),
                                     )
                                 }
-                                // Mod 运行时概览（Lane AW）：纯只读，每个已装 Mod 一行——装载失败
-                                // 原因 / 累计耗时 top 3 作用域 / 慢处理器次数。账本为 null（总闸关 /
-                                // 手工装配）时卡片自己整块不渲染；刷新沿用本页既有重组时机，不新增
-                                // 定时器。渲染与聚合都在 ModRuntimeOverview*.kt，本处只接线。
-                                // 紧贴清单：玩家「点开关」之后第一时间看到的就是它的运行读数。
-                                item(key = "ui-mod-runtime-overview") {
-                                    ModRuntimeOverviewCard(
+                                // 补丁导入卡提到素材卡之前（2026-12-04 UI 收口）：导口上是 Mod 档
+                                // 第二高频动作，排在「装了什么」后面才顺手。
+                                item(key = "mod-import", span = StaggeredGridItemSpan.FullLine) {
+                                    ModImportCard(
+                                        state = modImportState,
+                                        onOpenModImport = onOpenModImport,
                                         text = text,
-                                        scan = modManageScan,
-                                        failures = modFailures,
+                                        copy = modImportCopy,
                                     )
                                 }
-                                // Mod 运行时只读诊断（RT2-GATE-OPEN）：release 玩家面也能取的读数，
-                                // 与 debug 包 `modgate` 同源 [ModGateDiagnostics]，且与上方列表同一次
-                                // 扫描（防「列表 N / 摘要 M」分叉）。独立成卡而非塞进列表卡尾：诊断读数
-                                // 不属于「已安装的 Mod」这一件事，混在一起会同时撑爆卡的形参表与行长。
-                                item(key = "ui-mod-diagnostics") {
-                                    val diagnostics = remember(modManageScan, modRuntime) {
-                                        ModGateDiagnostics.snapshot(context, modManageScan)
-                                    }
-                                    ModDiagnosticsCard(
-                                        text = text,
-                                        diagnostics = diagnostics,
-                                        onCopy = { copyModDiagnostics(context, text, diagnostics) },
-                                    )
-                                }
-                                // 诊断快照导出（task-172）：只读纯文本，把「装了啥 / 哪一步失败 /
-                                // 两把总闸」整段带走贴给作者。拼装是纯函数（[ModDiagnosticReport]），
-                                // 本屏只负责取数与弹窗壳；不新增 SettingsScreen 形参、不改
-                                // [ModManageCard] 的 5 参签名。接在诊断卡之后：先看得懂，再带走。
-                                item(key = "ui-mod-diagnostic-export") {
-                                    ModDiagnosticExportCard(
-                                        text = text,
-                                        scan = modManageScan,
-                                        failures = modFailures,
-                                    )
-                                }
-
-                                // 判词 9（PDIAG1）：玩家显式授权的只读诊断通道。缺省关 ⇒ 正式包里连
-                                // DevTools 的轮询线程都不建；开档只放开 25 条只读观测命令，写侧
-                                // （改档 / 注入按键 / 改运行时行为）与未归类命令一律 fail-closed
-                                // （分区与拒绝在 [DevToolsHost] 里）。卡片自装配：不给 SettingsScreen
-                                // 那 60+ 形参加参，照上方 ModDiagnosticExportCard 的范式。
-                                item(key = "ui-mod-player-diagnostics") {
-                                    PlayerDiagnosticsCard(text)
-                                }
-                                // 第三方代码包信任确认（ADR-013 D3 / task-153 S4b）：独立自装配卡，
-                                // 数据面走 [ModTrustStore]，状态全在卡内 remember，不改本屏形参签名。
-                                // task-165：确认 / 撤销落盘后经 onTrustChanged 递增本屏局部 revision，
-                                // 让下方只读概览卡同页重扫（信任态即时翻转）。
-                                item(key = "ui-mod-trust") {
-                                    ModTrustCard(
-                                        text = text,
-                                        onTrustChanged = { modTrustRevision += 1 },
-                                    )
-                                }
-                                // 第三方代码包只读概览（ADR-013 路 B 玩家可见面 / task-162）：总闸状态
-                                // + 每包版本数 / 体积 / 信任态。纯只读、卡内 remember 自装配，不改本屏
-                                // 那 60+ 个形参；装载 / 信任变更仍归上方两张卡，本卡没有任何按钮。
-                                // [trustRevision] 变化即重扫，撤销后该包立即显示「未信任」。
-                                item(key = "ui-mod-code-overview") {
-                                    ModCodeOverviewCard(text = text, trustRevision = modTrustRevision)
-                                }
-                                // RT2 玩家排序配置（L2）：独立卡片，复用既有共用件，不改 ControlCard 形参。
-                                item(key = "ui-mod-package-order") {
-                                    ModPackageOrderCard(
-                                        text = text,
-                                        value = modPackageOrder,
-                                        installed = modManageScan.mods,
-                                        onValueChange = { raw ->
-                                            modPackageOrder = raw
-                                            UiPrefs.setPreferredPackageIds(context, raw)
-                                        },
-                                    )
-                                }
-
                                 // 导入与清理都要禁掉同一批按钮：单飞闸在 resourcePackBusy，
                                 // 这里只管视觉（多选一批素材时不许同时点清理）。
                                 val materialBusy = backgroundPackState.isPackBusy ||
@@ -4156,31 +4960,102 @@ private fun SettingsScreen(
                                         onRestart = onRestartForResources,
                                     )
                                 }
-                                item(key = "mod-import", span = StaggeredGridItemSpan.FullLine) {
-                                    ModImportCard(
-                                        state = modImportState,
-                                        onOpenModImport = onOpenModImport,
-                                        text = text,
-                                        copy = modImportCopy,
-                                    )
-                                }
                                 // 口上包管理卡（KI-6）：只列导入的口上包（启停/卸载/覆盖关系展示），
                                 // 与 mod-import 卡同档相邻（主人指令：口上导入与 Mod/素材导入分开管理）。
                                 // 自装配卡，卡内自己扫描与重扫，不加本屏形参。
                                 item(key = "kojo-manage", span = StaggeredGridItemSpan.FullLine) {
                                     KojoManageCard(text = text)
                                 }
-                                item(key = "market-entry", span = StaggeredGridItemSpan.FullLine) {
-                                    MarketEntryCard(
-                                        onOpenMarket = onOpenMarket,
-                                        copy = marketCopy,
-                                        overview = marketEntryOverview,
+                                // 高级与技术诊断（2026-12-04 UI 收口）：运行读数 / 诊断导出 / 玩家
+                                // 诊断通道 / 代码包信任与概览 / 加载顺序 / 插件策略都是「反馈问题
+                                // 才用」的低频项，整组默认收起；收起时连组合都不发生，玩家扫完
+                                // 功能卡就到页尾，不再被一屏技术读数淹没。
+                                item(key = "mod-advanced-header", span = StaggeredGridItemSpan.FullLine) {
+                                    ModAdvancedHeader(
+                                        expanded = modAdvancedExpanded,
+                                        onToggle = { modAdvancedExpanded = !modAdvancedExpanded },
+                                        text = text,
                                     )
                                 }
-                                item(key = "plugin-policy", span = StaggeredGridItemSpan.FullLine) {
-                                    PluginPolicyCard(text = text)
+                                if (modAdvancedExpanded) {
+                                    // Mod 运行时概览（Lane AW）：纯只读，每个已装 Mod 一行——装载失败
+                                    // 原因 / 累计耗时 top 3 作用域 / 慢处理器次数。账本为 null（总闸关 /
+                                    // 手工装配）时卡片自己整块不渲染；刷新沿用本页既有重组时机。
+                                    item(key = "ui-mod-runtime-overview") {
+                                        ModRuntimeOverviewCard(
+                                            text = text,
+                                            scan = modManageScan,
+                                            failures = modFailures,
+                                        )
+                                    }
+                                    // Mod 运行时只读诊断（RT2-GATE-OPEN）：release 玩家面也能取的读数，
+                                    // 与 debug 包 `modgate` 同源 [ModGateDiagnostics]，且与上方列表同一次
+                                    // 扫描（防「列表 N / 摘要 M」分叉）。独立成卡而非塞进列表卡尾：诊断读数
+                                    // 不属于「已安装的 Mod」这一件事，混在一起会同时撑爆卡的形参表与行长。
+                                    item(key = "ui-mod-diagnostics") {
+                                        val diagnostics = remember(modManageScan, modRuntime) {
+                                            ModGateDiagnostics.snapshot(context, modManageScan)
+                                        }
+                                        ModDiagnosticsCard(
+                                            text = text,
+                                            diagnostics = diagnostics,
+                                            onCopy = { copyModDiagnostics(context, text, diagnostics) },
+                                        )
+                                    }
+                                    // 诊断快照导出（task-172）：只读纯文本，把「装了啥 / 哪一步失败 /
+                                    // 两把总闸」整段带走贴给作者。拼装是纯函数（[ModDiagnosticReport]）。
+                                    item(key = "ui-mod-diagnostic-export") {
+                                        ModDiagnosticExportCard(
+                                            text = text,
+                                            scan = modManageScan,
+                                            failures = modFailures,
+                                        )
+                                    }
+                                    // 判词 9（PDIAG1）：玩家显式授权的只读诊断通道。缺省关 ⇒ 正式包里连
+                                    // DevTools 的轮询线程都不建；开档只放开 25 条只读观测命令，写侧一律
+                                    // fail-closed（分区与拒绝在 [DevToolsHost] 里）。卡片自装配。
+                                    item(key = "ui-mod-player-diagnostics") {
+                                        PlayerDiagnosticsCard(text)
+                                    }
+                                    // 第三方代码包信任确认（ADR-013 D3 / task-153 S4b）：独立自装配卡，
+                                    // 数据面走 [ModTrustStore]，状态全在卡内 remember。确认 / 撤销落盘后
+                                    // 经 onTrustChanged 递增本屏局部 revision，让下方概览卡同页重扫。
+                                    item(key = "ui-mod-trust") {
+                                        ModTrustCard(
+                                            text = text,
+                                            onTrustChanged = { modTrustRevision += 1 },
+                                        )
+                                    }
+                                    // 第三方代码包只读概览（ADR-013 路 B）：总闸状态 + 每包版本数 /
+                                    // 体积 / 信任态。纯只读、卡内 remember 自装配。
+                                    item(key = "ui-mod-code-overview") {
+                                        ModCodeOverviewCard(text = text, trustRevision = modTrustRevision)
+                                    }
+                                    // RT2 玩家排序配置（L2）：独立卡片，复用既有共用件。
+                                    item(key = "ui-mod-package-order") {
+                                        ModPackageOrderCard(
+                                            text = text,
+                                            value = modPackageOrder,
+                                            installed = modManageScan.mods,
+                                            onValueChange = { raw ->
+                                                modPackageOrder = raw
+                                                UiPrefs.setPreferredPackageIds(context, raw)
+                                            },
+                                        )
+                                    }
+                                    item(key = "plugin-policy", span = StaggeredGridItemSpan.FullLine) {
+                                        PluginPolicyCard(
+                                            text = text,
+                                            host = pluginPanelHost,
+                                            scope = pluginPanelScope,
+                                        )
+                                    }
                                 }
                             }
+
+                            // 工坊档的内容在 Box 的 workshopContent 分支渲染，不进网格；
+                            // 走到这里只可能是宿主没接内容（标签条已过滤掉该档），空分支兜形状。
+                            SettingsZone.WORKSHOP -> Unit
 
                             SettingsZone.ABOUT -> {
                                 item(key = "about-header", span = StaggeredGridItemSpan.FullLine) {
@@ -4221,6 +5096,7 @@ private fun SettingsScreen(
                                 glass = zone == SettingsZone.ABOUT,
                             )
                         }
+                    }
                     }
                 }
                 // 边缘渐隐：滚到顶/底就把那一侧的遮罩慢慢撤掉 —— 长列表的边界读成淡出，
@@ -4332,6 +5208,9 @@ private fun SettingsScreen(
  *
  * [saveActionsVisible] 是另一件事：只有原版引擎那一档（或有没写回去的改动）才摆保存按钮 ——
  * 移植版功能随改随存，多两个按钮只会让人以为不点就丢。
+ *
+ * 创意工坊不再是这里的描边药丸（2026-12-04）：它是与四档并列的目的地，已由 [ZoneTabs]
+ * 的独立标签页承担 —— 页级快捷入口与标签页是同一个意思摆两次，M3 反模式，药丸整颗摘除。
  */
 @Composable
 private fun TopBar(
@@ -4424,7 +5303,26 @@ private val SEGMENT_GAP = 3.dp
 private const val SEGMENT_FILL_ALPHA = 0.16f
 
 /**
- * 分区标签页：移植版功能 / 原版引擎 / Mod / 关于。
+ * 顶部分区标签的选中档描边透明度（2026-12-04 去流光波）。
+ *
+ * 32% 与卡内滑块的描边同档（见 [SEGMENT_THUMB_BORDER_ALPHA]）—— 两处分段控件
+ * 是同一个语义（「 mutually exclusive 选择」），口径必须同档，否则顶部分区条与卡内档位条
+ * 读起来像两套控件。
+ */
+private const val SEGMENT_TAB_BORDER_ALPHA = 0.32f
+
+/**
+ * 滑块（选中档）的淡底与描边透明度（2026-12-04 去流光波）。
+ *
+ * 底 12% / 边 32%：底要能读出「这块被选中了」，但不能亮到抢正文；边略高于底一档，
+ * 让滑块在纯黑面板上仍有轮廓。这两枚数取代了此前的「渐变 40%→14% + 顶缘亮线 60%」——
+ * 后者在滑块平移时会拖出一道扫过的高光带。
+ */
+private const val SEGMENT_THUMB_FILL_ALPHA = 0.12f
+private const val SEGMENT_THUMB_BORDER_ALPHA = 0.32f
+
+/**
+ * 分区标签页：移植版 / 原版引擎 / Mod / 工坊 / 关于。
  *
  * 钉在顶栏之下、列表之上，滚动时不跟着走 —— 玩家在 100 多条引擎项里翻到一半，抬头还能
  * 换档，不必先滚回页顶。每一档用自己的主题色；卡片色带和卡片标题取同一个色，所以
@@ -4443,7 +5341,16 @@ private const val SEGMENT_FILL_ALPHA = 0.16f
  * 标签本来就该短，长句留给内容区。
  */
 @Composable
-private fun ZoneTabs(zone: SettingsZone, onZone: (SettingsZone) -> Unit, text: SettingsStrings) {
+private fun ZoneTabs(
+    zone: SettingsZone,
+    onZone: (SettingsZone) -> Unit,
+    text: SettingsStrings,
+    workshopVisible: Boolean,
+) {
+    // 宿主没接工坊内容时整档不出（不演点了没反应的死档）；接了就是五档等宽平分。
+    val zones = if (workshopVisible) SettingsZone.entries else SettingsZone.entries.filter {
+        it != SettingsZone.WORKSHOP
+    }
     Column(modifier = Modifier.fillMaxWidth().background(UiColors.CardAlt)) {
         Row(
             modifier = Modifier
@@ -4454,7 +5361,7 @@ private fun ZoneTabs(zone: SettingsZone, onZone: (SettingsZone) -> Unit, text: S
             horizontalArrangement = Arrangement.spacedBy(SEGMENT_GAP),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SettingsZone.entries.forEach { option ->
+            zones.forEach { option ->
                 val selected = option == zone
                 val tabColor by animateColorAsState(
                     targetValue = if (selected) option.accent else UiColors.TextDim,
@@ -4467,7 +5374,13 @@ private fun ZoneTabs(zone: SettingsZone, onZone: (SettingsZone) -> Unit, text: S
                     label = "zone-tab-bg",
                 )
                 val tabBorder by animateColorAsState(
-                    targetValue = if (selected) option.accent else Color.Transparent,
+                    // 描边压成半透明同色（2026-12-04 去流光波）：满饱和度分区色描一圈边在深底上
+                    // 读成霓虹灯管，是「廉价发光感」的一半来源；压淡后仍是明确的选中边界。
+                    targetValue = if (selected) {
+                        option.accent.copy(alpha = SEGMENT_TAB_BORDER_ALPHA)
+                    } else {
+                        Color.Transparent
+                    },
                     animationSpec = ShellMotion.content(),
                     label = "zone-tab-border",
                 )
@@ -4525,12 +5438,15 @@ private fun LanguageCard(
         SectionTitle(text.languageTitle)
         Text(text.languageHint, color = UiColors.TextMuted, style = ShellType.Label)
         Spacer(Modifier.height(4.dp))
-        SettingsLanguage.entries.forEach { option ->
-            RadioChoiceRow(
-                selected = language == option,
-                label = option.nativeName,
-                onClick = { onLanguageChange(option) },
-            )
+        Column(modifier = Modifier.selectableGroup()) {
+            SettingsLanguage.entries.forEach { option ->
+                ShellRadioRow(
+                    selected = language == option,
+                    label = option.nativeName,
+                    style = ShellRadioRowStyle(accent = LocalZoneAccent.current),
+                    onClick = { onLanguageChange(option) },
+                )
+            }
         }
     }
 }
@@ -4603,11 +5519,19 @@ private fun ModImportCard(
     text: SettingsStrings,
     copy: ModImportCopy,
 ) {
+    // 2026-12-04 UI 收口：整卡默认折叠，与 Mod 档其它功能卡同一口径。收起态仍留标题行
+    // 与状态签（「上回成没成 / 现在在不在跑」不点开也读得到），说明句常驻，正文收起。
+    var expanded by rememberSaveable { mutableStateOf(false) }
     SettingsCard {
-        // 标题行 + 状态签：卡面上就能看出「上回成没成 / 现在在不在跑」，
-        // 不必先点开覆盖层再退出来确认。
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(modifier = Modifier.weight(1f)) { SectionTitle(copy.cardTitle) }
+            Box(modifier = Modifier.weight(1f)) {
+                CollapsibleHeading(
+                    title = copy.cardTitle,
+                    badge = null,
+                    expanded = expanded,
+                    onToggle = { expanded = !expanded },
+                )
+            }
             ImportStateTag(state, copy)
         }
         Text(
@@ -4615,32 +5539,38 @@ private fun ModImportCard(
             color = UiColors.TextMuted,
             style = ShellType.Label,
         )
-        Spacer(Modifier.height(6.dp))
-        // 进行中：入口卡上直接给进度（关掉覆盖层也不至于「不知道还要等多久」）。
-        if (state is ModImportUiState.Importing) {
-            ModImportProgressLine(state, copy)
-            Spacer(Modifier.height(8.dp))
-        }
-        Button(
-            onClick = onOpenModImport,
-            // 进行中不放行第二次（与覆盖层内「选择口上文件」按钮同一判据）。
-            enabled = state !is ModImportUiState.Importing,
-            modifier = Modifier.heightIn(min = ShellSpace.TouchMin),
-            shape = ShellShape.Chip,
-            colors = ShellButton.filled(),
+        ShellVisibility(
+            visible = expanded,
+            enter = ShellMotion.disclosureEnter(),
+            exit = ShellMotion.disclosureExit(),
         ) {
-            Text(copy.cardOpenButton, style = ShellType.Body)
+            Spacer(Modifier.height(6.dp))
+            // 进行中：入口卡上直接给进度（关掉覆盖层也不至于「不知道还要等多久」）。
+            if (state is ModImportUiState.Importing) {
+                ModImportProgressLine(state, copy)
+                Spacer(Modifier.height(8.dp))
+            }
+            Button(
+                onClick = onOpenModImport,
+                // 进行中不放行第二次（与覆盖层内「选择口上文件」按钮同一判据）。
+                enabled = state !is ModImportUiState.Importing,
+                modifier = Modifier.heightIn(min = ShellSpace.TouchMin),
+                shape = ShellShape.Chip,
+                colors = ShellButton.filled(),
+            ) {
+                Text(copy.cardOpenButton, style = ShellType.Body)
+            }
+            val summary = modImportCardSummary(state, copy)
+            if (summary != null) {
+                Text(
+                    text = summary,
+                    color = if (state is ModImportUiState.Failed) UiColors.Warn else UiColors.TextDim,
+                    style = ShellType.Caption,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            ModFailureHistoryLines(copy)
         }
-        val summary = modImportCardSummary(state, copy)
-        if (summary != null) {
-            Text(
-                text = summary,
-                color = if (state is ModImportUiState.Failed) UiColors.Warn else UiColors.TextDim,
-                style = ShellType.Caption,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
-        ModFailureHistoryLines(copy)
     }
 }
 
@@ -4676,101 +5606,26 @@ private fun kindTitleOf(kind: String, copy: ModImportCopy): String =
     ModImportFailureKind.entries.firstOrNull { it.name == kind }?.let { modImportFailureTitle(it, copy) } ?: kind
 
 /**
- * 入口卡概览读数形状（CONTRACT-MKM-STATS-UI §2；与卡面三格一一对应）。
- * packCount / syncedAtMs 索引缺席时为 null（「尚未同步」，不演假数）；文件顶层声明——
- * 宿主（产生）与 [SettingsScreen]/[MarketEntryCard]（渲染）跨同文件顶层共享。
- */
-private data class MarketEntryOverview(
-    val packCount: Int?,
-    val installedCount: Int,
-    val installedBytes: Long,
-    val favoriteCount: Int,
-    val syncedAtMs: Long?,
-)
-
-/**
- * 市场入口功能卡（MKM-W1 建卡，CONTRACT-MKM-STATS-UI §2 升级）：在补丁导入卡与插件策略卡
- * 之间。概览三格（包数 / 已装+占用 / 收藏数）+ 同步行 + 打开按钮；浏览 / 详情 / 安装 /
- * 已装管理 / 端点编辑的完整形态在 [MarketChrome] 覆盖层里，点「打开市场」弹出。
- * 文案全部来自 [MarketCopy]，本卡不写字面量；概览读数由宿主后台盘读后下传（[overview]，
- * null = 还没读出来，统计格演「—」不演假零）。
+ * Mod 档「高级与技术诊断」披露头（2026-12-04 UI 收口）：全宽一行，标题 + 箭头 + 说明句。
+ *
+ * 刻意不做成卡：它是**一组卡的开关**，不是又一张卡 —— 卡片套卡片会把披露层级读成内容层级。
+ * 收起态只留这一行，说明句交代「里面是什么、什么时候才需要」，玩家不必点开就知道没丢功能。
  */
 @Composable
-private fun MarketEntryCard(
-    onOpenMarket: () -> Unit,
-    copy: MarketCopy,
-    overview: MarketEntryOverview?,
-) {
-    SettingsCard {
-        SectionTitle(copy.cardTitle)
+private fun ModAdvancedHeader(expanded: Boolean, onToggle: () -> Unit, text: SettingsStrings) {
+    Column(modifier = Modifier.fillMaxWidth().padding(top = ShellSpace.GroupGap)) {
+        CollapsibleHeading(
+            title = text.modAdvancedTitle,
+            badge = null,
+            expanded = expanded,
+            onToggle = onToggle,
+        )
         Text(
-            text = copy.subtitle,
+            text = text.modAdvancedHint,
             color = UiColors.TextMuted,
             style = ShellType.Label,
-            lineHeight = 16.sp,
+            modifier = Modifier.padding(start = 11.dp, end = 2.dp, top = 2.dp),
         )
-        Spacer(Modifier.height(10.dp))
-        // 概览三格：数字大一号、标签小一号（应用商店入口卡惯例）；三格等宽平铺，
-        // 分隔靠间隔色不画竖线（与设置页其余卡片的轻分隔口径一致）。
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MarketEntryStatCell(
-                value = overview?.packCount?.toString() ?: "—",
-                label = copy.cardPacksLabel,
-                modifier = Modifier.weight(1f),
-            )
-            MarketEntryStatCell(
-                value = overview?.installedCount?.toString() ?: "—",
-                label = copy.installedTitle,
-                sub = overview?.let { MarketReadouts.formatBytes(it.installedBytes) },
-                modifier = Modifier.weight(1f),
-            )
-            MarketEntryStatCell(
-                value = overview?.favoriteCount?.toString() ?: "—",
-                label = copy.filterFavorites,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        // 同步行：索引缺席 = 尚未同步（不演假时间）；有数据 = 上次同步时刻（市场读数同源）。
-        Text(
-            text = when (val syncedAt = overview?.syncedAtMs) {
-                null -> copy.cardNotSynced
-                else -> copy.fill(copy.syncTimeFormat, MarketReadouts.formatClock(syncedAt))
-            },
-            color = UiColors.TextMuted,
-            style = ShellType.Label,
-        )
-        Spacer(Modifier.height(8.dp))
-        Button(
-            onClick = onOpenMarket,
-            modifier = Modifier.heightIn(min = ShellSpace.RowMinHeight),
-            shape = ShellShape.Chip,
-            colors = ShellButton.filled(),
-        ) {
-            Text(copy.cardOpenButton, style = ShellType.Body)
-        }
-    }
-}
-
-/** 概览统计格：主数值 + 标签 + 可选副读数（占用体积）；纯渲染，零判定。 */
-@Composable
-private fun MarketEntryStatCell(
-    value: String,
-    label: String,
-    modifier: Modifier = Modifier,
-    sub: String? = null,
-) {
-    Column(
-        modifier = modifier
-            .clip(ShellShape.Chip)
-            .background(UiColors.CardAlt)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-    ) {
-        Text(text = value, color = UiColors.Text, style = ShellType.Figure)
-        Text(text = label, color = UiColors.TextMuted, style = ShellType.Label)
-        sub?.let {
-            Text(text = it, color = UiColors.TextDim, style = ShellType.Overline)
-        }
     }
 }
 
@@ -4969,19 +5824,22 @@ private val ResourcePackUiState.showsEnableStepsInOutcome: Boolean
         else -> false
     }
 
-/** 素材卡共用的骨架：标题 + 说明 + 读数 / 按钮 / 结果区（由调用方摆位）。 */
+/**
+ * 素材卡共用的骨架（2026-12-04 UI 收口）：揭示式折叠卡 —— 标题行 + 常驻说明句，
+ * 读数 / 按钮 / 结果区收进正文，**默认收起**。三张素材卡同用这一副骨，口径一致。
+ */
 @Composable
 private fun MaterialImportCard(
     title: String,
     intro: String,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    SettingsCard {
-        SectionTitle(title)
-        Text(text = intro, color = UiColors.TextMuted, style = ShellType.Label)
-        Spacer(Modifier.height(ShellSpace.CardGap))
-        content()
-    }
+    CollapsibleSettingsCard(
+        title = title,
+        hint = intro,
+        initiallyExpanded = false,
+        content = content,
+    )
 }
 
 /**
@@ -5342,29 +6200,44 @@ private fun SaveImportCard(
 }
 
 /**
- * 补丁兼容性卡（PLUGIN-POLICY，2026-11-07；第二轮改为整体禁载）：目录内被禁补丁的只读列出。
+ * 插件策略卡（PLUGIN-POLICY → PLUGIN-ASSEMBLY）：**通用骨架，不含任何插件名**。
  *
- * 无开关——「启用」只会把官方缺插件报错请回来（装载期英文警告 + 执行期 CodeEE），对玩家
- * 没有价值；权威面是引擎侧 `com.eratw.port.core.policy.DisabledErbPatchCatalog`，
- * [PluginPolicyCatalog] 只是 app 的只读视图，erbcc 编译期按同一张表把这些 `.ERB` 脚本
- * 整体排除（不是只停用某条 CALLSHARP）。要支持某补丁的正确路径是实现本机方法并重新出包，
- * 而不是放出开关。文案走域表 [PluginPolicyCopy]（[SettingsStrings] 构造器已顶到 JVM 参数
- * 上限，本卡不往大表加键），补丁名按 id 映射，漏档 [PluginPolicyCatalog.displayName] 直接炸。
+ * - **缺省档**（编译期启用集合为空）：保持原只读禁载说明逐字不变 —— 权威面是清单
+ *   [NativePluginData] → [NativePluginAssembly]，[PluginPolicyCatalog] 是 app 只读视图，
+ *   erbcc 编译期按同一装配结果排除脚本、运行期打缺席位静默空转；没有开关可放。
+ * - **启用档**：禁载表为空，卡片改用 [PluginPolicyCopy.introActive] 说明「本版启用了
+ *   哪些插件」，再按插件逐条渲染配置面（[PluginConfigPanels.Panel]）。
+ *
+ * 分档判据是禁载表是否为空（不是「有没有启用插件」）：部分启用时 [PluginPolicyCopy.intro]
+ * 仍然准确（它说的是列出来的那些条目），只有一条禁载都没有时才必须换文案，否则会出现
+ * 「以下补丁已整体禁载」下面却空无一物、再接一张配置卡的矛盾版面。
+ *
+ * ## 为什么本函数不认识 ai-chat
+ *
+ * 旧版签名是 `PluginPolicyCard(text, aiChat: AiChatCardState, scope)`，函数体里还有
+ * `if (plugin.id == AI_CHAT.id)` —— 加第二个插件就得改骨架，清单头部「不改设置页骨架」的
+ * 承诺不成立（AGENTS §2 铁律 11：壳层只做装配转发，领域语义收敛在拥有它的类）。
+ * 现在状态容器是通用 [PluginPanelHost]，配置面由 [PluginConfigPanels] 按 id 分派。
+ *
+ * 文案：通用部分走 [PluginPolicyCopy]，插件专属部分走各自的表（如 [AiChatCopy]）；
+ * 都不进 [SettingsStrings]（它的私有构造器顶到 JVMS 255 参数上限）。
  */
 @Composable
-private fun PluginPolicyCard(text: SettingsStrings) {
+private fun PluginPolicyCard(text: SettingsStrings, host: PluginPanelHost, scope: CoroutineScope) {
     val copy = PluginPolicyCopy.of(text.lang)
     SettingsCard {
         SectionTitle(copy.title)
-        Text(text = copy.intro, color = UiColors.TextMuted, style = ShellType.Label)
-        Spacer(Modifier.height(6.dp))
-        PluginPolicyCatalog.all.forEach { plugin ->
-            Text(
-                text = "${PluginPolicyCatalog.displayName(plugin.id, copy)} —— ${copy.disabled}",
-                color = UiColors.TextDim,
-                style = ShellType.Caption,
-                modifier = Modifier.padding(top = 2.dp),
-            )
+        // 装配结果只算一次：resolve 每次调用都会新建集合，放在 composable 里直调会跟着
+        // 本卡每一次重组重算（同屏其他开关一变，这张卡也会重组）。BuildConfig 是常量，
+        // 结果在进程内恒定，remember 无失效风险。
+        val assembly = remember { PluginPolicyCatalog.assembly }
+        // 禁载视图已随 PLUGIN-ENABLE-1 移除：启用与否由账本一个布尔决定，设置页不再
+        // 渲染「哪些插件被禁载」这一节（旧禁载三键已删，源码里不得再出现那个字段名）。
+        // 仅编译期启用的插件才有配置面；缺省档整段不渲染，出厂零可见变化。
+        // 分派在注册表里，骨架这一行对「有几个插件、分别是谁」完全无知。
+        assembly.activePlugins.forEach { plugin ->
+            Spacer(Modifier.height(10.dp))
+            PluginConfigPanels.Panel(plugin, text.lang, host, scope)
         }
     }
 }
@@ -5711,15 +6584,16 @@ private fun CreditsList(caption: String, items: List<String>) {
         style = ShellType.Caption,
         modifier = Modifier.padding(bottom = 6.dp),
     )
-    Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-        Box(
-            modifier = Modifier
-                .width(2.dp)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(1.dp))
-                .background(LocalZoneAccent.current.copy(alpha = 0.35f)),
-        )
-        Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
+    // 左竖条按块高自绘，不用 `height(IntrinsicSize.Min)`：外层是 verticalScroll 的 Column，
+    // 内在高度会按 minWidth=0 量（每字一行），长署名串能把内在高度顶穿 Compose 262143px
+    // 的约束上限而崩（与 ModImportUi 的 ca3cc3bd 同型）。
+    val accent = LocalZoneAccent.current
+    Row(
+        modifier = Modifier.fillMaxWidth().drawBehind {
+            drawRect(accent.copy(alpha = 0.35f), size = Size(2.dp.toPx(), size.height))
+        },
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
             items.forEachIndexed { index, credit ->
                 Text(
                     text = credit,
@@ -5782,51 +6656,6 @@ private class DiagLine(val text: String, val ok: Boolean)
 private fun oneLine(text: String): String {
     val flat = text.replace('\n', ' ').replace('\r', ' ').trim()
     return if (flat.length <= 60) flat else flat.take(60) + "…"
-}
-
-/** 字号与正文字体：两件都影响长文本阅读，独立成卡，方便在宽屏里和操作卡并排。 */
-@Composable
-private fun FontCard(
-    text: SettingsStrings,
-    fontColumns: Int,
-    onFontColumns: (Int) -> Unit,
-    fontName: String,
-    onFontName: (String) -> Unit,
-) {
-    CollapsibleSettingsCard(title = text.fontTitle, hint = text.fontSizeLabel) {
-        UiPrefs.FONT_COLUMN_OPTIONS.forEach { option ->
-            RadioChoiceRow(
-                selected = fontColumns == option.columns,
-                label = text.fontColumnLabel(option.columns),
-                hint = text.fontColumnHint(option.columns),
-                onClick = { onFontColumns(option.columns) },
-            )
-        }
-        HorizontalDivider(color = UiColors.Border, modifier = Modifier.padding(vertical = 8.dp))
-        // 正文字体（GFX-12 换字体波）：选择项来自 BundledFontFamilies.SELECTABLE ——
-        // 表里每个族的覆盖/宽度口径都有实测读数；当前九族全部可选，默认族排第一。
-        PrefCaption(text.fontFamilyLabel)
-        val currentFamily = BundledFontFamilies.resolve(fontName)
-        BundledFontFamilies.SELECTABLE.forEach { family ->
-            RadioChoiceRow(
-                selected = currentFamily.id == family.id,
-                label = family.displayName,
-                // 显示**字数覆盖**（按语料实际出现次数加权）而不是码点种类覆盖：
-                // 后者会骗人（Ark 与 Fusion 种类只差 10 个，缺字数却差 5.8 倍）。
-                hint = text.fontNote(family.id, family.note) + " · " + text.coverage(
-                    String.format(java.util.Locale.ROOT, "%.2f", family.occurrenceCoverage * 100),
-                ),
-                hintMaxLines = 3,
-                onClick = { onFontName(family.family) },
-            )
-        }
-        Text(
-            text = text.fontRestartHint,
-            color = UiColors.TextMuted,
-            style = ShellType.Label,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-    }
 }
 
 /**
@@ -5938,7 +6767,11 @@ private fun ControlCard(
     echoInput: SwitchUi,
     commandEndWait: SwitchUi,
     busyIndicator: SwitchUi,
+    asyncEngineEnabled: SwitchUi,
+    aiWaitBandAlwaysVisible: SwitchUi,
+    streamingLiveLineOnly: SwitchUi,
     hybridUiEnabled: SwitchUi,
+    narrTranslation: SwitchUi,
     modRuntime: SwitchUi,
     knob: ControlCardKnobUi,
 ) {
@@ -5946,14 +6779,18 @@ private fun ControlCard(
         // 选项按钮大小：右栏的栏宽/按钮高/标题字号一起变（几何表在 ShellUi.railMetricsOf）。
         // 底下那条预览用同一条绘制通路画，所以「选完看到什么就是什么」。
         PrefCaption(text.railSizeLabel)
-        UiPrefs.RailButtonSize.entries.forEach { size ->
-            RadioChoiceRow(
-                selected = rail.buttonSize == size,
-                label = text.railLabel(size),
-                hint = text.railHint(size),
-                hintMaxLines = 3,
-                onClick = { rail.onButtonSize(size) },
-            )
+        Column(modifier = Modifier.selectableGroup()) {
+            UiPrefs.RailButtonSize.entries.forEach { size ->
+                ShellRadioRow(
+                    selected = rail.buttonSize == size,
+                    label = text.railLabel(size),
+                    style = ShellRadioRowStyle(
+                        supportingText = text.railHint(size),
+                        accent = LocalZoneAccent.current,
+                    ),
+                    onClick = { rail.onButtonSize(size) },
+                )
+            }
         }
         RailSizePreview(
             // 预览与右栏同一条绘制通路，连系统字体缩放这一刀也一起照上：
@@ -6017,16 +6854,20 @@ private fun ControlCard(
         HorizontalDivider(color = UiColors.Border, modifier = Modifier.padding(vertical = 8.dp))
         // 底边抓手位置（输入栏的手势条）：三档，避免必须靠拖动来调位置
         PrefCaption(text.knobLabel)
-        listOf(
+        val knobChoices = listOf(
             0.12f to text.knobLeft,
             0.5f to text.knobCenter,
             0.97f to text.knobRight,
-        ).forEach { (fraction, label) ->
-            RadioChoiceRow(
-                selected = kotlin.math.abs(knob.at - fraction) < 0.05f,
-                label = label,
-                onClick = { knob.onPick(fraction) },
-            )
+        )
+        Column(modifier = Modifier.selectableGroup()) {
+            knobChoices.forEach { (fraction, label) ->
+                ShellRadioRow(
+                    selected = kotlin.math.abs(knob.at - fraction) < 0.05f,
+                    label = label,
+                    style = ShellRadioRowStyle(accent = LocalZoneAccent.current),
+                    onClick = { knob.onPick(fraction) },
+                )
+            }
         }
         HorizontalDivider(color = UiColors.Border, modifier = Modifier.padding(vertical = 8.dp))
         SwitchRow(
@@ -6078,6 +6919,28 @@ private fun ControlCard(
             checked = busyIndicator.checked,
             onCheckedChange = busyIndicator.onChange,
         )
+        // 异步引擎/流式回复总开关（ASYNC-C，默认开）：关 = 不建 core-async 运行时、帧泵空转，
+        // 行为退回同步基线；开 = 帧泵/异步存档/横带取消等宿主接线生效（AI 方法本体随 A 路接入）。
+        SwitchRow(
+            title = "异步引擎与流式回复",
+            hint = "默认开。开启后帧泵按 2ms 预算排空异步结果、存档走后台原子落盘；关闭则退回同步基线。",
+            checked = asyncEngineEnabled.checked,
+            onCheckedChange = asyncEngineEnabled.onChange,
+        )
+        // AI 等待期横带恒显示（产品默认值，最终待玩家确认）：不受「长页忙碌提示」总闸约束。
+        SwitchRow(
+            title = "AI 等待时恒显横带",
+            hint = "默认开。AI/异步调用等待期间横带始终显示，作为点击取消入口；关闭后与普通长页提示同受总闸约束。",
+            checked = aiWaitBandAlwaysVisible.checked,
+            onCheckedChange = aiWaitBandAlwaysVisible.onChange,
+        )
+        // 流式文本只走临时行（产品默认值，最终待玩家确认）：语料正式 print 前不进正式行/存档。
+        SwitchRow(
+            title = "流式回复仅临时行",
+            hint = "默认开。流式分片只覆盖临时行，语料正式输出后才落正式行；关闭则逐行正式打印。",
+            checked = streamingLiveLineOnly.checked,
+            onCheckedChange = streamingLiveLineOnly.onChange,
+        )
         // 混合界面（HYBRID-UI-1，默认关）：关 = 100% 原版控制台，开 = 试点片段按坐标桥叠画。
         // 关闭是硬承诺：覆盖层不建节点、不抢命中，原版像素绘制链独占画面。
         SwitchRow(
@@ -6085,6 +6948,14 @@ private fun ControlCard(
             hint = text.hybridUiHint,
             checked = hybridUiEnabled.checked,
             onCheckedChange = hybridUiEnabled.onChange,
+        )
+        // 叙事译文叠层（NARR-1 批次 2c，默认关）：开 = 打印先查预译缓存、miss 静默回退原文；
+        // 译文不进存档。翻译源未接入前开启无可见变化（提示已写明）。
+        SwitchRow(
+            title = text.narrTranslationTitle,
+            hint = text.narrTranslationHint,
+            checked = narrTranslation.checked,
+            onCheckedChange = narrTranslation.onChange,
         )
         // RT2 Mod 运行时（默认开，2026-11-17 主人裁定）：会话构造期参数，关态装配链一次
         // 都不进、磁盘都不碰；开 = 随包内置 Mod 才装载、活动 Mod 数据随存档写 `.rt2` 侧车。
@@ -6468,13 +7339,18 @@ private fun LaunchCard(
     onInstallStagedApk: () -> Unit,
 ) {
     CollapsibleSettingsCard(title = text.launchTitle, hint = text.loadingStyleLabel) {
-        UiPrefs.LoadingStyle.entries.forEach { style ->
-            RadioChoiceRow(
-                selected = loadingStyle == style,
-                label = text.loadingLabel(style),
-                hint = text.loadingHint(style),
-                onClick = { onLoadingStyle(style) },
-            )
+        Column(modifier = Modifier.selectableGroup()) {
+            UiPrefs.LoadingStyle.entries.forEach { style ->
+                ShellRadioRow(
+                    selected = loadingStyle == style,
+                    label = text.loadingLabel(style),
+                    style = ShellRadioRowStyle(
+                        supportingText = text.loadingHint(style),
+                        accent = LocalZoneAccent.current,
+                    ),
+                    onClick = { onLoadingStyle(style) },
+                )
+            }
         }
         HorizontalDivider(color = UiColors.Border, modifier = Modifier.padding(vertical = 8.dp))
         SwitchRow(
@@ -6822,42 +7698,6 @@ private fun RestoreDefaultsBody(text: SettingsStrings, onRestore: () -> Unit) {
 }
 
 /**
- * 一行单选项：整行可点，RadioButton 本身不再吃第二次点击。
- *
- * 宽度交给 `weight`：在手机横屏的两列里，长提示会换行而不是把单选项挤出卡片。
- */
-@Composable
-private fun RadioChoiceRow(
-    selected: Boolean,
-    label: String,
-    hint: String? = null,
-    hintMaxLines: Int = 2,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(ShellShape.Tag)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 2.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected = selected, onClick = null)
-        Text(label, color = UiColors.Text, style = ShellType.Body, maxLines = 1)
-        if (hint != null) {
-            Text(
-                text = hint,
-                color = UiColors.TextMuted,
-                style = ShellType.Label,
-                maxLines = hintMaxLines,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 8.dp).weight(1f),
-            )
-        }
-    }
-}
-
-/**
  * 分段滑选控件单档高度：取壳层行高下限 [ShellSpace.RowMinHeight]。
  *
  * 原来写死 38dp（一行 13sp 文案 + 上下留白），视觉上够紧凑却跌破 44dp 触控下限 ——
@@ -6942,15 +7782,33 @@ internal fun <T> SegmentedSwitcher(
     }
 }
 
+/**
+ * 选中档的滑块：分区色**平涂**淡底 + 同色发丝边。
+ *
+ * ## 为什么不再镀金（2026-12-04 去流光波）
+ *
+ * 此前这里是「分区色纵向渐变（上浓下淡）+ 顶缘一道亮线」的金属镀层写法。渐变让滑块读成
+ * 一块会反光的金属片，顶缘那道亮线在滑块平移时横穿整排控件 —— 视觉上就是一道扫过的高光
+ * 带，廉价感重，且与 M3「动效只解释状态、不做表演」相悖（`anti-patterns.md`：
+ * "Motion exists only for spectacle"）。
+ *
+ * 改法：滑块只回答「当前第几档」这一件事，选中态交给**三层静态信号** ——
+ * ① 淡底（分区色 12% 平涂，无渐变）② 同色发丝边 ③ 档名加重（[SegmentCell] 里 Medium 字重）。
+ * 三层叠起来照样一眼读得出选中，且任一层单独也能读（不靠颜色单通道传意）。
+ *
+ * 颜色仍跟 [LocalZoneAccent] 走 ⇒ 滑块与档位标签条同族同色，分区归属不丢。
+ */
 @Composable
 private fun SegmentThumb(left: Dp, width: Dp) {
+    val accent = LocalZoneAccent.current
     Box(
         modifier = Modifier
             .offset(x = left)
             .width(width)
             .fillMaxHeight()
             .clip(ShellShape.Chip)
-            .background(UiColors.Accent.copy(alpha = 0.30f)),
+            .background(accent.copy(alpha = SEGMENT_THUMB_FILL_ALPHA))
+            .border(ShellSpace.Hairline, accent.copy(alpha = SEGMENT_THUMB_BORDER_ALPHA), ShellShape.Chip),
     )
 }
 
@@ -6971,6 +7829,9 @@ private fun SegmentCell(
             text = label,
             color = if (selected) UiColors.Text else UiColors.TextMuted,
             style = ShellType.Tab,
+            // 字重是选中态的第三层信号（2026-12-04 去流光波）：滑块去掉了渐变与顶缘亮线后，
+            // 「底 + 边」只剩两处面积很小的着色，字重补一档让选中档在弱色觉下也读得出来。
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 4.dp),
@@ -7235,6 +8096,16 @@ private class PendingImport(val members: List<Member>) {
     val fileName: String get() = representative.fileName
 }
 
+/**
+ * 批量启停是否需要置「重开生效」标记：只要有一项真的写盘成功，盘面就变了。
+ *
+ * 口径与单项路径一致（[UiPrefs.setModRestartPending] 的 KDoc：启停成功后置位，写失败说明
+ * 盘面没动）；批量路径此前只在「全成功」分支置位，部分失败时成功项盘面已变却不询问，
+ * 玩家返回游戏会以为改动已经生效。抽成纯判据便于单测（`ModSwitchCallSiteAnchorTest`）。
+ */
+internal fun modBatchRestartPending(allowedCount: Int, failedCount: Int): Boolean =
+    failedCount < allowedCount
+
 /** 把条目快照变成一次编辑请求（点开值按钮时调用，拿的是模型当前值）。 */
 private fun editRequestFor(entry: SettingsEntry, englishLabels: Boolean, text: SettingsStrings): EditRequest {
     val current = display(entry.currentValue)
@@ -7271,7 +8142,6 @@ private fun EditDialog(
     var selected by remember(request) { mutableStateOf(request.initial) }
     var error by remember(request) { mutableStateOf<String?>(null) }
     val isEnum = request.choices.isNotEmpty()
-    val choicePressSource = remember { MutableInteractionSource() }
 
     val confirm: () -> Unit = {
         val candidate = if (isEnum) selected else input
@@ -7298,23 +8168,16 @@ private fun EditDialog(
         ),
     ) {
         if (isEnum) {
-            request.choices.forEach { choice ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(ShellPress.tint(choicePressSource, UiColors.Accent))
-                        .clickable(
-                            interactionSource = choicePressSource,
-                            indication = null,
-                        ) { selected = choice }
-                        .padding(vertical = ShellSpace.CardGap),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(
+            // 枚举项与设置页单选行走同一副骨架：此前这里手拼 Row + RadioButton，整组共用
+            // 一个 interactionSource —— 按任意一行，整组一起泛色；换成共享行后每行各持一源。
+            Column(modifier = Modifier.selectableGroup()) {
+                request.choices.forEach { choice ->
+                    ShellRadioRow(
                         selected = selected == choice,
+                        label = choice,
+                        style = ShellRadioRowStyle(accent = LocalZoneAccent.current),
                         onClick = { selected = choice },
                     )
-                    Text(choice, color = EratwInk.text(), style = ShellType.Body)
                 }
             }
         } else {
@@ -7611,3 +8474,24 @@ private fun parseOpenDocumentUris(resultCode: Int, intent: Intent?): List<Uri> {
     }
     return intent?.data?.let { listOf(it) } ?: emptyList()
 }
+
+/**
+ * 发布面的单文件体积上限：16 MB。
+ *
+ * 容器总量那一档不在这里 —— 它归市场契约（[MarketContract.MAX_UPLOAD_BYTES]），选包、打包、
+ * 发送三处都得读同一个数，散一个本地副本出去就会出现「这里放过、那里拒收」。
+ */
+private const val PUBLISH_FILE_MAX_BYTES = 16L * 1024 * 1024
+
+/** 文件提供方不给 display name 时的兜底文件名（扩展名要保住，路径闸才认得出它是什么）。 */
+private const val LOOSE_FILE_FALLBACK_NAME = "file.ERB"
+
+/** provider 可能报的 zip mime 三态（`getType` 返回 null 很常见，所以还留了文件头一层）。 */
+private val ZIP_MIMES = setOf(
+    "application/zip",
+    "application/x-zip-compressed",
+    "application/x-zip",
+)
+
+/** zip 的本地文件头前两字节：`PK`。比信名字可靠——部分 provider 干脆不给名字。 */
+private val ZIP_MAGIC = byteArrayOf('P'.code.toByte(), 'K'.code.toByte())

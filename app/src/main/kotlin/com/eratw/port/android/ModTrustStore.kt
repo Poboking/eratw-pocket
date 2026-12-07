@@ -1,11 +1,9 @@
 package com.eratw.port.android
 
 import com.eratw.port.core.save.SaveDiagnostics
+import com.eratw.port.platform.storage.AtomicFiles
 import java.io.File
-import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
-import java.nio.file.Path
-import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
 /*
@@ -224,8 +222,6 @@ object ModTrustStore {
  * 生产侧不再各写一份「标记在不在」的判定（双实现漂移会让符号链接伪造面死灰复燃）。
  */
 internal object TrustMarkerFiles {
-    private const val TMP_PREFIX = "trust-"
-    private const val TMP_SUFFIX = ".tmp"
 
     /** 标记的规范路径；包名非法、路径越出 rt2 目录或标记本身是符号链接时返回 null。 */
     fun path(rt2Dir: File, markerId: String): File? = runCatching {
@@ -282,32 +278,27 @@ internal object TrustMarkerFiles {
         file.inputStream().use { input ->
             val buffer = ByteArray(SHA_BUFFER_SIZE)
             while (true) {
+                // `read == 0` 不是 EOF：旧写法 `read <= 0` 会把它当读完，按截断字节算出一个
+                // 与真实产物不符的摘要 ⇒ 信任绑定错摘要（该包永远 NeedsTrust 或错放行）。
                 val read = input.read(buffer)
-                if (read <= 0) break
+                if (read < 0) break
+                if (read == 0) continue
                 digest.update(buffer, 0, read)
             }
         }
         digest.digest().joinToString(separator = "") { byte -> "%02x".format(byte.toInt() and BYTE_MASK) }
     }.getOrNull()
 
+    /**
+     * 信任标记整份落盘：唯一实现 = [AtomicFiles.writeText]（临时件 + `fsync` + 三级换名）。
+     *
+     * 返回 false = 写不成（目标保持旧内容），由调用方折成「写入失败」读数；**不许**改回
+     * 「ATOMIC_MOVE 失败才 REPLACE、且回退不带 REPLACE」的老写法 —— 那个组合在「标记
+     * 已存在 + 文件系统不支持原子换名」上必抛 FileAlreadyExistsException，被吞成 false
+     * 后旧摘要留在盘上，该包会永久 NeedsTrust。
+     */
     private fun writeAtomically(marker: File, content: String): Boolean =
-        marker.parentFile?.let { dir -> writeIn(dir, marker, content) } ?: false
-
-    private fun writeIn(dir: File, marker: File, content: String): Boolean {
-        if (!dir.isDirectory && !dir.mkdirs()) {
-            return false
-        }
-        return runCatching {
-            val tmp = Files.createTempFile(dir.toPath(), TMP_PREFIX, TMP_SUFFIX)
-            Files.write(tmp, content.toByteArray(Charsets.UTF_8))
-            val moved = runCatching { moveAtomically(tmp, marker.toPath()) }
-            if (moved.isFailure) {
-                runCatching { Files.deleteIfExists(tmp) }
-                moved.getOrThrow()
-            }
-            true
-        }.getOrDefault(false)
-    }
+        AtomicFiles.writeText(marker, content)
 
     private const val SHA_256: String = "SHA-256"
     private const val SHA_BUFFER_SIZE: Int = 8192
@@ -386,14 +377,6 @@ internal fun modTrustRowStateLabel(text: SettingsStrings, row: ModTrustRow): Str
 internal fun modTrustRowReadout(text: SettingsStrings, row: ModTrustRow): String =
     text.modTrustRowReadout(row.packageId, row.artifactCount)
 
-/** 临时文件原子换名；部分文件系统不支持 ATOMIC_MOVE 时退回普通 move（与 ModCodeStore 同口径）。 */
-private fun moveAtomically(tmp: Path, target: Path) {
-    val moved = runCatching { Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE) }
-        .getOrElse { if (it is AtomicMoveNotSupportedException) null else throw it }
-    if (moved == null) {
-        Files.move(tmp, target)
-    }
-}
 
 // ----------------------------------------------------------------------
 // 双身份信任标记 GC（ADR-013 S6 收口；调用点是 ModPackageInventory.gcOrphans）

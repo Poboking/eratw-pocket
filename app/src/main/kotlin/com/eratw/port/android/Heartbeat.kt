@@ -327,16 +327,21 @@ object HeartbeatJudgment {
      * **不钉** [Verdict.VM_NOT_IN_LOOP]：玩家读屏时脚本本就停在等待点，钉了就是每天几百行噪声。
      *
      * @param sinceLastPinMs 距上一次钉 `freeze` 行的毫秒；负数 = 还没钉过（首钉必走）
+     * @param loading 装载/装配相位进行中（[RunWatch.isLoadingPhase]）：这一段屏上**本就不发布**
+     *   新内容，`publish` 超期是预期，[Verdict.SNAPSHOT_NOT_PUBLISHED] 因此不许钉 ——
+     *   否则一次 40 秒的装载会在轨迹里留下一行「发布链断」，把装载慢写成 UI 故障。
      */
     fun shouldPinFreeze(
         nowMs: Long,
         sinceLastPinMs: Long,
         snapshot: HeartbeatSnapshot?,
         thresholds: Thresholds = DEFAULT_THRESHOLDS,
+        loading: Boolean = false,
     ): Boolean {
         if (snapshot == null) return false
         if (sinceLastPinMs >= 0L && sinceLastPinMs < FREEZE_PIN_MIN_INTERVAL_MS) return false
         val verdict = verdict(snapshot, nowMs, thresholds)
+        if (loading && verdict == Verdict.SNAPSHOT_NOT_PUBLISHED) return false
         return verdict == Verdict.UI_LOOP_STALLED ||
             verdict == Verdict.PROCESS_FROZEN ||
             verdict == Verdict.SNAPSHOT_NOT_PUBLISHED

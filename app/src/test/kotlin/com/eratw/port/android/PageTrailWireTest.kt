@@ -125,7 +125,14 @@ class PageTrailWireTest {
                 val t = line.trim()
                 t.startsWith("*") || t.startsWith("//") || t.startsWith("/*")
             }.joinToString("\n")
-            assertFalse("$name 的代码行不许读 program.functions", code.contains("program.functions"))
+            // `.size` 只读惰性表的 recordOffsets 条数（ErbcStream 的 LazyFunctionTable.size 是
+            // O(1) 计数，不解码任何 FunctionInfo），热点重建只取条数不触物化；其余任何读法
+            // （按索引取、拿整表、按名字查）仍会踩未加锁的解码缓冲，一律红。
+            val offenders = LAZY_TABLE_READ.findAll(code).map { it.value }.toList()
+            assertTrue(
+                "$name 的代码行不许读 program.functions（只允许 .size 取条数，实得 $offenders）",
+                offenders.isEmpty(),
+            )
         }
     }
 
@@ -178,12 +185,13 @@ class PageTrailWireTest {
         assertFalse("钉行也不能被后台回收判据误认", RunTrail.isBackgroundDeath(pin))
 
         // 70 行轨迹 + 那一条钉行：报告尾部仍是最后 64 行，钉行占最后一格，状态原文逐字不变。
+        // 报告头现有 4 行（总述 / 状态原文 / 最后到达阶段 / 轨迹标题），故 lines.size - 4 才是尾长。
         val trail = (0 until 70).map {
             RunTrail.formatLine(1_000L + it, 480L, 512L, 88L, "turn 2ms")
         } + pin
         val lines = RunTrail.dirtyReportLines(state, trail)
         assertEquals("状态原文行逐字不变", "状态文件原文：$state", lines[1])
-        assertEquals("尾部截断仍是 64 行", 64, lines.size - 3)
+        assertEquals("尾部截断仍是 64 行（4 行报告头之外）", 64, lines.size - 4)
         assertEquals("钉行进了尾部最后一格", pin, lines.last())
         assertTrue("脏退出判据读的是状态文件，不是轨迹末行", RunTrail.isDirtyExit(lines[1].removePrefix("状态文件原文：")))
     }
@@ -197,5 +205,10 @@ class PageTrailWireTest {
         val file = candidates.firstOrNull { it.isFile }
             ?: error("找不到 $name（试了 ${candidates.joinToString { it.path }}）")
         return file.readText(Charsets.UTF_8)
+    }
+
+    private companion object {
+        /** `program.functions` 的任何读法，唯一放行 `.size`（惰性表 O(1) 条数）。 */
+        val LAZY_TABLE_READ: Regex = Regex("""program\.functions(?!\.size\b)""")
     }
 }

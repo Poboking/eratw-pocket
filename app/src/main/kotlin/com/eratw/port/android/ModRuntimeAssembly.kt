@@ -1,5 +1,8 @@
 package com.eratw.port.android
 
+import com.eratw.port.android.hybrid.RenderSinkBinding
+import com.eratw.port.android.hybrid.ScreenManifestLoader
+import com.eratw.port.android.hybrid.ScreenManifestSource
 import com.eratw.port.core.code.SymbolCatalog
 import com.eratw.port.core.diag.DiagnosticOutcome
 import com.eratw.port.core.diag.RuntimeDiagnostics
@@ -26,6 +29,7 @@ import com.eratw.port.core.mod.FunctionHookWiring
 import com.eratw.port.core.mod.ModEventWiring
 import com.eratw.port.core.mod.ModHandlerBudget
 import com.eratw.port.core.mod.ModHostWiring
+import com.eratw.port.core.mod.ModRenderSink
 import com.eratw.port.core.mod.GameTickDriver
 import com.eratw.port.core.mod.ModAudioWiring
 import com.eratw.port.core.mod.ModContextImpl
@@ -39,6 +43,9 @@ import com.eratw.port.core.mod.loadGlobal
 import com.eratw.port.core.mod.ModTimingLedger
 import com.eratw.port.core.mod.TimePhaseKey
 import com.eratw.port.core.mod.TurnPhaseClock
+import com.eratw.port.core.proc.ProcessRuntime
+import com.eratw.port.core.proc.ProcessRuntimeSceneSignal
+import com.eratw.port.core.proc.SCENE_SIGNAL_RUNTIME_SLOT
 import com.eratw.port.core.save.GlobalSidecarSaveWiring
 import com.eratw.port.core.save.SaveFolderMigration
 import com.eratw.port.core.save.SaveService
@@ -245,6 +252,19 @@ import java.io.File
  */
 const val MOD_LINK_CATALOG_SLOT: String = "mod.chain.catalog"
 
+/**
+ * EMBED v2 装配接线：各 `.erbm` 容器解码产物（[ModEmbeddedModules] 载体，每件含 v2 内嵌
+ * 资源索引）的 aux 槽名（与 [MOD_LINK_CATALOG_SLOT] 同族，`mod` 能力家族前缀全小写）。
+ *
+ * 写侧唯一 = [ModChainAssemblyOutcome.installCatalogSlot]（生产装配入口把解码产物随 outcome
+ * 携带出来，`GameHost` 既有的 installCatalogSlot 调用点原位写两条槽；只在非空时写）。
+ * 读侧唯一 = 本 object [ModRuntimeAssembly.attach] 内部：`ModResourceStore` 建立之后、
+ * `install`（mod 的 onLoad 消费资源面）之前，逐包 `attachEmbeddedResources` 注入。
+ * v1 / v2 无段 = resources null = store 侧合法 no-op；槽缺席（旁路装配 / 直调 attach 的
+ * 测试装置）同样按空处理。槽内容生命周期随 store（会话级），与 catalog 槽同一纪律。
+ */
+const val MOD_EMBEDDED_MODULES_SLOT: String = "mod.chain.embeddedmodules"
+
 object ModRuntimeAssembly {
 
     /** RT2 manifest 子目录名：布局单源在 [ModRt2Paths.RT2_MANIFEST_DIR_NAME]（本处保留为委托，调用点零改动）。 */
@@ -283,6 +303,22 @@ object ModRuntimeAssembly {
      *   [androidDexCarrierProvision]，总闸与 Android 面全在缝实现里）。缺省 null = 未接线：
      *   装配段整段旁路、不扫 code 目录、不建任何 dex 对象，与未接线前逐位等价（反向证明 1）。
      *   缝内的逐包失败已收敛成归因行走 [logSink]，绝不上抛——单包失败不拖垮装配链（D3 ④）。
+     * @param renderSink 宿主侧声明式渲染汇（v25 渲染开放面）。缺省 null = 未接线：静态屏声明段
+     *   整段旁路、ModHostWiring 的 renderSink 保持 null（RENDER 能力位不计入，`context.render`
+     *   维持 fail-closed 桩），与未接线前逐位等价。非 null = 本段读磁盘 screens 指针登记静态屏
+     *   声明，失败只收敛成一行日志（坏侧车不带崩装配链），撤销柄随会话收口逐包撤销。
+     *
+     * ## 装配时序契约：灌目录 → 首取 hookPipeline → install
+     *
+     * [ModRuntimeHost.hookPipeline] 是 lazy，**首次访问**那一刻按 `universe = knownFunctionKeys`
+     * 展开 manifest 里的 selector 声明（CONTRACT-HOOKGLOB1 §2）。故本函数的固定顺序是：
+     * 先灌 `knownEventKeys` / `knownFunctionKeys`（链接产物目录），再取 `host.hookPipeline`
+     * （耗时账本接线点 = 本函数内唯一首取），最后才 `host.install(...)`。
+     * 首取偏早 ⇒ universe 为空集 ⇒ 含 selector 的包按 S9 抛
+     * [com.eratw.port.core.mod.HookDeclarationException]，该异常不在 install 的逐 mod 隔离内
+     * ⇒ 整局装配中断。精确键声明不消费 universe，所以这条约束在 selector 引入前是隐性的；
+     * 回归护栏 = `ModRuntimeAssemblySelectorTest`（真装配端到端）。
+     *
      * @throws Exception 开态下 manifest 解码 / 声明冲突 / 快照冻结失败原样抛出（整包拒绝）
      */
     fun attach(
@@ -300,6 +336,7 @@ object ModRuntimeAssembly {
         consoleSink: ConsoleSink? = null,
         inputSink: InputSink? = null,
         language: String = DEFAULT_MOD_LANGUAGE,
+        renderSink: ModRenderSink? = null,
     ): ModRuntimeSession? {
         // 总闸第一查：关 = 装配链一次都不进（ModRuntimeHost 构造次数 == 0，反向证明①的判据）。
         if (!enabled) return null
@@ -434,7 +471,13 @@ object ModRuntimeAssembly {
         // 按包隔离、惰性读盘、单文件/总量上限、坏包与坏文件的 WARN 全在 core 侧
         // ModResourceStore 内（WARN 走同一 logSink）。必须在 install 之前就位：作者的 onLoad
         // 里就可能读 context.resources。目录不存在的包 = 空资源面（不崩、不告警）。
-        host.resources = ModResourceStore(rt2Dir = manifestDirFor(gameRoot), logSink = logSink)
+        val resourceStore = ModResourceStore(rt2Dir = manifestDirFor(gameRoot), logSink = logSink)
+        host.resources = resourceStore
+        // EMBED v2 装配接线：把装配链 decode 出的 v2 内嵌资源索引逐包注入资源面（时序 = store
+        // 建立之后、install 之前 —— mod 的 onLoad 里就可能读 context.resources）。v1 / v2 无段
+        // = resources null = attachEmbeddedResources 内部合法 no-op（apiFor 保持磁盘通道）；
+        // 槽缺席（旁路装配 / 测试装置直调）= 不注入，行为与接线前逐字一致。
+        attachEmbeddedResourceModules(resourceStore, store)
 
         // ---- 阶段二点六：mod 音频面（Lane AN；RT2 资源注入第二刀）----
         // 宿主播放汇 + 会话级槽一次装好：context.audio 走真实现（install 内的 adopt 读
@@ -451,7 +494,6 @@ object ModRuntimeAssembly {
         // 与引擎其它装配面同一日志口径。
         val timing = ModTimingLedger(logSink = logSink)
         host.timing = timing
-        host.hookPipeline.timing = timing
 
         // ---- 阶段二点六：单次耗时预算（§18.5 阈值诊断）----
         // 三类作者处理器（hook / event / interaction）逐次计时：越 16ms 记一条诊断并计数，
@@ -487,6 +529,16 @@ object ModRuntimeAssembly {
             linkCatalog?.events?.keys?.let { addAll(it) }
         }
 
+        // ---- 共享 hook 管线首取（装配时序契约：灌目录 → 首取 hookPipeline → install）----
+        // 本行是 [ModRuntimeHost.hookPipeline] 的 lazy **首次求值点**：管线按 universe =
+        // knownFunctionKeys 展开 manifest 里的 selector 声明（CONTRACT-HOOKGLOB1 §2），
+        // 因此必须守在上面两段目录灌入（events 面 + 函数 ∪ 事件并集）之后。首取偏早
+        // ⇒ universe 为空集 ⇒ 含 selector 的包按 S9 抛 HookDeclarationException，而该异常
+        // **不在** install 的逐 mod 隔离内 ⇒ 整局装配中断（含 selector 的会话一局都进不去）。
+        // 精确键声明不消费 universe，所以这条约束在 selector 引入前是隐性的、既有测试全绿。
+        // 耗时账本仍早于 install：onLoad/onEnable 里注册的 hook 处理器首调照记。
+        host.hookPipeline.timing = timing
+
         // ---- ADR-013 S5：dex 载体并行装载段（第三方运行包；全仓唯一 DEX 链）----
         // 缺省 null = 未接线，整段旁路：不扫 code 目录、不建任何 dex 对象（D5 关态判据由缝
         // 实现承担——关闸时它同样返回空表且零构造）。逐包闸序在缝内走 ModDexLoader（ABI →
@@ -510,11 +562,24 @@ object ModRuntimeAssembly {
         // 硬校验，重复即整局炸——装配段自己保证送进去的名单幂等，不赌上游。
         val allProviders = mergeCarrierProviders(modProviders, dexProviders, logSink)
 
+        // ---- HYBRID-OPEN-W4A：静态屏声明登记（必须在 install 之前） ----
+        // 只登记本趟装配收到的包；函数内整段 runCatching，坏侧车 / 坏声明只在日志面留一行，
+        // 绝不把装配链带崩（与 dex 载体缝同一失败隔离口径）。撤销柄随会话收口逐包 revokeAll。
+        val renderBinding = renderSink?.let { sink ->
+            installStaticScreens(gameRoot, allProviders.map { it.first }.toSet(), sink, logSink)
+        }
+
         // ---- Wave 0B：一次性装配收口（必须在 install 之前） ----
         // 上面逐属性赋值是既有兼容面（测试仍可零散改写），这里把「install 前必须就位」的全部
         // 面合成一份不可变快照一次性写回：language 让 onLoad/onEnable 里的
         // context.strings.language() 读到真实设置语言（旧路径在 attach 之后才由壳层另设，
         // onLoad 期恒读缺省 zh）；diagnostics 让两条共享管线创建时拿到诊断环。
+        // ASYNC-B2：Mod 显式切场景扳机（v31）；attach 只拿到 store，经会话 aux 槽取本会话
+        // ProcessRuntime 包成 SceneSignal，install 前注入 host。槽缺失（台架/旧装配）⇒ null，
+        // 各 context.sceneSignal 保持 fail-closed UOE。
+        host.sceneSignal = store.aux
+            .peek<ProcessRuntime>(SCENE_SIGNAL_RUNTIME_SLOT)
+            ?.let { ProcessRuntimeSceneSignal(it) }
         host.configure(
             ModHostWiring(
                 timing = host.timing,
@@ -528,7 +593,12 @@ object ModRuntimeAssembly {
                 strings = host.strings,
                 language = language,
                 audioSink = host.audioSink,
+                renderSink = renderSink,
                 diagnostics = diagnostics,
+                // MOD-OWN-1 B：manifest 的 `#DIM ... GLOBAL` 从「只进声明快照」变成「装配期真声明」。
+                // 声明面必须落在 store（ERB 裸名读写的唯一权威），且由 ErbGlobalDimBinder 在
+                // install 内、onLoad 之前按包序推进；失败整包 fail-closed（active=false 上日志面）。
+                erbGlobalDimDeclarer = { spec -> store.declareUserVar(spec) },
             ),
         )
 
@@ -554,7 +624,8 @@ object ModRuntimeAssembly {
         // 现在挂进 store.aux：ProcessRuntime.doCall（宿主按名调用）与 executeEvent（事件派发）两处
         // 调用点现读它。无槽无绑定时调用点连实参数组都不构造 ⇒ 关态 / 无 hook 声明会话逐位不变。
         // 收口在 ModRuntimeSession.shutdown（按引擎实例同一性解绑，不误伤后一会话）。
-        FunctionHookWiring.install(store, host.hookPipeline, logSink)
+        // 口上路由表（FAMILY-READY M2）同槽同装：doCall 漏斗在 hook 判定前做 O(1) 角色路由查表。
+        FunctionHookWiring.install(store, host.hookPipeline, logSink, host.kojoRouteRegistry)
 
         // ---- 阶段三点六：运行期事件处理器真接线（§6.1 贡献点；P1 收账）----
         // 之前 context.events 是 FailClosedEventApi（register 当场抛「M2-6 生产消费点未接」）；
@@ -635,6 +706,9 @@ object ModRuntimeAssembly {
         // 后期装配（构造面已满 6 条）；snapshotsFor 重读盘上全部按包配置——
         // 热通知是低频路径（玩家改一次设置一次 drain 一包），不缓存。
         session.settingsSnapshotOf = { pkg -> ModSettingsStore.snapshotsFor(gameRoot)[pkg] }
+        // HYBRID-OPEN-W4A：渲染声明撤销柄后期装配（构造面已满 6 条，手法与上方各缝同源）；
+        // 收口在 shutdown 的 lifecycle 之后逐包撤销（语义见 RenderSinkBinding 类 KDoc）。
+        session.renderSinkBinding = renderBinding
         // W1-DSTATE：决策/任务态缝后期装配（构造面已满 6 条，新增构造参数会撞
         // LongParameterList 阈值；手法与 bindRegistry 同源，逻辑住独立类）。
         session.decisionState = ModDecisionJobState(
@@ -658,7 +732,7 @@ object ModRuntimeAssembly {
         )
         // RT2 P0-LAST：交互生产触发点 + UiApi 真接线（后期装配，构造签名冻结同理）。
         // 逻辑住文件级函数：attach 的环形复杂度已在阈值上沿，再塞分支会撞 detekt。
-        bindHostSeams(session, host, scheduler, logSink, diagnostics)
+        bindHostSeams(session, host, scheduler, logSink, diagnostics, store)
         // ModDX2-A：包版本对账的「当前侧」读数（notifyNewGame 记账 / notifySaveLoaded 对账用）。
         // 逐包读 mods/rt2/<pkg>.manifest 的 version 原文（缺失/坏档 = 空串，同 ModuleDescriptor
         // 缺省口径，不发明版本排序）；只在本函数算一次，会话内不重读盘（升级 = 换包重装 = 新会话）。
@@ -916,6 +990,47 @@ object ModRuntimeAssembly {
         // 批2-3：停用的包不进声明快照，也不进 CSV 计划 —— 与 ModChainAssembly 的
         // 容器侧闸同源（停用 = manifest 与 .erbm 一起从装配面消失）。
         return ModEnablement.enabledOnly(dir, manifests)
+    }
+
+    /**
+     * 静态屏声明的装配段（HYBRID-OPEN-W4A）：把磁盘 manifest 的 screens 指针读成屏声明并登记进
+     * [ModRenderSink]，返回会话收口用的撤销柄。
+     *
+     * 只在 [attach] 开态、renderSink 非空时进入。整段 runCatching 收敛成一行日志：坏侧车 / 坏声明
+     * 绝不让装配链带崩（与 dex 载体缝同一条失败隔离口径）。只登记 [activePackages] 里的包——不在
+     * 本次装配面内的指针根本不装载，不给未装包留声明。
+     *
+     * 失败时仍返回撤销柄（含已成功登记的包）：收口照样逐包 revokeAll，不留半登记残迹。
+     */
+    private fun installStaticScreens(
+        gameRoot: File,
+        activePackages: Set<String>,
+        sink: ModRenderSink,
+        logSink: (String) -> Unit,
+    ): RenderSinkBinding {
+        val declared = LinkedHashSet<String>()
+        runCatching {
+            val dir = manifestDirFor(gameRoot)
+            val sources = manifestFilesIn(dir).mapNotNull { file ->
+                runCatching { ManifestCodec.decode(file.readBytes()) }.getOrNull()?.let { descriptor ->
+                    val ref = descriptor.screenManifest ?: return@let null
+                    ScreenManifestSource(descriptor.packageId, ref)
+                }
+            }
+            val loaded = ScreenManifestLoader.load(
+                dir,
+                sources.filter { it.packageId in activePackages },
+                logSink,
+            )
+            loaded.loaded.forEach { (packageId, manifest) ->
+                manifest.screens.forEach { screen -> sink.declare(packageId, screen) }
+                declared += packageId
+                logSink("mod.render pkg=" + packageId + " screens=" + manifest.screens.size)
+            }
+        }.getOrElse { failure ->
+            logSink("mod.render fail-closed: " + failure.javaClass.simpleName + ": " + failure.message)
+        }
+        return RenderSinkBinding(sink, declared)
     }
 
     /**
@@ -1193,4 +1308,17 @@ private fun mergeCarrierProviders(
         }
     }
     return merged
+}
+
+/**
+ * EMBED v2 装配接线（读侧）：从 [MOD_EMBEDDED_MODULES_SLOT] 取装配链 decode 出的模块产物，
+ * 逐包注入 [ModResourceStore]（v2 有段 = apiFor 切内嵌段视图；v1 / v2 无段 = resources null
+ * = store 侧合法 no-op）。拆成文件级函数只为让 [ModRuntimeAssembly.attach] 的环形复杂度
+ * 停在阈值内（既有纪律）；槽缺席（旁路装配 / 测试装置直调 attach）= 不注入，行为与接线前
+ * 逐字一致。one-way：只注入不摘除 —— 卸载/回滚的对称面 = 会话级 store 整体重建（下一次
+ * 装配按当时盘面重算，被卸载的包天然不进槽），不在本函数伪造 detach 调用点。
+ */
+private fun attachEmbeddedResourceModules(resourceStore: ModResourceStore, store: VariableStore) {
+    val modules = store.aux.peek<ModEmbeddedModules>(MOD_EMBEDDED_MODULES_SLOT)?.modules.orEmpty()
+    for (module in modules) resourceStore.attachEmbeddedResources(module)
 }

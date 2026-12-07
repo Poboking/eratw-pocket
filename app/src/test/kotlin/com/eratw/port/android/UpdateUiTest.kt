@@ -133,7 +133,7 @@ class UpdateUiTest {
         assertTrue(lines.none { it.contains("**") })
         // 数据行照常出现（zip 不经安装器，不受覆盖升级互斥影响）。
         // 数据行的内部版本号不进玩家面：只讲「有一包、多大、什么时候生效」。
-        assertTrue(lines.any { it.contains("数据包") && it.contains("下次启动") && !it.contains("1200") })
+        assertTrue(lines.any { it.contains("游戏数据") && it.contains("下次启动") && !it.contains("1200") })
     }
 
     @Test
@@ -180,7 +180,7 @@ class UpdateUiTest {
         assertTrue(text.contains("40%"))
         assertTrue(text.contains("300 MiB"))
         assertTrue(text.contains("743 MiB"))
-        assertTrue(text.contains("还剩 443 MiB"))
+        assertTrue(text.contains("剩余 443 MiB"))
     }
 
     @Test
@@ -235,7 +235,7 @@ class UpdateUiTest {
     @Test
     fun `没配源的报障把责任指向出包而不是玩家网络`() {
         val report = UpdateUiText.noBuiltInMirrorReport(copy)
-        assertTrue(report.contains("没有内置更新源"))
+        assertTrue(report.contains("没有配置更新地址"))
         assertTrue(report.contains("不是"))
     }
 
@@ -243,17 +243,17 @@ class UpdateUiTest {
     fun `配了源但连不上时逐条点名`() {
         val problems = listOf("a.example：取不到清单", "b.example：取不到清单")
         val report = UpdateUiText.checkFailedReport(copy, 2, problems)
-        assertTrue(report.contains("已配置 2 条"))
+        assertTrue(report.contains("共配置了 2 个"))
         assertTrue(report.contains("a.example"))
         assertTrue(report.contains("b.example"))
-        assertTrue(report.contains("连不上"))
+        assertTrue(report.contains("无法连接"))
     }
 
     @Test
     fun `检查抛错也要留下异常名给取证`() {
         val report = UpdateUiText.checkCrashedReport(copy, IllegalStateException("boom"))
         assertTrue(report.contains("IllegalStateException"))
-        assertTrue(report.contains("稍后再试"))
+        assertTrue(report.contains("稍后重试"))
     }
 
     @Test
@@ -280,7 +280,7 @@ class UpdateUiTest {
         assertTrue(calm.none { it.contains("流量") })
         // UpdateInfo 没有 copy 助手，note 用直接构造即可；这里只加一条蜂窝场景断言。
         val worried = UpdateUiText.offerMessageLines(copy, offer, onCellular = true)
-        assertTrue(worried.any { it.contains("移动数据") })
+        assertTrue(worried.any { it.contains("手机流量") })
     }
 
     @Test
@@ -289,7 +289,7 @@ class UpdateUiTest {
         val delta = artifact("eratw-data-delta.zip", 32L * mib)
         val offer = UpdateManager.UpdateOffer(info, apkNeeded = false, assetsNeeded = true, 8L, 1199L, delta)
         val lines = UpdateUiText.offerMessageLines(copy, offer, onCellular = false)
-        assertTrue(lines.any { it.contains("仅包含变更") })
+        assertTrue(lines.any { it.contains("仅下载本次变更内容") })
     }
 
     @Test
@@ -299,9 +299,9 @@ class UpdateUiTest {
         val info = assetsInfo(15L)
         val offer = UpdateManager.UpdateOffer(info, apkNeeded = false, assetsNeeded = true, 15L, 14L)
         val lines = UpdateUiText.offerMessageLines(copy, offer, onCellular = false)
-        assertTrue("第一行要先把安装包与数据分开说：$lines", lines[0].contains("已是最新版本"))
+        assertTrue("第一行要先把安装包与数据分开说：$lines", lines[0].contains("已经是最新版本"))
         assertTrue("数据行要保留体积与下次启动应用的读数：$lines",
-            lines.any { it.contains("数据包") && it.contains("下次启动") })
+            lines.any { it.contains("游戏数据") && it.contains("下次启动") })
         assertEquals(copy.dialogOfferAssetsTitle, UpdateUiText.offerDialogTitle(copy, offer))
     }
 
@@ -318,7 +318,7 @@ class UpdateUiTest {
         )
         val offer = UpdateManager.UpdateOffer(info, apkNeeded = true, assetsNeeded = true, 15L, 14L)
         val lines = UpdateUiText.offerMessageLines(copy, offer, onCellular = false)
-        assertFalse(lines.any { it.contains("已是最新版本") })
+        assertFalse(lines.any { it.contains("已经是最新版本") })
         assertEquals(copy.dialogOfferTitle, UpdateUiText.offerDialogTitle(copy, offer))
     }
 
@@ -391,7 +391,7 @@ class UpdateUiTest {
         val granted = UpdateProgressText.startedToast(copy, true)
         assertTrue(granted.contains("通知栏"))
         val denied = UpdateProgressText.startedToast(copy, false)
-        assertTrue(denied.contains("看不到进度"))
+        assertTrue(denied.contains("不会显示进度"))
         assertTrue(denied.contains("开始下载"))
     }
 

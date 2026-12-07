@@ -20,7 +20,7 @@ import org.junit.Test
  *
  * 结构体检五个键（含非素材文件折成的 [ResourcePackCopy.materialIgnoredFilesFormat]）在这里
  * 只看形状：`ResourcePackStore` 的 `StructureNote.kind` 到本表键的映射由调用侧
- * （素材导入链）负责，取证原话 / 计数只作为 `{0}` 实参。
+ * （素材导入链）负责，取证原话 / 计数只作为 `{1}` 实参。
  */
 class ResourcePackCopyShapeTest {
 
@@ -173,13 +173,13 @@ class ResourcePackCopyShapeTest {
             )
         }
 
-        // 中文底稿要点名玩家照着做的事实：自动索引 / 重启生效 / 非 0-9 自动编号 /
+        // 中文底稿要点名玩家照着做的事实：自动索引 / 重启生效 / 非 1-9 自动编号 /
         // 单音频才需要地点名。
         val zh = ResourcePackCopy.ZH
         assertTrue("没提自动索引", zh.backgroundIntro.contains("自动索引.csv"))
         assertTrue("没说图片重启后才生效", zh.backgroundIntro.contains("重启"))
         assertTrue("没说 BGM 自动编号", zh.bgmIntro.contains("自动编号"))
-        assertTrue("没说地点名何时用", zh.bgmLocationHint.contains("直接选音频"))
+        assertTrue("没说地点名何时用", zh.bgmLocationHint.contains("直接选择音频"))
         assertTrue("没说留空去哪", zh.bgmLocationHint.contains("自定义"))
 
         // 只选子文件夹会丢 BGI.csv、自动索引名字对不上游戏要的「地点_季节_时间」：

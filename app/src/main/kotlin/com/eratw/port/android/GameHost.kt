@@ -10,6 +10,8 @@ import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
+import com.eratw.port.android.hybrid.NativeUiGate
+import com.eratw.port.android.hybrid.SpriteThumbCacheHolder
 import com.eratw.port.android.ui.EratwShellDialog
 import com.eratw.port.core.audio.AUDIO_CHANNEL_SLOT
 import com.eratw.port.core.audio.SoundChannelTable
@@ -36,6 +38,8 @@ import com.eratw.port.core.fn.IMAGE_LOAD_TRACE_SLOT
 import com.eratw.port.core.fn.ImageLoadTrace
 import com.eratw.port.core.fn.InputMirrorPort
 import com.eratw.port.core.fn.KeyEventInputState
+import com.eratw.port.core.fn.NativeMethod
+import com.eratw.port.core.fn.NativeUiMethod
 import com.eratw.port.core.fn.TextBoxHost
 import com.eratw.port.core.fn.mapPoolDiagnostics
 import com.eratw.port.core.fn.nativeMethods
@@ -53,6 +57,7 @@ import com.eratw.port.core.host.ImageDecoderHost
 import com.eratw.port.core.host.InputRequest
 import com.eratw.port.core.host.LineBufferConsoleSink
 import com.eratw.port.core.host.MappedPngPayloadStore
+import com.eratw.port.core.host.NativeUiBridge
 import com.eratw.port.core.host.NoopSoundSink
 import com.eratw.port.core.host.PNG_PAYLOAD_SLOT
 import com.eratw.port.core.host.ParallelTask
@@ -70,8 +75,13 @@ import com.eratw.port.core.loader.BootFailures
 import com.eratw.port.core.loader.BootMetadata
 import com.eratw.port.core.loader.ProgramLoader
 import com.eratw.port.core.mod.EraA3AssetOverlay
+import com.eratw.port.core.mod.ErbModuleContainer
+import com.eratw.port.core.mod.ModHotAppender
+import com.eratw.port.core.patch.ManifestSource
 import com.eratw.port.core.patch.ModuleLinker
+import com.eratw.port.core.compat.NativePluginData
 import com.eratw.port.core.policy.ErbPatchPolicy
+import com.eratw.port.core.policy.NativePluginAssembly
 import com.eratw.port.core.proc.BeginType
 import com.eratw.port.core.proc.BootViewMetrics
 import com.eratw.port.core.proc.EchoInputMode
@@ -87,8 +97,25 @@ import com.eratw.port.core.proc.RuntimeCompatibilityProfile
 import com.eratw.port.core.proc.StateStep
 import com.eratw.port.core.proc.StepOutcome
 import com.eratw.port.core.proc.datingForensics
+import com.eratw.port.core.async.CoreAsyncDispatcher
+import com.eratw.port.core.async.EngineAsyncRuntime
+import com.eratw.port.core.async.EngineScope
+import com.eratw.port.core.async.EngineSession
+import com.eratw.port.core.host.async.AsyncCancelRegistry
+import com.eratw.port.core.host.async.GameAsyncWiring
+import com.eratw.port.core.host.async.VmApplyContext
+import com.eratw.port.core.host.async.asyncCancelRegistry
 import com.eratw.port.core.save.FileSystemOps
 import com.eratw.port.core.save.SaveFolderMigrationLog
+import com.eratw.port.android.async.AsyncDiagnostics
+import com.eratw.port.android.async.AsyncFramePump
+import com.eratw.port.android.async.AsyncSaveOutcome
+import com.eratw.port.android.async.AsyncSavePipeline
+import com.eratw.port.android.async.FrameInvalidateCoalescer
+import com.eratw.port.android.async.HostVmApplyContext
+import com.eratw.port.android.async.SceneAssetReleasers
+import com.eratw.port.android.async.assets.BitmapSceneMountTarget
+import com.eratw.port.android.async.assets.SceneAssets
 import com.eratw.port.core.sql.SqlDriver
 import com.eratw.port.core.stmt.StmtInternAudit
 import com.eratw.port.core.update.UpdateTelemetry
@@ -103,6 +130,7 @@ import com.eratw.port.platform.image.BitmapImageDecoder
 import com.eratw.port.platform.image.GameImageFiles
 import com.eratw.port.platform.image.ResourceCsvHost
 import com.eratw.port.platform.image.SpriteBitmapSource
+import com.eratw.port.platform.image.newBitmapThumbCache
 import com.eratw.port.platform.sql.AndroidSqliteHost
 import com.eratw.port.platform.storage.GameAssetInstaller
 import com.eratw.port.platform.storage.GameStorage
@@ -347,10 +375,18 @@ class GameHost(
     private val busyIndicator: Boolean = true,
     private val modRuntime: Boolean = false,
     /**
+     * 叙事译文叠层总开关（NARR-1 批次 2c）：`UiPrefs.narrTranslationEnabled` 在 **UI 线程**
+     * 读好、原样传入（同 [busyIndicator] / [modRuntime] 的线程纪律）。true = 会话装配期把
+     * `NarrOverlayRuntime.overlay` 挂到 console 打印入口；false（缺省）= `narrTextTransform`
+     * 保持 null，打印链逐字节零漂移。译文数据源尚未接入 ⇒ 开态当前无可见变化（静默回退原文）。
+     */
+    private val narrTranslationEnabled: Boolean = false,
+    /**
      * 路 B dex 载体供给缝（ADR-013 S5，MODDX4-DEX 组长接线）：`MainActivity` 在 **UI 线程**经
      * [androidDexCarrierProvision] 构造好单路传入（总闸快照与目录读数在构造期定死，装配线程只
      * 消费现成实例，与 `modRuntime` 同一条线程纪律）。缺省 null = 未接线，装配段整段旁路；
-     * 缝实现内判 dex 总闸（关 = 不扫 code 目录、不建类加载器、返回空表），总闸缺省关 = 出厂零行为差。
+     * 缝实现内判 dex 总闸（关 = 不扫 code 目录、不建类加载器、返回空表）。总闸缺省**开**（ADR-013 S8，
+ * 2026-12-01 主人裁定翻闸）；没有 `mods/rt2/` 代码包的玩家目录不存在 ⇒ 空表零扫描，出厂行为仍无差。
      */
     private val dexCarriers: DexCarrierProvision? = null,
     /**
@@ -364,7 +400,27 @@ class GameHost(
      */
     private val modPackageOrder: List<String> = emptyList(),
     private val failureCopy: ShellFailureCopy = ShellFailureCopy.ZH,
+    /**
+     * 声明式渲染接管的 mod 面渲染汇（HYB-W4A 壳层接线）：`MainActivity` 在 **UI 线程**经
+     * `HybridRenderController.asModRenderSink()` 造好单路传入（与 `dexCarriers` 同一条线程纪律：
+     * 装配期在 VM 线程上只消费现成实例）。缺省 null = 未接线，装配段整段旁路。
+     */
+    private val renderSink: com.eratw.port.core.mod.ModRenderSink? = null,
     private val compatProfile: RuntimeCompatibilityProfile? = null,
+    /**
+     * NativePlugin 适配器表（PLUGIN-ASSEMBLY）：键 = [com.eratw.port.core.compat.NativePluginDescriptor.nativeMethods]
+     * 里的 CALLSHARP 方法名，值 = `NativeMethodRegistry` 唯一协议下的实现。
+     *
+     * UI 线程在 `MainActivity` 侧按构建期启用集合造好；装配期（VM 线程）只消费这张现成表，
+     * 不读 SharedPreferences / Keystore。缺省空表 = 没有任何适配器，启用档里缺实现的方法
+     * 一律打策略缺席位静默空转，绝不以官方缺插件噪声打扰玩家。
+     */
+    private val nativePluginMethods: Map<String, NativeMethod> = emptyMap(),
+    // ASYNC-C 宿主侧接线偏好（UI 线程读好、构造参数单路传入；宿主内部不摸 SharedPreferences）。
+    // 缺省全开：与 UiPrefs 的 DEFAULT_* 一致；MainActivity 显式传当前偏好。
+    private val asyncEngineEnabled: Boolean = true,
+    private val aiWaitBandAlwaysVisible: Boolean = true,
+    private val streamingLiveLineEnabled: Boolean = true,
 ) {
 
     // =========================================================================
@@ -427,6 +483,16 @@ class GameHost(
     internal var graphicsWiring: GraphicsWiring? = null
         private set
 
+    /**
+     * 渲染桥代际：每次 [attachConsoleFeed] 挂桥 +1。
+     *
+     * 退出清场在 VM 线程时只能把「摘桥 + 清视口回调」投到 UI 队列；若新会话先 post 了
+     * attach、旧清场 Runnable 后到，旧 Runnable 会把**新会话刚挂上的**图形层与回调摘掉
+     * （QUIT 后立刻重开 = 黑屏）。清场 Runnable 捕获投递时的代际，执行前核对「当前仍是
+     * 自己那一代」才动手 —— 只摘自己那一代引用，绝不越代清场。
+     */
+    private val renderBridgeGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+
     @Volatile
     var heartbeat: Heartbeat? = null
 
@@ -464,6 +530,15 @@ class GameHost(
     private var thread: Thread? = null
 
     /**
+     * C 档宿主 UI 闸：CALLSHARP 的 ANDROID_UI 经它转给 MainActivity 的 NativeUiHost 覆盖层。
+     *
+     * 所有权 = 宿主生命周期（与 [closed] 同段收口），不跟单次会话走：会话失败重试时
+     * 只是 [com.eratw.port.android.hybrid.NativeUiGate.setEnabled] 随混合开关变化，
+     * 闸本身不许关死（关死 = 该宿主余生所有 ANDROID_UI 立刻 CLOSED）。
+     */
+    val nativeUiGate = NativeUiGate()
+
+    /**
      * 本宿主唯一的 SQLite 驱动（`CONTRACT-SQLITE-MIGRATION` §3/§5 W3）。
      *
      * 所有权 = **GameHost 生命周期**，不是单次会话：`SessionVault` 接回新 Activity 时
@@ -499,6 +574,42 @@ class GameHost(
      */
     @Volatile
     private var modGameRoot: File? = null
+
+    /** 热变更链装配的后台管线（单飞 + 代号作废，见 [HotChangePipeline]）。 */
+    private val hotChangePipeline = HotChangePipeline()
+
+    /** 盘面热更新（MODHOT-1）观察者：`mods/rt2/` 静默窗后自动入队换版本请求。 */
+    private var modDirWatch: ModDirWatch? = null
+
+    /** 本会话装载面（VM 线程写、观察者线程读）：盘面改动只对**已装载**的包入队。 */
+    @Volatile
+    private var loadedModPackages: Set<String> = emptySet()
+
+    /** `mods/rt2/` 落点（启动时定，清场置 null）；指纹记账与观察者共用这一份。 */
+    @Volatile
+    private var modRt2Dir: File? = null
+
+    /**
+     * 正在等待后台装配结果的那一批重建请求（VM 线程独占）。非 null 表示「已提交、尚未发布」；
+     * [HotChangePipeline] 完成或被作废后，由页边界统一回填结果并清空。
+     */
+    private var pendingHotRebuild: PendingHotRebuild? = null
+
+    /** 一批等待后台装配的重建请求 + 其代号与所属会话。 */
+    private data class PendingHotRebuild(
+        val session: GameSession,
+        val requests: List<ModHotChangeRequests.Request>,
+        val requireDeclarationFree: Boolean,
+        val generation: Long,
+        /**
+         * 提交后台装配**之前**记下的盘面指纹（packageId → 指纹）。
+         *
+         * 为什么不在发布时现量：装配读盘发生在提交之后，发布时再量会得到「更新的盘面」，
+         * 把「装配期间又改过的那一次」误记成已生效，永久吞掉它。记提交时的旧指纹最坏多
+         * 重建一次（安全方向），绝不漏。
+         */
+        val fingerprints: Map<String, String>,
+    )
 
     @Volatile
     private var lastScreen: ConsoleScreen? = null
@@ -652,6 +763,386 @@ class GameHost(
     )
 
     // =========================================================================
+    // 6b. 异步引擎宿主接线（ASYNC-C 第一期：帧泵 / 心跳诊断三件套 / 异步存档 / 横带取消）
+    //
+    // 本轮只接 P0 公开面（EngineAsyncRuntime / JobSystem / VmMailbox / TimerQueue）；
+    // A 路 AsyncDispatcher、B 路 EngineScope/CoreAsyncDispatcher 未落地，不接、不写死签名。
+    // 线程铁律：工作线程只把结果封装成 VmCommand 投邮箱，VM 线程在帧泵 drain 时应用。
+    // =========================================================================
+
+    /** 会话代际：会话装配 / 关闭 / 读档 / 切场景时 ++；旧代际异步结果由邮箱丢弃。 */
+    private val asyncGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+
+    /** P0 异步运行时门面；关态（asyncEngineEnabled=false）不创建任何线程池。 */
+    private val asyncRuntime: EngineAsyncRuntime? =
+        if (asyncEngineEnabled) EngineAsyncRuntime() else null
+
+    /**
+     * B 路会话协程作用域（app 侧自持生命周期：EngineAsyncRuntime 不暴露 EngineScope）。
+     * 复用 [asyncRuntime] 的唯一 JobSystem，不另建线程；attach 时 beginSession、关停时 cancelGracefully。
+     */
+    private val asyncEngineScope: EngineScope? =
+        asyncRuntime?.let { EngineScope.overJobSystem(it.jobs) }
+
+    /** 当前 VM 会话的异步会话令牌（attachSession 开、shutdownForExit 关）。 */
+    @Volatile
+    private var asyncSession: EngineSession? = null
+
+    /** 已装进当前会话 aux 的 B 路 dispatcher（换会话/关停时 close + GameAsyncWiring.uninstall）。 */
+    @Volatile
+    private var asyncCoreDispatcher: CoreAsyncDispatcher? = null
+
+    /**
+     * 当前会话 A 路玩家取消注册表（install 时在 VM 线程经顶层 [asyncCancelRegistry] 预建并缓存同一实例；
+     * UI 线程横带取消只调它的 [AsyncCancelRegistry.cancelActive]，绝不从 UI 线程碰非线程安全的 RuntimeAux 槽表）。
+     */
+    @Volatile
+    private var activeAsyncCancelRegistry: AsyncCancelRegistry? = null
+
+    /** 一帧一次 invalidate 合并器：VM 线程 request，post 到 UI 线程执行 view.invalidate。 */
+    private val asyncCoalescer: FrameInvalidateCoalescer? = asyncRuntime?.let {
+        FrameInvalidateCoalescer(
+            postToUi = { runnable -> view.post(runnable) },
+            invalidate = { view.invalidate() },
+        )
+    }
+
+    /** 心跳诊断三件套聚合（cancel 后 job 存活 / mailbox 积压 / stale 计数），接 Log 与错误报告。 */
+    private val asyncDiagnostics: AsyncDiagnostics? = asyncRuntime?.let { AsyncDiagnostics(it) }
+
+    /** VM 线程帧泵：2ms 预算、单次 ≤64 条、超预算顺延，有应用才合并一次 invalidate。 */
+    private val asyncFramePump: AsyncFramePump? = asyncRuntime?.let { runtime ->
+        AsyncFramePump(
+            runtime = runtime,
+            contextProvider = { currentVmApplyContext() },
+            coalescer = asyncCoalescer!!,
+        )
+    }
+
+    /** 异步存档管线：quiesce 闸 + io 线程原子落盘（tmp/fsync/rename/bak）+ 邮箱完成回调。 */
+    private val asyncSavePipeline: AsyncSavePipeline? = asyncRuntime?.let { runtime ->
+        AsyncSavePipeline(
+            runtime = runtime,
+            generationProvider = { asyncGeneration.get() },
+            diagnostics = asyncDiagnostics,
+        )
+    }
+
+    /** 取当前会话的 VM 线程邮箱上下文；会话未装配返回 null（本帧空转）。 */
+    private fun currentVmApplyContext(): VmApplyContext? {
+        val current = session ?: return null
+        return HostVmApplyContext(
+            console = current.console,
+            store = current.store,
+            generation = asyncGeneration.get(),
+        )
+    }
+
+    /**
+     * 推进一帧异步引擎（**只允许 VM 线程**：挂在 midPageCheckpoint / onTurnBoundaryReached）。
+     *
+     * 2ms 墙钟预算、单次邮箱排空 ≤64 条，超预算命令顺延下一帧（邮箱不丢、不阻塞 UI）；
+     * 有命令应用时由 [AsyncFramePump] → [FrameInvalidateCoalescer] 合并成一次 invalidate。
+     * 任何异常都不逃出 VM 主循环。
+     */
+    private fun pumpAsyncFrame() {
+        val pump = asyncFramePump ?: return
+        if (!onVmThread()) return
+        val diagnostics = asyncDiagnostics
+        diagnostics?.frameBegin()
+        val applied = try {
+            pump.pumpFrame()
+        } catch (t: Throwable) {
+            Log.w(TAG, "async.pump 异常，本帧跳过", t)
+            0
+        }
+        diagnostics?.frameEnd()
+        if (applied > 0) {
+            Log.i(TAG, "async.pump applied=$applied gen=${asyncGeneration.get()}")
+        }
+    }
+
+    /**
+     * 玩家点击横带取消当前异步调用（**UI 线程**调用，MainActivity 横带命中后调）。
+     *
+     * @return true = 确有在飞异步调用并已发起取消（调用方应消费这一击，不发左键沿变）；
+     *         false = 无在飞调用，放行给普通点按（避免普通长页忙碌横带误吞点击）。
+     *
+     * 取消语义（第二轮已接 A/B 路）：① A 路 [AsyncCancelRegistry.cancelActive] 取消当前在跑的
+     * AsyncWait token（协作式，AsyncWait ≤16ms 静默走 Fail(cancelled=true) 并回写空串、不写诊断行）；
+     * ② 取消 app 侧**尚未开始**的 job 句柄（[com.eratw.port.core.async.JobHandle.cancel] 只作用于排队任务）；
+     * ③ 关闭 P0 会话令牌。在跑的 IO 不强杀（JobHandle 不中断在跑任务）。
+     */
+    fun cancelCurrentAsyncCall(reason: String = "玩家点击横带取消"): Boolean {
+        // A 路玩家取消注册表：取消当前在跑的 AsyncWait token（正解，不自建取消表）。
+        // 缓存的是 install 时 VM 线程预建的同一 AsyncCancelRegistry 实例；UI 线程只调 @Volatile
+        // 字段的 cancelActive，不碰 RuntimeAux 槽表（非线程安全）。AsyncWait ≤16ms 检测到取消后
+        // 走 Fail(cancelled=true)：回写空串、不写诊断行。
+        val registryCancelled = activeAsyncCancelRegistry?.cancelActive(reason) ?: false
+        val pipeline = asyncSavePipeline
+        val inFlight = pipeline?.isInFlight == true
+        val jobsCancelled = asyncDiagnostics?.cancelTrackedJobs() ?: 0
+        if (!registryCancelled && !inFlight && jobsCancelled == 0) return false
+        val token = asyncSession
+        if (token != null && !token.isClosed) token.close(reason)
+        Log.i(
+            TAG,
+            "async.cancel gen=${asyncGeneration.get()} registry=$registryCancelled " +
+                "jobsCancelled=$jobsCancelled tokenClosed=${token?.isClosed}",
+        )
+        return true
+    }
+
+    /**
+     * AI/异步等待期横带开关（**VM 线程**调用；A 路 AsyncNativeMethod 等待点接线后回调）。
+     *
+     * active=true 且 [aiWaitBandAlwaysVisible] 开时，绕过「长页忙碌提示」总闸直接推
+     * [BusyIndicator.startedNow] 运行中形态（UI 时钟推进呼吸，VM 阻塞时横带不冻）；
+     * active=false 清掉横带。偏好关时不主动显示，但清除始终生效。
+     */
+    fun setAiWaiting(active: Boolean) {
+        if (!onVmThread()) {
+            Log.w(TAG, "setAiWaiting 仅 VM 线程可调（A 路等待点接线后由其回调）")
+            return
+        }
+        if (active && !aiWaitBandAlwaysVisible) return
+        val current = session ?: return
+        runCatching {
+            current.console.setBusyIndicator(if (active) BusyIndicator.startedNow() else null)
+        }.onFailure { Log.w(TAG, "AI 等待横带切换失败", it) }
+    }
+
+    /**
+     * 流式临时行出口（ASYNC-C 第一期，产品默认值「流式只走临时行」留切换位）。
+     *
+     * 开（[streamingLiveLineEnabled]，缺省）= 走 [com.eratw.port.core.host.ConsoleSink.printTemporaryLine]
+     * 临时行：语料正式 `print` 前只覆盖临时行，不进正式行缓冲/存档；
+     * 关 = 退回 `print` 正式行。A 路流式分片接入后在分片到达时调用本方法。
+     */
+    fun printStreamingTemporaryLine(text: String) {
+        val current = session ?: return
+        if (streamingLiveLineEnabled) {
+            current.console.printTemporaryLine(text)
+        } else {
+            current.console.print(text)
+        }
+    }
+
+    /**
+     * 异步存档宿主入口（**VM 线程**调用）：snapshot 字节 → io 线程 tmp+fsync+rename+bak
+     * → 完成回调封装成 VmCommand 投回 VM 邮箱。存前先 `quiesce(generation)`，
+     * false 时不 snapshot、不落盘，并给玩家一行可见提示（不许静默丢档）。
+     *
+     * 本轮生产 snapshot 生产者（core-vm 既有 `SaveCapture`/`EmDataPools.snapshot` 序列化段）
+     * 接到本管线依赖 A 路 AsyncDispatcher 端口，本轮不改 core-vm，故生产接线留 TODO；
+     * 管线本体、quiesce 闸、原子 IO、邮箱回调均已由 app 单测覆盖。
+     */
+    fun requestAsyncSave(
+        target: File,
+        snapshot: () -> ByteArray,
+        onDone: (AsyncSaveOutcome) -> Unit = {},
+    ) {
+        val pipeline = asyncSavePipeline ?: return
+        if (!onVmThread()) {
+            Log.w(TAG, "requestAsyncSave 仅 VM 线程可调")
+            return
+        }
+        pipeline.requestSave(target, snapshot) { outcome ->
+            // 立即失败在本调用线程（VM）同步回调；IO 结局经邮箱 drain 在 VM 线程回调。
+            onDone(outcome)
+            when (outcome) {
+                is AsyncSaveOutcome.QuiesceRejected ->
+                    session?.console?.print("存档暂未完成：引擎仍在处理其他任务，请稍后再试。")
+                is AsyncSaveOutcome.Failed ->
+                    session?.console?.print("存档失败：${outcome.reason}（原存档已保留）")
+                is AsyncSaveOutcome.SnapshotFailed ->
+                    session?.console?.print("存档快照失败：${outcome.reason}")
+                else -> Unit
+            }
+        }
+    }
+
+    /** 心跳诊断一行（接 ErrorReportCollector 报告面）；异步未启用时返回 null。 */
+    internal fun asyncHeartbeatReportLine(): String? = asyncDiagnostics?.line()
+
+    /**
+     * 装配 A 路 GameAsyncWiring + B 路 CoreAsyncDispatcher（**VM 线程**，attachSession 成功分支）。
+     *
+     * 代际同源契约（同一 [gen] 贯穿四处，杜绝双计数器）：
+     * 1. [GameAsyncWiring.install] 把 dispatcher 包成 GenerationBoundDispatcher 装进当前会话 aux，
+     *    门面代际被重置为 0；
+     * 2. [GameAsyncWiring.bumpGeneration] 得新 gen（core-vm 语句层经包装器 currentGeneration 读它）；
+     * 3. app 镜像 [asyncGeneration] `.set(gen)`（存档管线 / VM 上下文同源）；
+     * 4. P0 [EngineAsyncRuntime.openSession] 与 B 路 [EngineScope.beginSession] 都用同一个 gen。
+     *
+     * applyContextProvider 只在 VM 线程被 CoreAsyncDispatcher.pump 调用，返回当前会话合法的
+     * [VmApplyContext]（console+store+generation 同源）；拿不到返回 null，pump 返回 0，
+     * 绝不在工作线程伪造 ctx。
+     */
+    /**
+     * 本局渲染按名解析器（[GameImageFiles]），由 [installGraphics] 创建。
+     * [installAsyncDispatcher]（attachSession 内）早于 [installGraphics]，故 SceneAssets.install
+     * 只能以懒提供者 `{ sceneImageFiles }` 注入；provider 实际取图发生在绘制期，届时已就绪，
+     * 复用同一份资源名索引（不另建第二套 walk 索引 / 预热线程）。
+     */
+    private var sceneImageFiles: GameImageFiles? = null
+
+    private fun installAsyncDispatcher(fresh: GameSession) {
+        val runtime = asyncRuntime ?: return
+        val scope = asyncEngineScope ?: return
+        try {
+            // 换会话：先关旧 dispatcher、摘旧 aux 槽、优雅收口旧 scope 会话（正常无在飞任务时池复用）。
+            asyncCoreDispatcher?.let { runCatching { it.close() } }
+            asyncCoreDispatcher = null
+            activeAsyncCancelRegistry = null
+            runCatching { GameAsyncWiring.uninstall() }
+            // ASYNC-P2：换会话先注销旧 SceneAssets（SceneAssetReleasers.current 置空、旧表
+            // trimTo + mountPort.unregister），与下方同段重新 install 配对；不关闭 EngineScope。
+            runCatching { SceneAssets.shutdown() }
+                .onFailure { Log.w(TAG, "async SceneAssets 旧会话注销失败（继续装配）", it) }
+            if (scope.currentGeneration != 0L) {
+                // 换会话档（force=false）：只打断旧代协程恢复点，**不杀线程池** —— 池归
+                // asyncRuntime 所有且 closed 不可逆，这里杀一次就等于把整局剩余时间的异步
+                // 能力永久关掉（之后每次 submit 都抛 IllegalStateException，CALLSHARP 全降级同步）。
+                runCatching { scope.cancelGracefully("换会话") }
+                    .onSuccess { settled ->
+                        if (!settled) Log.w(TAG, "async 旧会话未在宽限内收口（池保留，残留任务自跑到超时）")
+                    }
+                    .onFailure { Log.w(TAG, "async 旧会话 scope 关停失败（继续装配）", it) }
+            }
+
+            val dispatcher = CoreAsyncDispatcher(
+                scope = scope,
+                mailbox = runtime.mailbox,
+                applyContextProvider = { currentVmApplyContext() },
+                diagnosticsSink = { line -> Log.i(TAG, "async.diagnostic: $line") },
+            )
+            GameAsyncWiring.install(fresh.store.aux, dispatcher)
+            asyncCoreDispatcher = dispatcher
+            // VM 线程预建 A 路取消注册表（语句层 AsyncWait 经同一 aux 槽取到同一实例）。
+            activeAsyncCancelRegistry = asyncCancelRegistry(fresh.store.aux)
+
+            // ASYNC-P2：场景取图统一走 core-async AssetTable。顺序硬约束（同一装配段、同一 gen）：
+            // 1) 先 SceneAssets.install：装配 platform 四端口 + AssetTable + AssetTableImageProvider，
+            //    并把自己注册进 SceneAssetReleasers.current（六参：EngineScope / runtime.mailbox /
+            //    context / gameRoot / asyncGeneration 提供者 / 真实 BitmapSceneMountTarget）；
+            // 2) 再 bump（下方 gen）把同一代交给 AssetTable（load 默认 generation=scope.currentGeneration，
+            //    且 provider 显式传 asyncGeneration::get）；
+            // 3) openSession(gen) / scope.beginSession(gen) 用同一 gen。
+            // 代际计数只有 asyncGeneration 这一个 AtomicLong（本类 :753），此处只传提供者，禁第二计数器。
+            val sceneMountTarget = BitmapSceneMountTarget()
+            SceneAssets.install(
+                scope = scope,
+                sink = runtime.mailbox,
+                context = view.context,
+                gameRoot = storage.gameRoot(),
+                currentGeneration = { asyncGeneration.get() },
+                mountTarget = sceneMountTarget,
+                resourceResolverProvider = { sceneImageFiles },
+            )
+
+            val gen = GameAsyncWiring.bumpGeneration("attachSession")
+            asyncGeneration.set(gen)
+            runCatching {
+                asyncSession?.close("换会话")
+                asyncSession = runtime.openSession(gen)
+            }.onFailure { Log.w(TAG, "async P0 会话令牌开启失败（继续装配）", it) }
+            scope.beginSession(gen)
+
+            // AI 等待期心跳：AsyncWait 每轮（≤16ms）在 VM 线程回调，驱动恒显横带。
+            fresh.runtime.asyncWaitHeartbeat = { nowMs -> onAsyncWaitHeartbeat(nowMs) }
+            Log.i(TAG, "async 已装配 dispatcher gen=$gen")
+        } catch (t: Throwable) {
+            Log.w(TAG, "async dispatcher 装配失败（降级为同步阻塞路径）", t)
+        }
+    }
+
+    /**
+     * 同 VM 不重建会话的读档/切场景代际递增（**VM 线程**）：门面 bump → app 镜像 →
+     * P0 会话令牌 → EngineScope.beginSession 同一数。旧代际在途结果由 VmMailbox/scope 丢弃。
+     * 切场景若 core-vm 无 app 可达回调，暂未接（见最终汇报 TODO）。
+     */
+    private fun bumpAsyncGeneration(reason: String) {
+        val runtime = asyncRuntime ?: return
+        val scope = asyncEngineScope ?: return
+        try {
+            val gen = GameAsyncWiring.bumpGeneration(reason)
+            asyncGeneration.set(gen)
+            runCatching {
+                asyncSession?.close("代际切换:$reason")
+                asyncSession = runtime.openSession(gen)
+            }
+            // 换代前打断旧代恢复点：只 cancel 根 job 是协作式的，旧代协程若阻塞在 socket /
+            // Future.get 会占到传输层超时，新代的解码/取图全排在它后面（切场景高频，手感直接可感）。
+            // 与 grace 档共用 JobSystem 的可中断账本，只碰协程块，不碰存档 IO / 编译。
+            val interrupted = scope.interruptCurrentGeneration()
+            if (interrupted > 0) Log.i(TAG, "async 旧代恢复点已打断 n=$interrupted reason=$reason")
+            scope.beginSession(gen)
+            Log.i(TAG, "async 代际递增 reason=$reason gen=$gen")
+        } catch (t: Throwable) {
+            Log.w(TAG, "async 代际递增失败 reason=$reason", t)
+        }
+    }
+
+    /**
+     * 同一局内换地图/换场景完成的 **app/Mod 公开扣扳机出口**（ASYNC-A2，**VM 线程**）。
+     *
+     * 宿主/Mod 在确认「同一局内换地图/换场景真正切换完成」后直接调用本方法（一行可调）；
+     * core-vm 不做自动场景检测（语料无可靠载体，取证见 `ProcessRuntime.requestSceneChange`
+     * 的 KDoc）。core-vm 语句边界钩子 `ConsoleBeginHost.onSceneChangedHook` 也经
+     * `ProcessRuntime.requestSceneChange()` 在「下一条语句执行前」回调到本方法，两条路径汇聚同一实现。
+     *
+     * 触发时机由调用方负责：必须是**同一局内**换地图/换场景，不含读档（读档走
+     * `bumpAsyncGeneration("saveLoaded")`）与新游戏开局；重复显式调用只单调递增代际（旧结果安全丢弃）。
+     *
+     * 单一计数器契约：**复用** [bumpAsyncGeneration]（门面 `GameAsyncWiring.bumpGeneration` →
+     * `asyncGeneration.set` → P0 会话令牌 close/open → `EngineScope.beginSession`），不新增第二个
+     * 代际计数器、不新增 `incrementAndGet`（全仓 `asyncGeneration` 只允许 `.set`）。
+     *
+     * 旧代收口时序（本方法在 bump **之后**做资源回收，旧代 job 取消已由 bump 内部完成，不重复实现）：
+     * 1. `EngineScope.beginSession(gen)` 内部 `root.cancel(...)` 取消旧根 job，旧代全部
+     *    EngineScope 子协程协作式取消（core-async `EngineScope.kt` beginSession）；
+     * 2. `asyncSession?.close(...)` 取消旧 P0 会话令牌；
+     * 3. `VmMailbox.drain` 按 generation 比较丢弃旧代命令（core-async `VmMailbox.kt` 丢弃点），
+     *    本方法只确认、不重写；
+     * 4. bump 完成后再调 [SceneAssetReleasers.current] 的 `onGenerationChanged(oldGen,newGen)`，
+     *    让 C2 场景资源面作废旧代在途/暂存/已挂载产物；未装配时打一行诊断，不静默。
+     *
+     * 幂等与帧口径：core-vm 侧 `requestSceneChange` 标志在语句边界一次性消费，一次真实切换只回调
+     * 一次；本方法是纯接收端，重复显式调用只会单调递增代际（旧结果安全丢弃），不会回退/乱跳。
+     * 不在玩家路径加锁：`beginSession` 只做非阻塞 `root.cancel` + 重建作用域（不 await 收口），
+     * `asyncSession.close` 仅取消令牌，均不阻塞帧。
+     */
+    fun notifySceneChanged() {
+        val oldGen = asyncGeneration.get()
+        bumpAsyncGeneration("sceneChanged")
+        val newGen = asyncGeneration.get()
+        val releaser = SceneAssetReleasers.current
+        if (releaser == null) {
+            Log.w(TAG, "场景资源收口未装配：oldGen=$oldGen newGen=$newGen（SceneAssetReleasers.current 为 null）")
+        } else {
+            runCatching { releaser.onGenerationChanged(oldGen, newGen) }
+                .onFailure { Log.w(TAG, "场景资源收口回调失败 oldGen=$oldGen newGen=$newGen", it) }
+        }
+    }
+
+    /**
+     * AsyncWait VM 线程心跳（每轮 ≤16ms）：AI 等待期横带恒显走这里。
+     * 幂等：已是运行中形态（startedAtNanos != 0）则不重置起点，保证呼吸动画连续；
+     * null 或检查点形态（startedAtNanos=0）才推 [BusyIndicator.startedNow]。
+     */
+    private fun onAsyncWaitHeartbeat(nowMs: Long) {
+        if (!aiWaitBandAlwaysVisible) return
+        val current = session ?: return
+        runCatching {
+            val indicator = current.console.busyIndicator()
+            if (indicator == null || indicator.startedAtNanos == 0L) {
+                current.console.setBusyIndicator(BusyIndicator.startedNow())
+            }
+        }.onFailure { Log.w(TAG, "async 心跳横带切换失败", it) }
+    }
+
+    // =========================================================================
     // 7. 死前心跳、主线程冻结看门狗与外置内存采样（迁 [RuntimeDiagnostics]）
     // =========================================================================
 
@@ -703,6 +1194,9 @@ class GameHost(
         storage = storage,
         failureCopy = failureCopy,
         recordFailure = { kind, text -> recordFailure(kind = kind, text = text) },
+        // 彩蛋屏蔽与解包门用同一个快照：屏蔽档不解包 bad/ 的 6,572 帧（首启文件数 -63%），
+        // 解除屏蔽档照旧全量解包。两处读同一个构造参数，不会出现「策略放行但帧没落盘」。
+        includeBadFrames = !disableBadApple,
     )
 
     fun artifactsAvailable(): Boolean = loadPipeline.artifactsAvailable()
@@ -914,6 +1408,10 @@ class GameHost(
             )
             // 首屏覆盖层的进度源：与既有取证面串联而非替换；宿主负责切回 UI 线程。
             loadPhaseSink?.invoke(trace.currentProgress())
+            // 装载/装配相位进轨迹与心跳（2026-12-05）：原先这一段三路心跳只有两路，
+            // `verdict()` 恒 UNREAD、冻结哨兵全盲，而「还没跑一页脚本就崩」正是死在这里。
+            // 只降级诊断、不影响装载（本函数整体在 LoadTrace.mark 的 runCatching 里）。
+            RunWatch.recordLoadStage(view.context, s.stage, heartbeat)
         }
         lastScreen = screen
         lastTrace = trace
@@ -921,6 +1419,18 @@ class GameHost(
         lastFailureWasStaleSession = false
         lastFailureScreenKind = FailureScreenKind.LOAD
         trace.mark("start")
+
+        // 新会话按最新盘面整体重装：此前积压的热变更请求与在飞装配都已被这次重装吸收，
+        // 必须丢弃/作废——否则首个页边界会重复重建，或把「旧会话的装配结果」发布到新会话
+        // 并误置「下次启动生效」。
+        ModHotChangeRequests.drain()
+        pendingHotRebuild?.requests?.forEach {
+            ModHotChangeRequests.publishResult(it.packageId, ModHotOutcome.Fallback)
+        }
+        pendingHotRebuild = null
+        hotChangePipeline.invalidate()
+        // 盘面热更新（MODHOT-1）：会话装载前就位；它只入队，重建仍走本类页边界那条链。
+        startModDirWatch(gameRoot)
 
         // A1 分级的状态位：drive 被调起即置位。之后穿出大块的非 CodeEE 异常按执行期收口
         // （runtimeFaultAction → handleRuntimeFault），之前的一律维持装载失败收口。局部变量
@@ -1062,6 +1572,8 @@ class GameHost(
                 },
             )
             if (!attachSession(fresh)) return
+            // 装载面就位：盘面观察者从此只对这筐包入队（未装载包的盘面变化归导入/市场链）。
+            loadedModPackages = fresh.modLinkOrderIds.toSet()
 
             fresh.inputSink.onTurnReady = { ms -> onTurnBoundaryReached(fresh, ms) }
             // 轻量 turn 边界：每个等待点一次（含超时自动推进的连续等待），只复位页计时与清横带。
@@ -1090,6 +1602,12 @@ class GameHost(
         } catch (e: InputSinkClosedException) {
             Log.i(TAG, "输入队列已关闭，脚本线程退出")
         } catch (t: Throwable) {
+            // 堆耗尽先于 A1 判据分流：OOM 的收口不许再走会大量分配的完整报告路径
+            // （见 handleHeapExhaustion 的 KDoc）；其余异常照旧由 A1 分级。
+            if (!closed && t.findLastCauseOfType<OutOfMemoryError>() != null) {
+                handleHeapExhaustion(t, trace, keepSession = false)
+                return
+            }
             // A1 分级：同一 catch 承接装载期与执行期两种相位，判据单一来源（RuntimeFaultActionTest
             // 钉判据函数 + 源码哨兵钉接线）；handleLoadOrRuntimeFault 内的 closed 首查保留兜底。
             when (runtimeFaultAction(closed, pumpEntered, t)) {
@@ -1123,6 +1641,8 @@ class GameHost(
             )
         }
         drainSaveCheckpoint("turn")
+        // ASYNC-C：回合边界（VM 线程语句安全点）推进异步帧泵：2ms 预算排空邮箱、合并 invalidate。
+        pumpAsyncFrame()
         modRuntimeSession?.onTurnBoundary()
         // 设置页写入的热通知（DX-A2）：VM 线程页边界 drain 积压并转发会话（会话缺席 = 丢弃）。
         ModSettingsNotifyChannel.drain().forEach { (packageId, keys) ->
@@ -1131,6 +1651,10 @@ class GameHost(
         // 设置页「重试装载」积压（Lane DZ）：同一拍、同一条 VM 线程页边界执行，
         // 会话缺席 = 请求丢弃（未兑现积压在收口 clear 里一并清）。
         ModReinstallRequests.drain().forEach { packageId -> retryRolledBackMod(packageId) }
+        // 口上包热变更（无感安装 / 换版本 / 卸载）：设置页入队，本页边界统一消费——
+        // 重建类（换版本 / 卸载）按盘面重建一次链，追加类（新装 / 启用）把新 .erbm 追加进
+        // 运行中程序。失败回退「下次启动生效」并置重开标记，绝不半挂载。
+        drainHotChangeRequests(fresh)
         drainModHeirBridge()
         memory.releaseImagePixelsIfHeapHigh()
         // 串表运行期回收（同一拍、同一条 VM 线程页边界）。**只能挂在这种安全点上**：
@@ -1144,6 +1668,272 @@ class GameHost(
             EventJournal.record("turn.strpool", mapOf("line" to r.line))
         }
         releaseCodeCachesIfHeapHigh("turn")
+    }
+
+    /**
+     * 口上包热变更请求的消费端（VM 线程页边界，单一入口）。
+     *
+     * 一次 drain 覆盖三类变更：重建类（换版本 / 卸载）先交后台管线装配、本拍只提交，
+     * 完成后在后续页边界统一发布（见 [publishCompletedHotRebuild]）；追加类（新装 / 启用）
+     * 在无在飞装配时逐个追加（只动尾部）。
+     *
+     * 重建类遇尾段活跃帧整批回流下一拍；装配失败 / 会话已换 / 代号过期 / 换版本引入新
+     * 声明面时整批回退「下次启动生效」，旧会话保持原样。有在飞装配期间任何新请求都回流，
+     * 绝不让基于旧盘面的结果覆盖运行中视图。
+     *
+     * 每个追加请求独立 fail-closed：读盘/解码/链接/换视图任一失败都只把该包回退成
+     * 「下次启动生效」（产物已在 `mods/rt2`，冷启按既有链路装载），不打断同拍其它请求。
+     * 结果写回 [ModHotChangeRequests]，设置页可回显「已启用（下一回合生效）」。
+     */
+    private fun drainHotChangeRequests(fresh: GameSession) {
+        // 先发布上一拍提交、本拍才完成的后台重建（若仍在飞则本拍只回流不提交）。
+        publishCompletedHotRebuild(fresh)
+
+        val requests = ModHotChangeRequests.drain()
+        if (requests.isEmpty()) return
+        val rebuilds = requests.filter { it !is ModHotChangeRequests.Request.Add }
+        val adds = requests.filterIsInstance<ModHotChangeRequests.Request.Add>()
+        when {
+            // 有在飞装配：任何新请求都回流，绝不让基于旧盘面的结果覆盖运行中视图。
+            hotChangePipeline.hasInFlight() ->
+                requests.forEach(ModHotChangeRequests::requeue)
+            rebuilds.isEmpty() ->
+                if (adds.isNotEmpty()) drainHotAdds(fresh, adds)
+            else ->
+                settleHotRebuilds(fresh, requests, rebuilds, adds)
+        }
+    }
+
+    /** 重建类本拍的落点：无尾段模块即算成功 / 活跃帧回流 / 否则交后台装配。 */
+    private fun settleHotRebuilds(
+        fresh: GameSession,
+        requests: List<ModHotChangeRequests.Request>,
+        rebuilds: List<ModHotChangeRequests.Request>,
+        adds: List<ModHotChangeRequests.Request.Add>,
+    ) {
+        val baseCount = fresh.program.functions.size
+        when {
+            // 会话里没有尾段模块（链没装载）：本来就不在运行中，直接算成功。
+            fresh.runtime.program.functions.size <= baseCount -> {
+                rebuilds.forEach { publishHotChange(it, ModHotOutcome.Applied) }
+                if (adds.isNotEmpty()) drainHotAdds(fresh, adds)
+            }
+            // 尾段有活跃帧（被变更包可能正在执行/等输入）：整批回流下一拍。
+            fresh.runtime.hasActiveFramesAtOrAbove(baseCount) ->
+                requests.forEach(ModHotChangeRequests::requeue)
+            else -> {
+                submitHotRebuild(fresh, rebuilds)
+                // 追加类也要等重建落定、在换过的视图上追加：一并回流下一拍。
+                adds.forEach(ModHotChangeRequests::requeue)
+            }
+        }
+    }
+
+    /** 重建类变更的页边界结果发布 + 留痕（协议只走类型化枚举）。 */
+    private fun publishHotChange(
+        request: ModHotChangeRequests.Request,
+        outcome: ModHotOutcome,
+        capturedFingerprint: String? = null,
+    ) {
+        ModHotChangeRequests.publishResult(request.packageId, outcome)
+        // 盘面真生效才记账：观察者与写盘方各自入队时，只重建一次（MODHOT-1）。
+        if (outcome == ModHotOutcome.Applied) recordApplied(request, capturedFingerprint)
+        // 回退 = 本会话没能热生效：盘上已是新产物，必须置「下次进入游戏生效」标记，
+        // 否则玩家会以为已经在跑新版本（更新链入口在提交时无法预知会不会被声明面拦下）。
+        if (outcome == ModHotOutcome.Fallback) {
+            UiPrefs.setModRestartPending(view.context)
+        }
+        Log.i(TAG, "mod.hot.change pkg=${request.packageId} outcome=$outcome")
+    }
+
+    /**
+     * 提交一次后台链装配，把重建批与代号挂进 [pendingHotRebuild]，本拍不发布。
+     *
+     * 输入在 VM 线程采集（会话 base / 元数据 / 内置变量名 / 链接序），装配本身在
+     * [hotChangePipeline] 的后台线程完成；留痕由后台缓冲、发布时回放（见 [HotChangePipeline]）。
+     */
+    private fun submitHotRebuild(
+        fresh: GameSession,
+        rebuilds: List<ModHotChangeRequests.Request>,
+    ) {
+        // 换版本会换掉运行中包的代码，要求重建链不引入新的声明面（运行期不重建变量表）；
+        // 纯摘除只减不增，不受该闸限制。
+        val requireDeclarationFree = rebuilds.any { it is ModHotChangeRequests.Request.Update }
+        val builtin = ModRuntimeAssembly.builtinVariableNames()
+        // 读盘发生在后台装配里：指纹必须在**提交前**量（见 PendingHotRebuild.fingerprints）。
+        val fingerprints = rebuilds.mapNotNull { request ->
+            val fingerprint = (request as? ModHotChangeRequests.Request.Update)?.fingerprint
+                ?: modRt2Dir?.let { ModDiskFingerprint.of(it, request.packageId) }
+            fingerprint?.let { request.packageId to it }
+        }.toMap()
+        val generation = hotChangePipeline.submit { logSink ->
+            ModChainAssembly.assembleWithCatalog(
+                ChainAssemblyInputs(
+                    gameRoot = fresh.gameRoot.toFile(),
+                    // 会话能跑在尾段函数上 ⇒ 装载期总闸是开的；重建按同一盘面口径。
+                    enabled = true,
+                    base = fresh.program,
+                    baseMetas = fresh.baseFunctionMetas(),
+                    builtinVariableNames = { builtin },
+                    linkOrder = com.eratw.port.core.patch.LinkOrder(modPackageOrder),
+                    logSink = logSink,
+                    // 游戏进行中只换视图，不顺手做孤儿 GC（留给下一次冷启动）。
+                    skipOrphanGc = true,
+                ),
+            )
+        }
+        pendingHotRebuild = PendingHotRebuild(
+            session = fresh,
+            requests = rebuilds,
+            requireDeclarationFree = requireDeclarationFree,
+            generation = generation,
+            fingerprints = fingerprints,
+        )
+    }
+
+    /**
+     * 发布后台重建结果（VM 线程，页边界调用）：取回完成件、回放留痕、在会话上换视图并把
+     * 结果回填给重建批。
+     *
+     * 四种作废/失败都整批回退「下次启动生效」，旧会话保持原样：会话已换、代号过期、
+     * 装配抛错、或换版本引入声明面。换视图本身在 [GameSession.rebuildModViews] 里再核一次
+     * 尾段活跃帧，被拦下同样回退。
+     */
+    private fun publishCompletedHotRebuild(fresh: GameSession) {
+        val pending = pendingHotRebuild ?: return
+        if (hotChangePipeline.hasInFlight()) return
+        val completed = hotChangePipeline.poll()
+        pendingHotRebuild = null
+        completed?.let { done ->
+            done.logLines.forEach(modLogSink)
+            done.error?.let { Log.w(TAG, "mod.hot.rebuild 重建链失败", it) }
+        }
+        val applied = hotRebuildApplies(fresh, pending, completed)
+        pending.requests.forEach {
+            val outcome = if (applied) ModHotOutcome.Applied else ModHotOutcome.Fallback
+            publishHotChange(it, outcome, pending.fingerprints[it.packageId])
+        }
+        if (applied) loadedModPackages = fresh.modLinkOrderIds.toSet()
+    }
+
+    /**
+     * 盘面热更新（MODHOT-1）的启动点：会话装载前建观察者。
+     *
+     * 缺省只在 debuggable 构建开；release 由工作目录的 `mod-watch.on` 标记开启（与本仓
+     * `flat-statements.on` 同族）。启动失败只降级成「手动换版本」，绝不拦装载。
+     */
+    private fun startModDirWatch(gameRoot: File) {
+        modDirWatch?.close()
+        // 新会话还没装载任何包：旧会话的装载面不能带进来（否则会对未装载包误入队）。
+        loadedModPackages = emptySet()
+        val rt2Dir = ModRuntimeAssembly.manifestDirFor(gameRoot)
+        modRt2Dir = rt2Dir
+        val watch = ModDirWatch(
+            rt2Dir = rt2Dir,
+            isEnabled = {
+                isDebuggable() || File(view.context.filesDir, MOD_WATCH_MARKER).exists()
+            },
+            isLoadedPackage = { it in loadedModPackages },
+            submit = ModHotChangeRequests::submit,
+            logSink = { line -> Log.i(TAG, line) },
+        )
+        modDirWatch = watch
+        runCatching { watch.start() }
+            .onFailure { Log.w(TAG, "盘面热更新启动失败（降级为手动换版本）", it) }
+    }
+
+    /** 记账「这份盘面已生效」：观察者据此不再为同一份盘面重复入队（一张盘面一次重建）。 */
+    private fun markModApplied(packageId: String, fingerprint: String? = null) {
+        val fp = fingerprint ?: modRt2Dir?.let { ModDiskFingerprint.of(it, packageId) } ?: return
+        ModHotChangeRequests.markApplied(packageId, fp)
+    }
+
+    /**
+     * 生效记账的**唯一入口**（MODHOT-1）：[captured] = 请求入队/提交装配前量到的指纹，
+     * 优先使用；没有才现量。
+     *
+     * 卸载成功则**忘掉**读数：同名包重新装回时（哪怕 `cp -a` 把 mtime 保住也要能热生效）。
+     */
+    private fun recordApplied(request: ModHotChangeRequests.Request, captured: String?) {
+        if (request is ModHotChangeRequests.Request.Remove) {
+            ModHotChangeRequests.forgetApplied(request.packageId)
+            return
+        }
+        val own = (request as? ModHotChangeRequests.Request.Update)?.fingerprint
+        markModApplied(request.packageId, captured ?: own)
+    }
+
+    /**
+     * 后台结果是否真能落到运行中会话：会话未换、代号匹配、装配无错、换版本不带新声明面，
+     * 且 [GameSession.rebuildModViews] 换视图成功。任一条不满足都整批回退。
+     */
+    private fun hotRebuildApplies(
+        fresh: GameSession,
+        pending: PendingHotRebuild,
+        completed: HotChangePipeline.Completed?,
+    ): Boolean = when {
+        completed == null -> false
+        completed.generation != pending.generation -> false
+        pending.session !== fresh -> false
+        completed.error != null -> false
+        pending.requireDeclarationFree && completed.outcome?.declarationFree == false -> false
+        else -> fresh.rebuildModViews(completed.outcome?.plan)
+    }
+
+    /** 追加类（新装 / 启用）的消费端：每个请求独立 fail-closed，不打断同拍其它请求。 */
+    private fun drainHotAdds(
+        fresh: GameSession,
+        requests: List<ModHotChangeRequests.Request.Add>,
+    ) {
+        val metaFile = File(
+            File(fresh.gameRoot.toFile(), LoadPipeline.ARTIFACT_DIR),
+            LoadPipeline.META_FILE,
+        )
+        val baseSignatureOf = ModChainAssembly.signatureDirectoryOfFile(metaFile)
+        val builtinVariableNames = ModRuntimeAssembly.builtinVariableNames()
+        for (request in requests) {
+            if (!request.manifestFile.isFile || !request.moduleFile.isFile) {
+                // 入队后被卸载删掉了：静默作废（否则会误置「下次启动生效」）。
+                ModHotChangeRequests.publishResult(request.packageId, ModHotOutcome.Skipped)
+                continue
+            }
+            // 指纹先于读盘采集：读盘之后盘面若再变，记账偏旧 ⇒ 观察者会再触发一次（安全方向）。
+            val fingerprint = modRt2Dir?.let { ModDiskFingerprint.of(it, request.packageId) }
+            val result = runCatching {
+                val manifest = ManifestSource(request.manifestFile.name, request.manifestFile.readBytes())
+                val module = ErbModuleContainer.decodeFile(request.moduleFile).toCompiledModule()
+                fresh.appendModModule(
+                    manifest = manifest,
+                    module = module,
+                    baseSignatureOf = baseSignatureOf,
+                    builtinVariableNames = builtinVariableNames,
+                )
+            }.getOrElse { e ->
+                ModHotAppender.Result.Rejected(
+                    "读取失败：${e.message ?: e.javaClass.simpleName}",
+                )
+            }
+            when (result) {
+                is ModHotAppender.Result.Applied -> {
+                    ModHotChangeRequests.publishResult(request.packageId, ModHotOutcome.Applied)
+                    markModApplied(request.packageId, fingerprint)
+                    // 追加成功 = 该包从此在装载面上：后续盘面改动可热换版本。
+                    loadedModPackages = loadedModPackages + request.packageId
+                    Log.i(
+                        TAG,
+                        "mod.hot.change pkg=${request.packageId} applied=+${result.addedFunctions}",
+                    )
+                }
+                is ModHotAppender.Result.Rejected -> {
+                    ModHotChangeRequests.publishResult(request.packageId, ModHotOutcome.Fallback)
+                    UiPrefs.setModRestartPending(view.context)
+                    Log.w(
+                        TAG,
+                        "mod.hot.change pkg=${request.packageId} fallback=${result.reason}",
+                    )
+                }
+            }
+        }
     }
 
     /**
@@ -1233,6 +2023,52 @@ class GameHost(
     private fun onWaitBoundaryReached(fresh: GameSession) {
         pageStartNs.set(0L)
         clearBusyIndicator(fresh)
+    }
+
+    /**
+     * 堆耗尽的专用收口（最小分配路径）。
+     *
+     * 与 [handleLoadOrRuntimeFault] 的差别只在**分配预算**，不在判性：OOM 时堆已见底，
+     * `describe()` 的堆栈摘要、`trace.summaryLines()`、死循环现场转储、`ErrorReportCollector`
+     * 的完整采集都可能在低内存下再抛一次 OOM，直接把进程带走（玩家只看到闪退、无报告）。
+     * 这里只做三件不依赖大分配的事：
+     *
+     * 1. 用已有堆采样 + 乙族同一格式化源拼失败屏文案（[heapOomText]）；
+     * 2. 记一条 Logcat（异常本体仍留档，但不上屏、不做堆栈摘要）；
+     * 3. 尝试写最小错误报告 —— 二次 OOM 只丢报告，不再打断收口。
+     *
+     * 会话释放仍交给 [shutdownForExit]（启动期）或保留给玩家回标题（执行期），
+     * 判性与 [HeapFailureStage.LOAD_OOM] 的兼容档重试口径保持一致。
+     *
+     * @param trace 装载采样（执行期路径可能为 null，退回 Runtime 现值）
+     * @param keepSession true = 执行期（回到标题失败族，会话保留），false = 启动失败（释放会话）
+     */
+    private fun handleHeapExhaustion(t: Throwable, trace: LoadTrace?, keepSession: Boolean) {
+        val peak = trace?.let { runCatching { it.peakHeap() }.getOrNull() }
+        val runtime = Runtime.getRuntime()
+        val text = runCatching {
+            heapOomText(
+                peakMiB = peak?.usedMiB
+                    ?: bytesToMiB(runtime.totalMemory() - runtime.freeMemory()),
+                maxMiB = trace?.maxMiB() ?: bytesToMiB(runtime.maxMemory()),
+                stage = peak?.stage,
+                oomDetail = oomDetail(t),
+            )
+        }.getOrElse { BootFailures.HEAP_SHORTAGE_TEXT }
+        recordFailure(
+            kind = if (keepSession) FailureScreenKind.IN_GAME else FailureScreenKind.LOAD,
+            text = text,
+            heapStage = HeapFailureStage.LOAD_OOM,
+        )
+        Log.e(TAG, "堆耗尽收口（最小分配路径）：$text", t)
+        // 只走最小退化报告：完整采集在 OOM 状态下会再分配、再抛 OOM（报告与进程一起没）。
+        runCatching {
+            ErrorReportCollector.collectMinimalOnly(view.context, "堆不足", t)?.let { file ->
+                lastReportFile = file
+                ErrorReportUploader.uploadPendingAsync(view.context)
+            }
+        }.onFailure { Log.w(TAG, "堆耗尽：最小退化报告未落盘（继续收口）", it) }
+        if (!keepSession) shutdownForExit()
     }
 
     /**
@@ -1546,6 +2382,12 @@ class GameHost(
         )
         trace.mark("session")
 
+        // NARR-1（批次 2c，默认关）：叙事译文叠层接线——开关开时把全局叠层挂到 console
+        // 打印入口（查预译缓存、miss 放行原文，引擎机制见 NarrTextTransform）；关态保持
+        // null，打印链只多一次空判、输出与原版逐字节一致。译文不进存档，关/卸即回退。
+        fresh.console.narrTextTransform =
+            if (narrTranslationEnabled) com.eratw.port.android.narr.NarrOverlayRuntime.overlay else null
+
         // MOD_LINK_CATALOG_SLOT 生产写侧（Lane V）：把装配点的链接产物快照挂进会话 store.aux。
         // 时序硬约束（见 ModRuntimeAssembly.kt 的事件名存在性闸读缝）：必须晚于 GameSession
         // 构造（store 此时才存在）、早于本函数尾段的 ModRuntimeAssembly.attach —— 后者的
@@ -1558,6 +2400,7 @@ class GameHost(
         wireUpdateCheckHost(fresh)
         wireSaveMemoryReclaim(fresh)
         wireCorpusNativeMethods(fresh)
+
 
         // B3（2026-11-26）：mod attach 前移到 prefillSharpLinks **之前** —— mod 的
         // FunctionApi.override（显式覆盖宿主内建）必须在装载趟裁决之前进注册终表，
@@ -1587,6 +2430,8 @@ class GameHost(
             // context.strings.language()，旧路径要等 attach 返回后才由下面那行补设，
             // 初始化段恒读到缺省 zh（Wave 0B 时序修复）。
             language = settingsLanguage.stored,
+            // HYB-W4A：声明式渲染接管的唯一注入缝（null = 未接线，装配段整段旁路）。
+            renderSink = renderSink,
         )
         // 作者面语言码：壳层这里已按唯一单路取好语言（`:244` settingsLanguage），装配层拿不到
         // Android Context、也不许自判 Locale，故由壳层注入给宿主，供 `context.strings.of()` 用。
@@ -1669,7 +2514,21 @@ class GameHost(
         Log.i(TAG, "CSV 资源表：文件=${contents.fileCount} sprite=${contents.spriteCount} 动画=${contents.animeCount}")
         contents.warnings.forEach { Log.w(TAG, "CSV 资源：$it") }
 
-        val frames = SpriteBitmapSource(session.store.aux, GameImageFiles(gameRoot))
+        // W4B-B2/B3：缩略图缓存随本局认主安装（懒建：首个图片槽才真正建实例，没图片槽时
+        // 一块缓存字节、一条解码线程都不预支）；与取图帧源复用同一份 GameImageFiles。
+        val imageFiles = GameImageFiles(gameRoot)
+        sceneImageFiles = imageFiles
+        SpriteThumbCacheHolder.install(this) { newBitmapThumbCache(imageFiles) }
+        // ASYNC-P2：注入 SceneAssets 生产 provider（AssetTable 收口）；未装配（async 关态）时为 null，
+        // SpriteBitmapSource 逐位退回既有 legacy 直解（台架 / 既有测试同路径）。
+        val frames = SpriteBitmapSource(
+            session.store.aux,
+            imageFiles,
+            imageProvider = SceneAssets.imageProvider(),
+        )
+        // ASYNC-P2 收口复核问题 2：provider 挂载成功（= 解码完成）后复用本帧源既有的
+        // decodeReadyListener（mainHandler.post 回主线程）补一次行级重画，不另造重画机制。
+        SceneAssets.setImageReadySink { resource -> frames.notifyProviderDecodeReady(resource) }
         session.runtime.execContext.graphics = AndroidGraphicsSink(
             layer,
             metrics,
@@ -1690,13 +2549,21 @@ class GameHost(
     internal class GraphicsWiring(val layer: GraphicsLayer, val frames: SpriteBitmapSource)
 
     private fun attachConsoleFeed(fresh: GameSession, gfx: GraphicsWiring, screen: ConsoleScreen) {
+        val generation = renderBridgeGeneration.incrementAndGet()
         bootTrace?.mark("boot.控制台挂载")
         view.attachGraphics(gfx.layer, gfx.frames)
         runCatching { gfx.frames.setDecodeReadyListener(view::onGraphicResourceReady) }
         view.attachAnimeRepaint(gfx.frames::animeRepaintIntervalMs)
 
         val metrics = view.cellMetrics()
-        val maxImageWidth = (view.windowColumns() * metrics.cellPixelWidth).toInt()
+        // 图片带可用宽：乘积累加可能饱和到 Integer.MAX_VALUE（极端字号/列数），
+        // 再作为 bandAvailWidthPx 传下去会把排版推成不可能满足的宽度。夹进 View 实际宽。
+        val bandWidthPx = view.windowColumns().toFloat() * metrics.cellPixelWidth
+        val maxImageWidth = if (bandWidthPx.isFinite() && bandWidthPx >= 1f) {
+            bandWidthPx.toInt().coerceIn(1, view.width.coerceAtLeast(1))
+        } else {
+            1
+        }
         val sinkColumns = fresh.console.clientWidth
         val feedScreen = if (
             ViewportReflowChain.needsScreenAlignOnReattach(liveReflow, screen.clientWidth, sinkColumns)
@@ -1727,7 +2594,9 @@ class GameHost(
         )
 
         if (liveReflow) {
-            view.onViewportChange = { cols, rows, widthPx, heightPx, fontPx ->
+            view.onViewportChange = viewport@{ cols, rows, widthPx, heightPx, fontPx ->
+                // 旧代会话的迟到回调不许重排新会话（清场代际同源，见 renderBridgeGeneration）。
+                if (renderBridgeGeneration.get() != generation) return@viewport
                 val outcome = runCatching {
                     ViewportReflowChain.run(
                         closed = closed,
@@ -1968,6 +2837,11 @@ class GameHost(
      * CodeEE 在判据里落 LOAD_FAULT 支，与主泵 drive 的重抛同一条路。
      */
     private fun handleBackToTitleRuntimeFault(t: Throwable) {
+        if (!closed && t.findLastCauseOfType<OutOfMemoryError>() != null) {
+            // 执行期堆耗尽：同样走最小分配收口，但会话保留（玩家仍停在错误屏可回标题）。
+            handleHeapExhaustion(t, lastTrace, keepSession = true)
+            return
+        }
         when (runtimeFaultAction(closed, pumpEntered = true, t)) {
             RuntimeFaultAction.SUPPRESS_BY_CLOSE ->
                 Log.i(TAG, "回到标题途中宿主关闭，静默收口（${t.message ?: t.javaClass.simpleName}）")
@@ -2196,6 +3070,9 @@ class GameHost(
                 true
             } else {
                 session = fresh
+                // ASYNC-C 第二轮：装 A 路 GameAsyncWiring + B 路 CoreAsyncDispatcher/EngineScope，
+                // 代际同源三件套（门面 bump / app 镜像 / P0 令牌 / scope.beginSession 同一数）。
+                installAsyncDispatcher(fresh)
                 synchronized(pauseLock) { fresh.setBackgroundPaused(backgroundPauseIntent) }
                 keyInput.clearClickIntent()
                 installMouse(fresh)
@@ -2422,6 +3299,9 @@ class GameHost(
         heartbeat?.markVm(SystemClock.elapsedRealtime(), "midpage")
         val strongDone = memory.drainReclaimRequests("midpage", "页中检查点")
         drainSaveCheckpoint("midpage")
+        // ASYNC-C：页中检查点（VM 线程语句安全点，约 250ms 一拍）推进异步帧泵，
+        // 让存档完成回调 / 定时器结果在长页中途也能及时应用，不必等回合边界。
+        pumpAsyncFrame()
         // 串表运行期回收的**第二个安全点**（长页专用）：跳日期那种「一页跑很多天」的会话，
         // 页尾要等几十秒到几分钟才来，只有 onTurnReady 那一处收口的话池子在这一整页里一路涨
         // （2026-11-25 真机报告：页中检查点 where=midpage、串池 65,460 条 / 52,588,062 字符）。
@@ -2557,9 +3437,54 @@ class GameHost(
 
     private fun wireCorpusNativeMethods(session: GameSession) {
         val registry = nativeMethods(session.store.aux)
-        val absent = ErbPatchPolicy.absentNativeMethodNames()
-        registry.markPolicyAbsent(absent)
-        Log.i(TAG, "CALLSHARP 本地方法表（本版无 .NET 插件）：注册 ${registry.names()} · 策略禁用 $absent")
+        val enabledIds = NativePluginAssembly.parseEnabledIds(BuildConfig.eratwNativePlugins)
+        val assembly = NativePluginAssembly.resolve(NativePluginData.PLUGINS, enabledIds)
+        if (!assembly.ok) {
+            Log.w(TAG, "NativePlugin 启用集合含未知 id：${assembly.unknownIds}（已忽略，清单未登记）")
+        }
+        // 只登记启用插件的适配器（2026-12-04 解耦重构：缺席位哨兵已删——ERB 禁载是编译期
+        // 独立机制 specs/erb-disable.list，被禁脚本不进 .erbc，运行期不产生缺席需求；
+        // 未注册名字统一走官方缺插件形态，见 StatementExecutor.resolveSharpMethod）。
+        assembly.activePlugins.forEach { plugin ->
+            plugin.nativeMethods.forEach { name ->
+                val adapter = nativePluginMethods[name]
+                if (adapter != null) {
+                    registry.register(name, adapter)
+                } else {
+                    Log.w(TAG, "NativePlugin ${plugin.id} 已启用但缺 $name 适配器：该语句走官方缺插件形态")
+                }
+            }
+        }
+        // 哨兵闭环的运行期一侧（PLUGIN-ENABLE-1 闸 3 的补位）：编译期把 CONST 折成哨兵值后，
+        // 这里核对运行期真实拿到的常量表。两个折叠面（ParamConsts.strs / dimParseConfig）漏一个，
+        // 或 erbc 用了别的启用档重编，都会在下面点名 —— 而不是让玩家只看到「入口没出现」。
+        // 常量表键是大写归一（`模型Key` ⇒ `模型KEY`），与 NativePluginData 的投影同口径。
+        NativePluginData.ENABLED_CONST_OVERRIDES.forEach { (name, value) ->
+            val actual = session.globalDimInstall.strConstants[name]
+            if (actual != value) {
+                Log.w(
+                    TAG,
+                    "NativePlugin 哨兵未生效：$name 期望 $value / 实际 ${actual ?: "(缺)"}" +
+                        " —— 语料入口判据不会打开（用启用档重编 erbc，见 preflight_native_plugins）",
+                )
+            }
+        }
+        // C 档宿主 UI（HYBRID-OPEN-W4B B4）：CALLSHARP 的 ANDROID_UI 落到 NativeUiGate →
+        // MainActivity 的 NativeUiHost 覆盖层。关态 / 未知屏都由闸侧回失败码（出参 -1），
+        // 不抛不打断脚本；onYieldBoundary 让长等待期间的页边界检查点照常推进。
+        registry.register(
+            "ANDROID_UI",
+            NativeUiMethod(
+                bridge = NativeUiBridge { request, timeoutMillis -> nativeUiGate.await(request, timeoutMillis) },
+                timeoutMs = nativeUiGate.timeoutMs,
+                onYieldBoundary = { session.runtime.noteYieldBoundary() },
+                onDiagnostic = { message -> runCatching { session.runtime.execContext.console.printError(message) } },
+            ),
+        )
+        Log.i(
+            TAG,
+            "CALLSHARP 本地方法表：启用 ${assembly.activePlugins.map { it.id }} · 注册 ${registry.names()}",
+        )
     }
 
     /**
@@ -2572,7 +3497,15 @@ class GameHost(
      */
     private fun wireModLifecycleHooks(session: GameSession) {
         session.beginHost.onNewGameStartedHook = { modRuntimeSession?.notifyNewGame() }
-        session.beginHost.onSaveLoadedHook = { modRuntimeSession?.notifySaveLoaded() }
+        session.beginHost.onSaveLoadedHook = {
+            modRuntimeSession?.notifySaveLoaded()
+            // ASYNC-C：同 VM 读档走到末尾 → 代际 +1 并同步 core-async 作用域（旧代际结果丢弃）。
+            bumpAsyncGeneration("saveLoaded")
+        }
+        // ASYNC-A2：同一局内换地图/换场景 → 复用单一计数器 bumpAsyncGeneration("sceneChanged")，
+        // 旧代 scope/job 与场景资源由 notifySceneChanged 收口；**不**复用读档通道（不调 notifySaveLoaded）。
+        // 生产自动检测缺失时，宿主/Mod 也可直接调 GameHost.notifySceneChanged() 扣扳机。
+        session.beginHost.onSceneChangedHook = { notifySceneChanged() }
     }
 
     // =========================================================================
@@ -2678,6 +3611,12 @@ class GameHost(
             closed = true
             backgroundPauseIntent = false
         }
+        // 宿主 UI 闸先于 interrupt 收口：VM 若正停在 ANDROID_UI 上，唤醒成 CLOSED 比被
+        // interrupt 打断更干净（后者会经异常静默吃掉一条语句）。
+        runCatching { nativeUiGate.close() }
+            .onFailure { Log.w(TAG, "关闭：宿主 UI 闸关闭失败（继续收后面的）", it) }
+        runCatching { SpriteThumbCacheHolder.uninstall(this) }
+            .onFailure { Log.w(TAG, "关闭：缩略图缓存摘除失败（继续收后面的）", it) }
         runCatching { uiPrompts.cancelPendingSaveMigrationPrompt() }
             .onFailure { Log.w(TAG, "关闭：迁移询问取消失败（继续收后面的）", it) }
         runCatching { session?.console?.setBusyIndicator(null) }
@@ -2701,6 +3640,13 @@ class GameHost(
         if (!loadPipeline.cancelInflightMeta()) {
             Log.w(TAG, "装载中途关闭：eratw-meta ${LoadPipeline.META_JOIN_MS}ms 内未收口（daemon，随进程退出）")
         }
+        // 热变更后台管线：作废在飞/待发布结果并收线程；等待中的重建批一律回退（会话已终）。
+        // 排在 VM 线程 join 之后：pendingHotRebuild 是 VM 线程独占字段，此时读才不会与写并发。
+        pendingHotRebuild?.requests?.forEach {
+            ModHotChangeRequests.publishResult(it.packageId, ModHotOutcome.Fallback)
+        }
+        pendingHotRebuild = null
+        hotChangePipeline.close()
         // 会话升进程级（2026-11-13）：close = 宿主生命的终点，认主出槽。所有 close 路
         // （玩家退出 / restartGame 拆旧 / 启动失败收口）都在 UI 线程走到这里，一处收口
         // 不漏；旧壳迟到的 close 不会把新壳刚接回的槽撅空（认主语义，见 SessionVault）。
@@ -2770,11 +3716,20 @@ class GameHost(
      */
     private fun shutdownForExit() {
         runCatching {
+            // 只摘**自己那一个图形层**的桥。不能用代际计数器：清场先投递、同一会话的
+            // `attachConsoleFeed` 后跑起来时，attach 会把代际推大，清场到点误判成旧代而
+            // 空转，死会话的桥就留在视图上。图形层实例是跨会话唯一的归属凭据（见
+            // `CanvasConsoleView.attachedGraphicsLayer` 的 KDoc）。同时捕获投递时的视图：
+            // 接回换了 Activity 时，迟到清场只作用于它投递到的那张旧视图。
+            val targetView = view
+            val owner = graphicsWiring?.layer
             val clear = Runnable {
-                view.onViewportChange = null
-                view.detachGraphics()
+                if (owner != null && targetView.attachedGraphicsLayer() === owner) {
+                    targetView.onViewportChange = null
+                    targetView.detachGraphics()
+                }
             }
-            if (isMainThread()) clear.run() else view.post(clear)
+            if (isMainThread()) clear.run() else targetView.post(clear)
         }.onFailure { Log.w(TAG, "退出清场：摘渲染桥/视口回调失败（继续收后面的）", it) }
 
         runCatching { graphicsWiring?.frames?.close() }
@@ -2798,6 +3753,10 @@ class GameHost(
             Log.w(TAG, "退出清场：$audioFaults 条声道未释放（平台 release 抛异常，已逐个隔离）")
         }
 
+        runCatching { modDirWatch?.close() }
+            .onFailure { Log.w(TAG, "退出清场：盘面热更新收口失败（继续收后面的）", it) }
+        modDirWatch = null
+        loadedModPackages = emptySet()
         runCatching { modRuntimeSession?.shutdown() }
             .onFailure { Log.w(TAG, "退出清场：Mod 运行时 shutdown 失败（继续收后面的）", it) }
         modRuntimeSession = null
@@ -2818,7 +3777,28 @@ class GameHost(
         if (released == false) {
             Log.w(TAG, "产物通道未释放：惰性回读仍有未 pin 住的段（语句段串表超 pin 上限或段 2 换块），fd 保留优先")
         }
+        runCatching { session?.runtime?.asyncWaitHeartbeat = null }
         session = null
+        // ASYNC-C：先卸 A 路 dispatcher 槽、关 B 路 dispatcher，再 grace 取消 EngineScope 协程，
+        // 最后关 P0 会话令牌与 JobSystem 池（asyncRuntime.close）。放在 session.close() 之后：
+        // VM 线程已不再泵邮箱，避免关停期间仍有命令应用。
+        runCatching { asyncCoreDispatcher?.close() }
+            .onFailure { Log.w(TAG, "async CoreAsyncDispatcher 关闭失败（继续收后面的）", it) }
+        asyncCoreDispatcher = null
+        activeAsyncCancelRegistry = null
+        runCatching { GameAsyncWiring.uninstall() }
+            .onFailure { Log.w(TAG, "async GameAsyncWiring 卸载失败（继续收后面的）", it) }
+        // ASYNC-P2：进程退出配对注销 SceneAssets（SceneAssetReleasers.current 置空、
+        // 旧表 trimTo + mountPort 注销、provider 清空）；不关闭 EngineScope（下方统一 cancel）。
+        runCatching { SceneAssets.shutdown() }
+            .onFailure { Log.w(TAG, "async SceneAssets 关停失败（继续收后面的）", it) }
+        runCatching { asyncEngineScope?.cancelGracefully("GameHost.shutdownForExit", force = true) }
+            .onFailure { Log.w(TAG, "async EngineScope 优雅关停失败（继续收后面的）", it) }
+        runCatching { asyncSession?.close("GameHost.shutdownForExit") }
+            .onFailure { Log.w(TAG, "async 会话令牌关闭失败（继续收后面的）", it) }
+        asyncSession = null
+        runCatching { asyncRuntime?.close() }
+            .onFailure { Log.w(TAG, "async 运行时关闭失败（继续收后面的）", it) }
         flushSummaryThenClearLedger()
         lastScreen = null
     }
@@ -3083,8 +4063,12 @@ class GameHost(
             worker.start()
             true
         } catch (t: Throwable) {
+            // 先撤登记（不留半启会话），再判「是不是资源耗尽」：线程创建不出来只会是 OOM
+            // （`pthread_create` 失败 / 原生线程配额满），它不是「启动失败可重试」的失败面，
+            // 折成可重试假象只会让玩家连点重试把资源撞得更空。原样抛给默认处理器留证。
             SessionHandoff.unregister(this)
             thread = null
+            FatalErrors.rethrowIfFatal(t)
             onStartFailure(t)
             false
         }
@@ -3290,7 +4274,10 @@ class GameHost(
             return try {
                 worker.join(boundMs)
                 !worker.isAlive
-            } catch (ignored: InterruptedException) {
+            } catch (interrupted: InterruptedException) {
+                // 中断状态被消费掉会让后续 join / 等锁 / 可中断操作全部失去语义：
+                // 恢复标志，并把「被中断」与「join 超时」都如实报成未收口（调用方只记警告）。
+                Thread.currentThread().interrupt()
                 false
             }
         }
@@ -3309,29 +4296,8 @@ private data class ScriptPixelMetrics(
     val windowWidthScriptPx: Long,
 )
 
-
-private inline fun <reified T : Throwable> Throwable.findFirstCauseOfType(maxDepth: Int = 16): T? {
-    var node: Throwable? = this
-    var depth = 0
-    while (node != null && depth < maxDepth) {
-        if (node is T) return node
-        node = node.cause
-        depth++
-    }
-    return null
-}
-
-private inline fun <reified T : Throwable> Throwable.findLastCauseOfType(maxDepth: Int = 16): T? {
-    var node: Throwable? = this
-    var match: T? = null
-    var depth = 0
-    while (node != null && depth < maxDepth) {
-        if (node is T) match = node
-        node = node.cause
-        depth++
-    }
-    return match
-}
+// 因果链判据（findFirstCauseOfType / findLastCauseOfType）已提到包级 `FatalErrors.kt`：
+// 更新下载链与装载管线也要用同一条「OOM 分流」判据，各留一份必然漂移。
 
 internal object HeapCensusPin {
     const val NEAR_TOP_PERCENT: Long = 90L
@@ -3419,3 +4385,11 @@ internal fun resolveScreenFunctionKey(currentFunctionKey: String?, pageFunctionK
     if (page != null && !page.equals(WAITING_PAGE_FUNCTION_KEY, ignoreCase = true)) return page
     return currentFunctionKey?.takeIf { it.isNotBlank() } ?: pageFunctionKey
 }
+
+/**
+ * 盘面热更新（MODHOT-1）在 release 构建的开关标记：`filesDir/mod-watch.on` 存在即开。
+ *
+ * 与本仓 `flat-statements.on` 同族：作者侧要开的口子不占设置页、不进三语文案表，靠
+ * `adb shell run-as <pkg> touch files/mod-watch.on` 就位；debug 构建无需标记，恒开。
+ */
+private const val MOD_WATCH_MARKER = "mod-watch.on"

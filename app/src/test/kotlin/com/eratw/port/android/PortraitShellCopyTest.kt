@@ -32,42 +32,42 @@ class PortraitShellCopyTest {
      */
     private val table: List<Triple<String, kotlin.reflect.KProperty1<PortraitShellCopy, String>, String>> = listOf(
         // 指令盘（CommandTray）
-        Triple("trayEmptyLine", PortraitShellCopy::trayEmptyLine, "（本屏没有可点选项）"),
-        Triple("trayExecutingFormat", PortraitShellCopy::trayExecutingFormat, "执行中: {0}"),
-        Triple("trayLastCommandFormat", PortraitShellCopy::trayLastCommandFormat, "<上回指令:{0}>"),
-        Triple("trayExpandCommand", PortraitShellCopy::trayExpandCommand, "更多指令 ▾"),
-        Triple("trayCollapseCommand", PortraitShellCopy::trayCollapseCommand, "收起到常用指令 ▴"),
+        Triple("trayEmptyLine", PortraitShellCopy::trayEmptyLine, "当前页面没有可直接选择的选项"),
+        Triple("trayExecutingFormat", PortraitShellCopy::trayExecutingFormat, "正在执行：{0}"),
+        Triple("trayLastCommandFormat", PortraitShellCopy::trayLastCommandFormat, "上次指令：{0}"),
+        Triple("trayExpandCommand", PortraitShellCopy::trayExpandCommand, "显示更多选项 ▾"),
+        Triple("trayCollapseCommand", PortraitShellCopy::trayCollapseCommand, "收起，只显示常用选项 ▴"),
         // HUD（PortraitHud）
         Triple("hudKeyButton", PortraitShellCopy::hudKeyButton, "键"),
         Triple("hudTrayButton", PortraitShellCopy::hudTrayButton, "盘"),
         Triple("hudSettingsButton", PortraitShellCopy::hudSettingsButton, "设"),
-        Triple("hudMoneyFormat", PortraitShellCopy::hudMoneyFormat, "所持金 {0}"),
+        Triple("hudMoneyFormat", PortraitShellCopy::hudMoneyFormat, "金钱 {0}"),
         Triple("hudDetailOpen", PortraitShellCopy::hudDetailOpen, "▲ 收起状态详情"),
-        Triple("hudDetailClosed", PortraitShellCopy::hudDetailClosed, "▼ 状态详情"),
+        Triple("hudDetailClosed", PortraitShellCopy::hudDetailClosed, "▼ 展开状态详情"),
         Triple("drawerProtagonistTitleFormat", PortraitShellCopy::drawerProtagonistTitleFormat, "▼ {0}　主角状态"),
-        Triple("drawerCharacterTitleFormat", PortraitShellCopy::drawerCharacterTitleFormat, "▼ {0}　好感度 / Palam"),
-        Triple("drawerM2Note", PortraitShellCopy::drawerM2Note, "主角专属详情（素质・经验・装备）属 M2"),
-        Triple("drawerScrollToSections", PortraitShellCopy::drawerScrollToSections, "▲ 翻到 [Status]/[Palam] 区"),
-        Triple("drawerScrollToLatest", PortraitShellCopy::drawerScrollToLatest, "▼ 回到最新"),
+        Triple("drawerCharacterTitleFormat", PortraitShellCopy::drawerCharacterTitleFormat, "▼ {0}　好感度 / 状态"),
+        Triple("drawerM2Note", PortraitShellCopy::drawerM2Note, "主角专属详情（素质、经验、装备）将在后续版本提供。"),
+        Triple("drawerScrollToSections", PortraitShellCopy::drawerScrollToSections, "▲ 跳转到状态与好感度区域"),
+        Triple("drawerScrollToLatest", PortraitShellCopy::drawerScrollToLatest, "▼ 返回最新内容"),
         // 立绘舞台（SpriteStage）
         Triple("stageTitleFormat", PortraitShellCopy::stageTitleFormat, "立绘 {0}/10"),
         Triple("stageTitleNoCount", PortraitShellCopy::stageTitleNoCount, "立绘"),
         Triple("stageExpand", PortraitShellCopy::stageExpand, "展开 ▸"),
         Triple("stageCollapse", PortraitShellCopy::stageCollapse, "收起 ▾"),
-        Triple("stageHint", PortraitShellCopy::stageHint, "立绘在正文流内，可在画面里滚动查看"),
+        Triple("stageHint", PortraitShellCopy::stageHint, "立绘显示在游戏正文中，可上下滑动画面查看。"),
         // 输入与右栏（ShellUi 横屏壳）
-        Triple("inputHintDefault", PortraitShellCopy::inputHintDefault, "输入后回车提交"),
-        Triple("repeatedFailureNote", PortraitShellCopy::repeatedFailureNote, "重试已经试过一回，还是失败：再点一次走的还是同一条路。"),
+        Triple("inputHintDefault", PortraitShellCopy::inputHintDefault, "输入内容后，按回车提交"),
+        Triple("repeatedFailureNote", PortraitShellCopy::repeatedFailureNote, "已经重试过一次，但问题仍然存在。再次重试仍会执行相同的操作。"),
         Triple("continueButton", PortraitShellCopy::continueButton, "继续 ▶"),
         Triple("continueButtonA11y", PortraitShellCopy::continueButtonA11y, "继续，翻到下一屏"),
         Triple("settingsButton", PortraitShellCopy::settingsButton, "设置"),
-        Triple("railCountFormat", PortraitShellCopy::railCountFormat, "{0} 项可点"),
-        Triple("railHiddenCountFormat", PortraitShellCopy::railHiddenCountFormat, "{0} 项可点 · 已隐藏 {1}"),
+        Triple("railCountFormat", PortraitShellCopy::railCountFormat, "{0} 个可选项"),
+        Triple("railHiddenCountFormat", PortraitShellCopy::railHiddenCountFormat, "{0} 个可选项 · 已隐藏 {1} 个"),
         Triple("railPinnedHeader", PortraitShellCopy::railPinnedHeader, "常用"),
         Triple("railQuickMacroHeader", PortraitShellCopy::railQuickMacroHeader, "快捷宏"),
         Triple("railChipMenuPin", PortraitShellCopy::railChipMenuPin, "置顶到常用"),
         Triple("railChipMenuUnpin", PortraitShellCopy::railChipMenuUnpin, "取消置顶"),
-        Triple("railChipMenuHide", PortraitShellCopy::railChipMenuHide, "从右栏隐藏"),
+        Triple("railChipMenuHide", PortraitShellCopy::railChipMenuHide, "从右侧选项栏隐藏"),
         Triple("macroGroupFallback", PortraitShellCopy::macroGroupFallback, "宏"),
         Triple("tooltipDismissHint", PortraitShellCopy::tooltipDismissHint, "点任意处关闭"),
         Triple("inputToggleExpanded", PortraitShellCopy::inputToggleExpanded, "键盘(已展开)"),
@@ -82,8 +82,8 @@ class PortraitShellCopyTest {
         Triple("skipToggleOff", PortraitShellCopy::skipToggleOff, "跳过(已关闭)"),
         // 报告卡（脏退出 + 失败屏共用词）
         Triple("dirtyExitTitle", PortraitShellCopy::dirtyExitTitle, "上次异常退出"),
-        Triple("dirtyExitBody1", PortraitShellCopy::dirtyExitBody1, "上一次游戏在运行中异常结束（闪退或被系统强制结束）。"),
-        Triple("dirtyExitBody2", PortraitShellCopy::dirtyExitBody2, "已生成一份错误报告存在手机里。自动上报没能送出时，用下面的按钮把它发给开发者。"),
+        Triple("dirtyExitBody1", PortraitShellCopy::dirtyExitBody1, "上一次游戏运行时意外退出，可能是应用崩溃或被系统强制关闭。"),
+        Triple("dirtyExitBody2", PortraitShellCopy::dirtyExitBody2, "应用已在手机中生成错误报告。如果自动发送失败，可以使用下方按钮将报告发给开发者。"),
         // 通用对话框按钮（死循环告警）
         Triple("dialogYes", PortraitShellCopy::dialogYes, "是"),
         Triple("dialogNo", PortraitShellCopy::dialogNo, "否"),
@@ -94,22 +94,22 @@ class PortraitShellCopyTest {
         Triple(
             "freeNotice",
             PortraitShellCopy::freeNotice,
-            "本游戏完全免费，仅供学习使用；任何收费售卖均与本项目无关，如遇收费请勿付款，保留凭证并向发布渠道举报。",
+            "本游戏完全免费，仅供学习和交流使用。本项目不进行收费售卖。若遇到收费下载或购买要求，请勿付款，并保留相关凭证向发布平台举报。",
         ),
         Triple("loadingPixelHeadline", PortraitShellCopy::loadingPixelHeadline, "― 正 在 进 入 这 个 世 界 ―"),
         Triple("loadingModernHeadline", PortraitShellCopy::loadingModernHeadline, "正在进入这个世界"),
-        Triple("loadingPreparingData", PortraitShellCopy::loadingPreparingData, "正在准备游戏数据…"),
+        Triple("loadingPreparingData", PortraitShellCopy::loadingPreparingData, "正在准备游戏内容…"),
         // 失败屏（FailureOverlay）
         Triple(
             "retryCompatNote",
             PortraitShellCopy::retryCompatNote,
-            "「少占内存再试」装得更慢、占用更少（本次运行会一直沿用），但也可能还是装不下。",
+            "「少占内存再试」会降低内存占用，但载入时间会更长；即使这样，也不保证一定能成功。本次运行会继续使用这一模式。",
         ),
         Triple(
             "exitIsRestartNote",
             PortraitShellCopy::exitIsRestartNote,
-            "「重启应用」会结束本进程再由系统立刻拉回来：上一局占着的内存只有换一个干净进程才还得回去，" +
-                "本进程里重试多少次都是同一张屏。存档在盘上，不会丢。",
+            "「重启应用」会结束当前进程，再由系统重新启动。上一局占用的内存只有在新进程启动后才能释放；" +
+                "在当前进程中反复重试无法解决这个问题。存档保存在手机中，不会丢失。",
         ),
         Triple("backToTitle", PortraitShellCopy::backToTitle, "回到标题"),
         Triple("retryCompatButton", PortraitShellCopy::retryCompatButton, "少占内存再试"),
@@ -182,9 +182,9 @@ class PortraitShellCopyTest {
     @Test
     fun `槽位渲染走 fill 一次替换（参数里的花括号不二次展开）`() {
         val copy = PortraitShellCopy.ZH
-        assertEquals("执行中: 收起", copy.fill(copy.trayExecutingFormat, "收起"))
+        assertEquals("正在执行：收起", copy.fill(copy.trayExecutingFormat, "收起"))
         // 参数内容里带花括号：单趟 replace 不会再进模板一轮，原样落屏。
-        assertEquals("执行中: {1}号", copy.fill(copy.trayExecutingFormat, "{1}号"))
+        assertEquals("正在执行：{1}号", copy.fill(copy.trayExecutingFormat, "{1}号"))
         // 越界槽位保留原样（与 UpdateCopy.fill 同口径），不许抛也不许吃掉。
         assertEquals("A x B {2}", copy.fill("A {0} B {2}", "x"))
     }

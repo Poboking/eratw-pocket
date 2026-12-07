@@ -45,11 +45,14 @@ dependencies {
     implementation("com.eratw.port:render")
     // Wave 2A：Mod 领域纯 JVM 宿主机层。用 api 而不是 implementation —— 历史上
     // `com.eratw.port.platform.storage.ModStore` 就在本模块的公开签名里，依赖 :platform 的
-    // 模块（含 :app）继续无感拿到它。模块间单向：:platform -> :mod-host -> :core-vm。
-    api(project(":mod-host"))
+    // 模块（含 :app）继续无感拿到它。模块间单向：:platform -> :himera-runtime -> :core-vm。
+    api(project(":himera-runtime"))
     // M5-B 起平台侧接 core 的音频接口（SoundSourceResolver / ChannelDecoder）与设置条目表；
     // core-vm 是纯 JVM 库，不反向依赖 platform，无环。
     implementation("com.eratw.port:core-vm")
+    // ASYNC-C2：平台侧实现 core-async 资源四端口（AssetSource/Decoder/Staging/MountPort）。
+    // 依赖方向 platform -> core-async -> core-vm，单向合规；core-async 协程版本钉 1.7.3，本模块不另引协程制品。
+    implementation("com.eratw.port:core-async")
     // SQLite 迁移 W1：Android 侧真实 bundled 驱动。低版本 Android 的 system SQLite 不支持
     // ON CONFLICT DO UPDATE 等语料用法，故只认 bundled（SQLite 3.46.0），不做 framework 回退；
     // 连接串/沙箱路径的解析与 core 端口转换在 :sqlite-adapter。
@@ -57,6 +60,9 @@ dependencies {
     implementation(libs.androidx.sqlite.bundled)
     // 纯 JVM 单测（M5-A：手势/宏控制器不碰 Android API）；Android 单测默认跑 JUnit4
     testImplementation(libs.junit4)
+    // ASYNC-C2：Decoder 端口是 suspend fun，单测用 runBlocking 驱动；仅测试源集，不进 main 运行时。
+    // 版本与 core-async 钉版 1.7.3 对齐（离线缓存已有 core-jvm 1.7.3），不引 coroutines-android。
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.7.3")
     // 素材包解包：官方 BGM 资源包以 .7z（LZMA2 solid）分发，JDK 的 ZipFile 读不了；
     // commons-compress 是纯 JVM 实现，xz 供 LZMA2 解码，两者都不碰 Android API。
     implementation(libs.commons.compress)

@@ -149,48 +149,47 @@ class ShellFailureCopyTest {
         assertEquals("游戏出错", failureScreenTitle(FailureScreenKind.IN_GAME))
         val dir = "/x/erbc.v1"
         assertEquals(
-            listOf("产物根: /x/erbc.v1"),
+            listOf("文件所在目录：/x/erbc.v1"),
             failureScreenArtifactLines(FailureScreenKind.LOAD, dir),
-        )
-        assertEquals(
-            listOf(
-                "产物根: /x/erbc.v1",
-                "随包 APK 正常不该走到这里：这一句就是原因（磁盘满 / assets 坏 / program 与 meta 不配对）。",
-                "开发调试通道才需要 adb：tools/apkpack/push_game_data.ps1 -Dev 会把数据直推到上面那个目录。",
-            ),
-            failureScreenArtifactLines(FailureScreenKind.ARTIFACT, dir),
         )
         assertEquals(emptyList<String>(), failureScreenArtifactLines(FailureScreenKind.IN_GAME, dir))
         assertEquals(
-            "「回到标题」在原会话上复位后重进标题（不清存档、不重新装载）；「重试」关闭当前会话并重新装载。",
+            listOf(
+                "文件所在目录：/x/erbc.v1",
+                "正常安装的版本不应出现此问题。可能原因包括存储空间不足、应用资源损坏，或游戏数据不匹配。",
+                "只有开发调试时才需要使用 adb。开发者可通过调试脚本将游戏数据推送到上方目录。",
+            ),
+            failureScreenArtifactLines(FailureScreenKind.ARTIFACT, dir),
+        )
+        assertEquals(
+            "「回到标题」会在当前游戏会话中重置并返回标题画面，不会删除存档或重新装载游戏。" +
+                "「重试」会关闭当前会话，再重新装载游戏。",
             failureScreenNote(FailureScreenKind.IN_GAME, canBackToTitle = true),
         )
         assertEquals(
-            "重试会关闭当前会话并重新装载；存档在盘上，不会丢。",
+            "点击「重试」会关闭当前游戏并重新装载。存档已保存在手机中，不会因此丢失。",
             failureScreenNote(FailureScreenKind.IN_GAME, canBackToTitle = false),
         )
         assertEquals(
-            "重试会关闭当前会话并重新装载；若反复失败请检查产物目录。",
+            "点击「重试」会关闭当前游戏并重新装载。如果反复失败，请检查游戏文件是否完整。",
             failureScreenNote(FailureScreenKind.LOAD, canBackToTitle = false),
         )
     }
 
     @Test
-    fun `heap 两函数缺省档与收口前的硬编码逐字一致`() {
+    fun `heap 两函数缺省档与润色后的表值逐字一致`() {
         assertEquals(
-            "启动失败：内存不够，装不进这一版" +
-                "（这台手机最多给游戏 512 MB，这一版要 600 MB，还差 88 MB；这次装载开始前已用 40 MB）。" +
-                "下面的「少占内存再试」会装得更慢、占得少一些，但这一版的需求比上限还大，" +
-                "所以也可能还是装不下；最稳的是换一台内存更大的手机。",
-            heapPreflightStoppedText(maxMiB = 512, requiredMiB = 600, usedMiB = 40),
+            "启动失败：手机可分配给游戏的内存不足，无法装入当前版本。设备最多可分配 512 MB，" +
+                "当前版本需要 622 MB，还差 110 MB；本次装载前已使用 42 MB。你可以尝试下方的「少占内存再试」，" +
+                "它会用更长时间换取较低的内存占用，但当前版本仍可能超过设备上限。建议使用可分配更多内存的设备。",
+            heapPreflightStoppedText(maxMiB = 512, requiredMiB = 622, usedMiB = 42),
         )
         assertEquals(
-            "启动失败：内存不够，装到一半就断了" +
-                "（最高用到 430 MB / 这台手机最多给游戏 512 MB，停在「解码」这一步；" +
-                "OOM 原话：OutOfMemoryError: pthread_create failed）。" +
-                "换一台内存更大的手机，或者点下面的「少占内存再试」再试一次 —— 它装得更慢、占得更少。",
+            "启动失败：装载过程中内存不足，游戏未能启动（最高使用 432 MB / 设备可分配上限 512 MB，" +
+                "停在「解码」这一步；OOM 原话：OutOfMemoryError: pthread_create failed）。" +
+                "可以换用内存更充足的设备，或点击下方「少占内存再试」。后者装载速度较慢，但占用内存更少。",
             heapOomText(
-                peakMiB = 430,
+                peakMiB = 432,
                 maxMiB = 512,
                 stage = "解码",
                 oomDetail = "；OOM 原话：OutOfMemoryError: pthread_create failed",
@@ -198,10 +197,9 @@ class ShellFailureCopyTest {
         )
         // stage 缺席 = 从句整段不占位（防御分支口径不变）。
         assertEquals(
-            "启动失败：内存不够，装到一半就断了" +
-                "（最高用到 430 MB / 这台手机最多给游戏 512 MB）。" +
-                "换一台内存更大的手机，或者点下面的「少占内存再试」再试一次 —— 它装得更慢、占得更少。",
-            heapOomText(peakMiB = 430, maxMiB = 512, stage = null, oomDetail = ""),
+            "启动失败：装载过程中内存不足，游戏未能启动（最高使用 432 MB / 设备可分配上限 512 MB）。" +
+                "可以换用内存更充足的设备，或点击下方「少占内存再试」。后者装载速度较慢，但占用内存更少。",
+            heapOomText(peakMiB = 432, maxMiB = 512, stage = null, oomDetail = ""),
         )
     }
 
@@ -209,16 +207,16 @@ class ShellFailureCopyTest {
     fun `fill 的槽位按位置灌数且参数花括号不二次展开`() {
         val copy = ShellFailureCopy.ZH
         assertEquals(
-            "重启失败：RuntimeException：坏了 {0}。存档在盘上，不会丢失；可先重试，若仍然失败请结束应用后重开。",
-            copy.fill(copy.restartFailedFormat, "RuntimeException", copy.detailSeparator + "坏了 {0}"),
+            "重新启动失败：RuntimeException：坏了 {2}。存档仍保存在手机中，不会丢失。请先重试；如果仍然失败，请完全退出应用后再打开。",
+            copy.fill(copy.restartFailedFormat, "RuntimeException", copy.detailSeparator + "坏了 {2}"),
         )
     }
 
     @Test
     fun `报错页版本号行三语各按本族写法填版本名与构建号`() {
-        assertEquals("版本 0.2.47（build 23）", ShellFailureCopy.ZH.versionLine("0.2.47", 23))
-        assertEquals("Version 0.2.47 (build 23)", ShellFailureCopy.EN.versionLine("0.2.47", 23))
-        assertEquals("バージョン 0.2.47（ビルド 23）", ShellFailureCopy.JA.versionLine("0.2.47", 23))
+        assertEquals("版本 2.2.47（build 23）", ShellFailureCopy.ZH.versionLine("2.2.47", 23))
+        assertEquals("Version 2.2.47 (build 23)", ShellFailureCopy.EN.versionLine("2.2.47", 23))
+        assertEquals("バージョン 2.2.47（ビルド 23）", ShellFailureCopy.JA.versionLine("2.2.47", 23))
     }
 
     @Test
@@ -229,7 +227,7 @@ class ShellFailureCopyTest {
         assertEquals("Mods changed", ShellFailureCopy.EN.modChangedDialogTitle)
         assertEquals("Mod が変更されました", ShellFailureCopy.JA.modChangedDialogTitle)
         listOf(
-            ShellFailureCopy.ZH.modChangedDialogBody to listOf("重开一局", "未存档"),
+            ShellFailureCopy.ZH.modChangedDialogBody to listOf("重新开始一局游戏", "尚未保存"),
             ShellFailureCopy.EN.modChangedDialogBody to listOf("Restart now", "Unsaved progress"),
             ShellFailureCopy.JA.modChangedDialogBody to listOf("再起動", "未保存"),
         ).forEach { (body, needles) ->

@@ -405,7 +405,7 @@ class ResourceCsvHost(
  *
  * 官方 `AppContents.cs:118` / `:135` / `:191` 都靠 `File.Exists(r.FilePath)` 放行，
  * Windows NTFS 大小写不敏感 ⇒ CSV 写 `102_COM.webp`、盘上是 `102_com.webp` 也照样
- * 能开。Android 的 ext4/f2fs 大小写敏感，原样拼接就是 11-11 开发机 A 模拟器首启
+ * 能开。Android 的 ext4/f2fs 大小写敏感，原样拼接就是 11-11 模拟器首启
  * logcat 里那 72 条 `BitmapFactory ... ENOENT`（13 个唯一路径，零真缺资源）。
  *
  * 三条口径：

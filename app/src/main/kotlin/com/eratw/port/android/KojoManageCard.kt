@@ -70,8 +70,9 @@ private val KOJO_OVERRIDE_LIST_MAX_HEIGHT = 160.dp
  * 重组时机刷新。卸载复用 [uninstallModAndQueueReclaim]（含 storage 段回收投递与运行期信任
  * 标记清账，与 Mod 列表同一卸载链，不另造第二套）。
  *
- * 生效时机文案照 [SettingsStrings.modManageTakeEffectHint] 同口径：启停 / 卸载都是
- * 「下次进入游戏生效，本局不变」——卡顶说明已写明。
+ * 生效时机：启停 = 下次进入游戏生效；卸载 = 盘上产物即刻删除，运行中的会话在下一个
+ * 页边界按剩余盘面重建链（热摘除，本局下一回合起不再调用），无需重进游戏；会话不在或
+ * 重建被安全闸拒绝时回退「下次进入游戏生效」。
  */
 @Composable
 internal fun KojoManageCard(text: SettingsStrings) {
@@ -98,6 +99,8 @@ internal fun KojoManageCard(text: SettingsStrings) {
         style = DisclosureStyle(
             accent = LocalZoneAccent.current,
             badge = importedList?.size?.takeIf { it > 0 }?.toString(),
+            // 2026-12-04 UI 收口：与 Mod 档其它功能卡统一默认折叠，计数留在标题行。
+            initiallyExpanded = false,
         ),
     ) {
         KojoManageBody(
@@ -151,6 +154,9 @@ private fun KojoUninstallGate(
         onConfirm = {
             onDismiss()
             if (uninstallModAndQueueReclaim(rt2Dir, mod.packageId)) {
+                // 无感卸载：盘上产物已删，请运行中的会话在下一个页边界按剩余盘面重建链；
+                // 会话不在 / 有活跃尾段帧 / 重建失败时自然回退「下次进入游戏生效」。
+                ModHotChangeRequests.submit(ModHotChangeRequests.Request.Remove(mod.packageId))
                 Toast.makeText(context, text.modManageUninstallDone(mod.title), Toast.LENGTH_SHORT).show()
                 onRemoved(mod)
             } else {

@@ -101,30 +101,30 @@ class PackageInstallerSessionCopyTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `中文档与收口前的内联原句逐字相同`() {
+    fun `中文档与润色稿逐字相同`() {
         val zh = UpdateCopy.ZH
         assertEquals("更新安装完成", zh.installDoneTitle)
-        assertEquals("新版本已经装好了", zh.installDoneLine)
+        assertEquals("新版本已成功安装。", zh.installDoneLine)
         assertEquals("安装已取消", zh.installCancelledTitle)
-        assertEquals("你取消了安装。更新包还留着，点这条通知可以再装一次", zh.installCancelledLine)
-        assertEquals("更新安装没成功", zh.installFailedTitle)
+        assertEquals("你取消了安装。更新文件仍保留，点击此通知可以再次安装。", zh.installCancelledLine)
+        assertEquals("更新安装失败", zh.installFailedTitle)
         assertEquals("安装失败：{0}", zh.installFailedBodyFormat)
-        assertEquals("安装会话没跑起来：{0}", zh.installSessionOpenFailedFormat)
-        assertEquals("安装会话没跑起来：确认框没拉起来（{0}），点这条通知可以再试", zh.installConfirmOpenFailedFormat)
-        assertEquals("安装包不在更新目录里或名字不合法，请回游戏重新下载", zh.installPathInvalidLine)
-        assertEquals("安装被系统或设备策略拦下：看看是不是装了设备管理或安全软件在挡", zh.installBlockedLine)
-        assertEquals("与设备上已装的应用冲突（签名不同）：要先卸载旧包才能装——卸载会清掉存档，请先备份", zh.installConflictLine)
+        assertEquals("无法启动系统安装程序：{0}", zh.installSessionOpenFailedFormat)
+        assertEquals("无法打开系统安装确认页面（{0}），点击此通知可以重试。", zh.installConfirmOpenFailedFormat)
+        assertEquals("找不到更新文件，或文件名称无效。请返回游戏重新下载。", zh.installPathInvalidLine)
+        assertEquals("系统或设备管理策略阻止了安装。请检查设备管理设置或安全软件是否限制了安装。", zh.installBlockedLine)
+        assertEquals("安装包与设备上已有应用的签名不一致。若要卸载旧版本再安装，请注意：卸载会删除存档，请先备份。", zh.installConflictLine)
         assertEquals(
-            "与这台设备不兼容，或与已装包的签名不一致：覆盖升级要同一签名，先卸载旧包会清掉存档，请先备份",
+            "此安装包与设备不兼容，或签名与已安装版本不一致。覆盖安装要求签名相同；若先卸载旧版本，存档也会被删除，请先备份。",
             zh.installIncompatibleLine,
         )
-        assertEquals("安装包无效或已损坏：回游戏里重新下载一次再装", zh.installInvalidLine)
-        assertEquals("存储空间不足：请腾出一些空间后再试", zh.installStorageLine)
-        assertEquals("安装超时：请再试一次", zh.installTimeoutLine)
+        assertEquals("安装文件无效或已损坏。请返回游戏重新下载后再安装。", zh.installInvalidLine)
+        assertEquals("手机存储空间不足。请清理空间后重试。", zh.installStorageLine)
+        assertEquals("安装等待时间过长，请重试。", zh.installTimeoutLine)
         // U6b 的唯一偏差：这句原先写作「安装失败（错误码 {0}）」，套进外层前缀后屏幕上出的是
         // 「安装失败：安装失败（错误码 1）」。去掉内层重复的那半句，错误码原样留着（排查要用）。
         assertEquals("原因不明（错误码 {0}）", zh.installGenericFailedFormat)
-        assertEquals("{0}（系统原话：{1}）", zh.installSystemMessageFormat)
+        assertEquals("{0}（系统提示：{1}）", zh.installSystemMessageFormat)
     }
 
     @Test

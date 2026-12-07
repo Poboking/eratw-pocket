@@ -89,7 +89,7 @@ class ModEnablementAssemblyEndToEndTest {
         val root = tempGameRoot()
         val rt2 = rt2Dir(root)
         for (packageId in carrierPackageIds()) {
-            val manifest = File("src/main/assets/mods/rt2/$packageId.manifest")
+            val manifest = File("src/main/assets-samples/mods/rt2/$packageId.manifest")
             assertTrue("内置 RT2 manifest 缺席（先跑 generateBuiltinRt2Manifest）：${manifest.path}", manifest.isFile)
             Files.copy(manifest.toPath(), rt2.toPath().resolve(manifest.name))
         }
@@ -168,6 +168,7 @@ class ModEnablementAssemblyEndToEndTest {
 
     @Test
     fun `生产注册表真装配_停用标记让该包整个不进providers与宿主entries`() {
+        assumeBuiltinCarriers()
         val family = FamilyDeclarations.PACKAGE_ID
         val allPackages = carrierPackageIds()
         assertTrue("生产注册表必须包含 family 载体，实际=$allPackages", family in allPackages)
@@ -204,6 +205,7 @@ class ModEnablementAssemblyEndToEndTest {
 
     @Test
     fun `删掉停用标记后下一次装配把该包装回来`() {
+        assumeBuiltinCarriers()
         val family = FamilyDeclarations.PACKAGE_ID
         val root = productionRoot()
         disable(root, family)
@@ -240,6 +242,7 @@ class ModEnablementAssemblyEndToEndTest {
 
     @Test
     fun `设置页扫描把停用包标为enabled_false且不落进skipped`() {
+        assumeBuiltinCarriers()
         val family = FamilyDeclarations.PACKAGE_ID
         val root = productionRoot()
         disable(root, family)
@@ -564,6 +567,7 @@ class ModEnablementAssemblyEndToEndTest {
 
     @Test
     fun `marker命名或位置不对不算停用_包照常装载`() {
+        assumeBuiltinCarriers()
         val family = FamilyDeclarations.PACKAGE_ID
         val root = productionRoot()
         val rt2 = rt2Dir(root)

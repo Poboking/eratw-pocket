@@ -65,7 +65,7 @@ class ModZipGuardTest {
         val message = ModZipGuard.rejectMessage(ModImportCopy.ZH, "huge.zip", rejected)
         assertTrue("要点名 zip：$message", message.contains("huge.zip"))
         assertTrue("要点名上限条目数：$message", message.contains("512"))
-        assertTrue("要点名条目数：$message", message.contains("条目数超过上限"))
+        assertTrue("要点名条目数：$message", message.contains("文件数量超过上限"))
     }
 
     @Test
@@ -205,7 +205,7 @@ class ModZipGuardImportTest {
         val failed = ModZipFixtures.failedOf(outcome)
         assertEquals(ModImportFailureKind.STORAGE, failed.kind)
         assertTrue("要点名 zip：${failed.message}", failed.message.contains("broken_trunc.zip"))
-        assertTrue("要归解包失败面：${failed.message}", failed.message.contains("解包失败"))
+        assertTrue("要归解包失败面：${failed.message}", failed.message.contains("无法解压"))
     }
 
     @Test
@@ -221,7 +221,7 @@ class ModZipGuardImportTest {
         val failed = ModZipFixtures.failedOf(outcome)
         assertEquals(ModImportFailureKind.STORAGE, failed.kind)
         assertTrue("要点名 zip 与拒因：${failed.message}", failed.message.contains("huge.zip"))
-        assertTrue("要点名拒因：${failed.message}", failed.message.contains("条目数超过上限"))
+        assertTrue("要点名拒因：${failed.message}", failed.message.contains("文件数量超过上限"))
         val leftovers = File(tmp, "mods").walkTopDown().filter { it.isFile }.toList()
         assertTrue("拒导后不得有半套产物：$leftovers", leftovers.isEmpty())
         val rt2Residue = File(File(tmp, "mods"), "rt2").list()?.filter { it.contains(".tmp-") } ?: emptyList()

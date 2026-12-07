@@ -338,7 +338,12 @@ internal object EventJournal {
         if (EventFilePolicy.shouldRotate(current.length())) {
             val rotated = File(directory, EventFilePolicy.ROTATED_NAME)
             rotated.delete()
-            current.renameTo(rotated)
+            // `renameTo` 的返回值是唯一的成功判据（旧写法丢了它）：改名失败还照常 append，
+            // 当前文件继续长，于是每写一行都重试一次轮转、日志永远束缚不住在 256 KiB
+            // —— 「有界滚动」变成只在顺利时成立。失败就当成「这一代先不轮」，下一次写再看。
+            if (!current.renameTo(rotated)) {
+                Log.w(TAG, "事件日志轮转失败（继续写当前档，下次再试）：${current.name}")
+            }
         }
         current.appendText(line + "\n", Charsets.UTF_8)
     }

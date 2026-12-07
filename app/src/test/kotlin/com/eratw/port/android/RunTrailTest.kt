@@ -253,6 +253,24 @@ class RunTrailTest {
     }
 
     @Test
+    fun `脏退出报告点名最后到达的装载阶段`() {
+        val lines = RunTrail.dirtyReportLines(
+            "running build=ed1b4593",
+            emptyList(),
+            "stage=session t=40211ms",
+        )
+        assertTrue(
+            "装载期死掉时这一行常常是唯一能说清死在哪一段的读数",
+            lines.any { it.contains("最后到达的装载阶段：stage=session t=40211ms ⇒ 会话装配") },
+        )
+        val none = RunTrail.dirtyReportLines("running build=x", emptyList(), null)
+        assertTrue("没有阶段记录也要如实说缺的是哪一份",
+            none.any { it.contains("（没有阶段记录") })
+        assertEquals("stage=ready t=40000ms", RunTrail.stageState("ready", 40_000L))
+        assertEquals("stage=program t=0ms", RunTrail.stageState(" program ", 0L))
+    }
+
+    @Test
     fun `轨迹行带上系统可用内存与本机低内存线`() {
         assertEquals(
             "t=1500ms used=301MiB max=512MiB native=88MiB turn 42ms sys=820MiB lmk=180MiB",

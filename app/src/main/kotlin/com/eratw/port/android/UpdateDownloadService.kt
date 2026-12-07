@@ -15,6 +15,7 @@ import android.util.Log
 import android.widget.Toast
 import com.eratw.port.core.update.Artifact
 import com.eratw.port.core.update.UpdatePolicy
+import com.eratw.port.platform.storage.GameStorage
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -686,6 +687,29 @@ class UpdateDownloadService : Service() {
                                 // 只说「下次启动时自动应用」：此刻还没生效，不许提前报喜（契约 §0.4）。
                                 val done = UpdateProgressText.assetsDoneText(copy)
                                 postResultNotification(copy.assetsReadyTitle, done, null)
+                                if (!resultVisible) honestToast(done)
+                            }
+                        }
+
+                        UpdateDownloadKind.ModPatch -> {
+                            val entry = job.modPatch
+                            if (entry == null) {
+                                Log.w(TAG, "mod 补丁成单缺条目读数，跳过应用")
+                            } else {
+                                // 应用器全路径 fail-closed（PATCH-AUTO §2-5）：任何失败折读数不抛，
+                                // 游戏与装载不受影响；结果经结果通知/Toast 原样告知。
+                                val gameRoot = GameStorage(applicationContext).gameRoot()
+                                val applied = PatchModsApplier.apply(applicationContext, gameRoot, file, entry)
+                                Log.i(
+                                    TAG,
+                                    "mod.patch pkg=${entry.packageId} applied=${applied.applied} ${applied.message}",
+                                )
+                                val done = if (applied.applied) {
+                                    copy.modPatchDoneText
+                                } else {
+                                    copy.modPatchFailedText
+                                }
+                                postResultNotification(copy.modPatchReadyTitle, done, null)
                                 if (!resultVisible) honestToast(done)
                             }
                         }

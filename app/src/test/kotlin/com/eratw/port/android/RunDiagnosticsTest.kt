@@ -363,4 +363,84 @@ class RunDiagnosticsTest {
         assertTrue(text.contains("装载期"))
         assertTrue("读不到收尾标记也要如实说", text.contains("（读不到）"))
     }
+
+    // ---- 上一轮的现场（2026-12-05 玩家「没玩几分钟就崩」那份报告）----
+
+    @Test
+    fun `上一轮的现场单独成节且不被本趟轨迹冒名`() {
+        val text = RunDiagnostics.reportText(
+            state = "running build=0b55439e",
+            trail = listOf(line(300L, phase = "boot", elapsed = 1L)),
+            headerLines = listOf("设备：vivo V2199A"),
+            buildStamp = "0b55439e",
+            generatedAtText = "2026-12-05 22:13:47",
+            previous = PreviousRun(
+                state = "running build=ed1b4593",
+                trail = listOf(line(318L, phase = "load.session hb=ui:3/publish:30420/vm:-", elapsed = 40_211L)),
+                stage = "stage=session t=40211ms",
+            ),
+        )
+        assertTrue("上一轮必须自成一节", text.contains(PreviousRunSection.TITLE))
+        assertTrue("收尾标记要判成人话，不能只原文带过", text.contains("没有收尾标记（首词 running）"))
+        assertTrue("阶段名要翻成人话", text.contains("stage=session t=40211ms ⇒ 会话装配"))
+        assertTrue("一页脚本都没跑这件事必须写出来", text.contains("一页都没跑"))
+        assertTrue("崩掉那局的读数要读得到（不是导出这趟的）", text.contains("峰值 Java 已用 318/512 MiB"))
+        assertTrue(text.contains("这一行属于导出这份报告的这趟进程"))
+    }
+
+    @Test
+    fun `没有上一轮留存时整节不出现`() {
+        val text = RunDiagnostics.reportText(
+            state = "running build=0b55439e",
+            trail = emptyList(),
+            headerLines = listOf("设备：未知"),
+            buildStamp = "0b55439e",
+            generatedAtText = "2026-12-05 22:13:47",
+            previous = PreviousRun(state = null, trail = emptyList(), stage = null),
+        )
+        assertFalse("没有留存就不许编一节出来", text.contains(PreviousRunSection.TITLE))
+        assertFalse(text.contains("这一行属于导出这份报告的这趟进程"))
+    }
+
+    @Test
+    fun `上一轮跑过脚本与被后台回收的两种形态判得开`() {
+        val ran = PreviousRun(
+            state = "background since=1796480003982",
+            trail = listOf(
+                line(300L, phase = "turn 42ms", elapsed = 60_000L),
+                line(320L, phase = "turn 51ms", elapsed = 61_000L),
+            ),
+            stage = "stage=ready t=40000ms",
+        )
+        val text = PreviousRunSection.lines(ran).joinToString("\n")
+        assertTrue("后台回收是正常管控，不许说成异常退出", text.contains("正常管控"))
+        assertTrue("跑过几页要数出来", text.contains("跑过（轨迹里有 2 行回合边界）"))
+        assertTrue(text.contains("stage=ready t=40000ms ⇒ 装载完成、首屏就绪"))
+
+        val unknown = PreviousRunSection.lines(
+            PreviousRun(state = "running build=x", trail = emptyList(), stage = null),
+        ).joinToString("\n")
+        assertTrue("连轨迹都没有时如实说无法判断", unknown.contains("无法判断"))
+        assertTrue("缺 stage.txt 也要说清缺的是哪一份", unknown.contains("（没有阶段记录"))
+    }
+
+    @Test
+    fun `装载阶段那一行折得回人话且表外名字不瞎猜`() {
+        assertEquals(
+            "stage=program t=8200ms ⇒ 解码程序产物 (program.erbc)",
+            PreviousRunSection.stageReading("  stage=program t=8200ms \n"),
+        )
+        assertEquals(
+            "段内 GC 采样要说出它挂在哪一段上（「哪一段最吃堆」就是这条读数）",
+            "stage=gc.meta t=15000ms ⇒ 解析侧车元数据 之前的 GC 采样",
+            PreviousRunSection.stageReading("stage=gc.meta t=15000ms"),
+        )
+        assertEquals(
+            "表外阶段名原样回（不替它编释义）",
+            "stage=someone-new t=1ms",
+            PreviousRunSection.stageReading("stage=someone-new t=1ms"),
+        )
+        assertNull("空文件不当成阶段", PreviousRunSection.stageReading("  \n"))
+        assertNull(PreviousRunSection.stageReading(null))
+    }
 }

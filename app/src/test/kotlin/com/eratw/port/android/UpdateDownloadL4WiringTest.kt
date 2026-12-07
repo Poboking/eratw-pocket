@@ -13,8 +13,8 @@ import java.io.File
  * 判据取**代码行**（注释与 KDoc 已剔除），措辞改动不影响闸；动接线就得回来对账。
  *
  * 每条都对应一个 L4 缺陷的「修好了」形状，破坏性验证时把对应实现短路，这里必须红：
- * - 明文降级闸排在 `responseCode` 之后（connect 后 conn.url 还是原始地址，挪回去就红）；
- * - 下载落盘 `fd.sync()` 排在 rename 之前；
+ * - 明文降级闸由 `HttpsRedirects` 逐跳执行，且终态落点复核排在 `responseCode` 之后；
+ * - 下载落盘 `fd.sync()` 排在 rename（`AtomicFiles.moveIntoPlace`）之前；
  * - 下载成功返回前调整包验章；
  * - 抢闸与目录清理共用同一把锁；
  * - 安装入口处理完退场（且不打断在飞下载）；
@@ -39,6 +39,23 @@ class UpdateDownloadL4WiringTest {
             }
             .joinToString("\n")
 
+    /** himera-runtime 侧的代码行（逐跳 HTTPS 闸 / 原子落盘原语的唯一实现都在这里）。 */
+    private fun runtimeCodeLines(relative: String): String {
+        val candidates = listOf(
+            File(moduleRoot(), "../himera-runtime/src/main/kotlin/$relative"),
+            File("himera-runtime/src/main/kotlin/$relative"),
+        )
+        val file = candidates.firstOrNull { it.isFile }
+            ?: error("找不到 himera-runtime 源：$relative")
+        return file.readText(Charsets.UTF_8)
+            .lines()
+            .filterNot { line ->
+                val t = line.trim()
+                t.startsWith("*") || t.startsWith("//") || t.startsWith("/*")
+            }
+            .joinToString("\n")
+    }
+
     /** 取 [from] 到其后第一处 [to] 之间的代码片段；找不到即红线（签名/接线被改名）。 */
     private fun span(text: String, from: String, to: String): String {
         val a = text.indexOf(from)
@@ -51,20 +68,26 @@ class UpdateDownloadL4WiringTest {
     @Test
     fun `明文降级闸排在 responseCode 之后`() {
         val src = codeLines("UpdateManager.kt")
-        // fetchManifest：先读响应码（触发重定向跟随），再判最终 URL 是否仍 https。
+        // 更新链已收编到 HttpsRedirects：清单与下载都不许自己读 conn.url，只能走逐跳跟跳。
         val fetch = span(src, "private fun fetchManifest(", "private fun downloadOnce(")
-        val fetchCode = fetch.indexOf("conn.responseCode")
-        val fetchGuard = fetch.indexOf("isHttps(conn.url")
-        assertTrue("fetchManifest 找不到 responseCode", fetchCode >= 0)
-        assertTrue("fetchManifest 找不到最终 URL 判式", fetchGuard >= 0)
-        assertTrue("fetchManifest 必须先读响应码再判最终 URL（否则重定向还没发生）", fetchCode < fetchGuard)
-        // downloadOnce 同形态。
+        assertTrue("fetchManifest 必须走 HttpsRedirects.follow（逐跳 https 闸）", fetch.contains("HttpsRedirects.follow("))
+        assertTrue("fetchManifest 找不到终态响应码读数", fetch.contains("hop.status"))
+        assertTrue(
+            "fetchManifest 必须按终态响应码判 2xx",
+            fetch.contains("hop.status !in HttpsRedirects.HTTP_OK_MIN..HttpsRedirects.HTTP_OK_MAX"),
+        )
         val once = span(src, "private fun downloadOnce(", "fun cleanupStaleDownloads(")
-        val onceCode = once.indexOf("conn.responseCode")
-        val onceGuard = once.indexOf("isHttps(conn.url")
-        assertTrue("downloadOnce 找不到 responseCode", onceCode >= 0)
-        assertTrue("downloadOnce 找不到最终 URL 判式", onceGuard >= 0)
-        assertTrue("downloadOnce 必须先读响应码再判最终 URL（否则明文降级闸形同虚设）", onceCode < onceGuard)
+        assertTrue("downloadOnce 必须走 HttpsRedirects.follow（逐跳 https 闸）", once.contains("HttpsRedirects.follow("))
+        assertTrue("downloadOnce 找不到终态响应码读数", once.contains("hop.status"))
+        // 顺序判据落在唯一实现里：每一跳先过 https 闸再接连接；终态响应码读完后再核一次落点。
+        val redirects = runtimeCodeLines("com/eratw/port/platform/net/HttpsRedirects.kt")
+        val hopPolicy = redirects.indexOf("policy(current)?.let")
+        val openAt = redirects.indexOf("open(URL(current))")
+        assertTrue("逐跳闸必须先于发请求（否则中间明文跳已经带着头出去）", hopPolicy in 0 until openAt)
+        val statusAt = redirects.indexOf("conn.responseCode")
+        val terminalPolicy = redirects.indexOf("policy(current)?.let", statusAt)
+        assertTrue("终态响应码必须先读到", statusAt > openAt)
+        assertTrue("终态落点复核必须排在 responseCode 之后", terminalPolicy > statusAt)
     }
 
     @Test
@@ -72,9 +95,9 @@ class UpdateDownloadL4WiringTest {
         val src = codeLines("UpdateManager.kt")
         val once = span(src, "private fun downloadOnce(", "fun cleanupStaleDownloads(")
         val sync = once.indexOf("out.fd.sync()")
-        val rename = once.lastIndexOf("part.renameTo(target)")
+        val rename = once.indexOf("AtomicFiles.moveIntoPlace(part, target)", sync)
         assertTrue("downloadOnce 找不到落盘 fsync", sync >= 0)
-        assertTrue("找不到 renameTo", rename > sync)
+        assertTrue("找不到 rename（AtomicFiles.moveIntoPlace）", rename > sync)
         assertTrue("fsync 必须排在（校验后的）rename 之前：rename 只保证目录项，不保证数据落盘", sync < rename)
     }
 

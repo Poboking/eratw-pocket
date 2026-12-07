@@ -201,6 +201,9 @@ internal fun ModCodeRowView(text: SettingsStrings, row: ModCodeRow) {
             color = if (row.trusted) UiColors.Accent else UiColors.Warn,
             style = ShellType.Label,
         )
+        // 路 B S4：作者在包内 manifest.json 自述的能力（只登记不强制）——纯展示行，
+        // 不进装载判定、不用 Warn 色（未声明不是问题态）。
+        ModCodeDetailLine(text = modCodePermissionsLine(text, row), warn = false)
         // task-195：本次启动的装载结论（缺数据显式「—」）；问题态用 Warn 色，与 Mod 管理行同形。
         ModCodeDetailLine(
             text = modCodeLoadLine(text, row),

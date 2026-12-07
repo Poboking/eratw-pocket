@@ -29,6 +29,7 @@ internal fun bindHostSeams(
     scheduler: VmBoundaryScheduler,
     logSink: (String) -> Unit,
     diagnostics: RuntimeDiagnostics,
+    store: VariableStore,
 ) {
     val uiSurface = ModUiSurface(
         host = host,
@@ -40,14 +41,27 @@ internal fun bindHostSeams(
     )
     // 装配即拍一次：会话开态、ModRuntimeHost.install 已完成，贡献项快照可读。
     uiSurface.refresh()
+    val interactionWire = ModInteractionWire(
+        pipeline = host.interactionPipeline,
+        diagnostics = diagnostics,
+        logSink = logSink,
+    )
     session.hostSeams = ModHostSeams(
-        interactionWire = ModInteractionWire(
-            pipeline = host.interactionPipeline,
-            diagnostics = diagnostics,
-            logSink = logSink,
-        ),
+        interactionWire = interactionWire,
         uiSurface = uiSurface,
     )
+    // M4 COM 级 witness 缝（FAMILY-READY 批次 3）：函数派发漏斗上挂 COM 触发器——玩家在
+    // `@USERCOM` 入口发起指令时当场跑一帧交互（witness 帧 id = host.com），与回合级并列。
+    // 零开销：管线无注册 handler 时 runComFrame 旁路（contextProvider 不被调用）；
+    // 会话收口经 FunctionHookWiring.uninstallComTrigger（ModRuntimeSession.shutdown）。
+    val comTrigger = interactionWire.comTrigger {
+        ModWitnessFrameReader(store).readContext(ModInteractionWire.COM_INTERACTION_ID)
+    }
+    session.comDispatchTrigger = comTrigger
+    com.eratw.port.core.mod.FunctionHookWiring.installComTrigger(store, comTrigger)
+    // M5 实体里程碑日变节拍（FAMILY-READY 批次 5）：页边界按 DAY 变化触发一轮实体遍历；
+    // 无注册 handler 时 onBoundary 直接 0 返回（连角色枚举都不发生）。
+    session.milestoneWire = MilestoneDayWire(host.milestoneRegistry, store, logSink)
 }
 
 /**

@@ -5,6 +5,7 @@ import com.eratw.port.android.ModImportCopy
 import com.eratw.port.android.ModImportFailureKind
 import com.eratw.port.android.ModImportOutcome
 import com.eratw.port.android.modImportFailureTitle
+import com.eratw.port.platform.storage.ResourcePackStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -32,12 +33,14 @@ class MarketViewModelTest {
         kind: String = MarketContract.KIND_KOJO,
         name: String = id,
         minAppVersion: String = "0.0.1",
+        author: String = "作者",
+        zipBytes: Long = 1024L,
     ) = MarketIndexEntry(
         kind = kind,
         id = id,
         version = version,
         name = name,
-        author = "作者",
+        author = author,
         license = "MIT",
         redistribute = true,
         minAppVersion = minAppVersion,
@@ -46,7 +49,7 @@ class MarketViewModelTest {
         gameId = null,
         zipUrl = "https://example.invalid/$id-$version.zip",
         zipSha256 = "a".repeat(64),
-        zipBytes = 1024L,
+        zipBytes = zipBytes,
         fileCount = 2,
         unpackedBytes = 4096L,
         coverUrl = null,
@@ -231,6 +234,84 @@ class MarketViewModelTest {
         assertEquals(MarketViewModel.MarketRowAction.NONE, tooNew.action)
     }
 
+    // ------------------------------------------------------ 资源包盘上现状（工坊可见性）
+
+    @Test
+    fun `盘上已落齐的资源包——行不摆安装钮、算已装、已下载过滤也认`() {
+        val bg = entry("tw-background-pack", kind = MarketContract.KIND_RESOURCE)
+        val bgm = entry("tw-bgm-pack", kind = MarketContract.KIND_RESOURCE)
+        // 没落盘：按普通索引行给安装钮
+        val cold = MarketViewModel.buildGroups(copy, listOf(bg, bgm), "1.0.0", emptyMap(), null)
+        assertEquals(MarketViewModel.MarketRowAction.INSTALL, cold.single().rows.first().action)
+        assertFalse(cold.single().rows.first().installed)
+
+        // 台账 + 现状双证：背景图已落齐（BGM 没有）→ 只有这一行转「已导入」，不再摆安装钮
+        val ready = mapOf("tw-background-pack" to "1.0.0")
+        val warm = MarketViewModel.buildGroups(
+            copy, listOf(bg, bgm), "1.0.0", emptyMap(), null, resourceReady = ready,
+        )
+        val bgRow = warm.single().rows.first { it.entry.id == "tw-background-pack" }
+        val bgmRow = warm.single().rows.first { it.entry.id == "tw-bgm-pack" }
+        assertTrue(bgRow.resourceImported)
+        assertTrue("已导入 ⇒ 行尾走「已导入游戏」文案而不是安装钮", bgRow.installed)
+        assertEquals(MarketViewModel.MarketRowAction.NONE, bgRow.action)
+        assertFalse(bgmRow.resourceImported)
+        assertEquals(MarketViewModel.MarketRowAction.INSTALL, bgmRow.action)
+
+        // 「已下载」档：资源包不进市场库台账（updates 恒空），判据改问台账+现状
+        val downloaded = MarketViewModel.buildGroups(
+            copy, listOf(bg, bgm), "1.0.0", emptyMap(), null,
+            downloadedOnly = true, resourceReady = ready,
+        )
+        assertEquals(listOf("tw-background-pack"), downloaded.single().rows.map { it.entry.id })
+
+        // 台账记的是旧版而索引已发新版：必须回到「安装」，否则新版本永远装不进来
+        val stale = MarketViewModel.buildGroups(
+            copy, listOf(bg), "1.0.0", emptyMap(), null,
+            resourceReady = mapOf("tw-background-pack" to "0.9.0"),
+        )
+        assertFalse(stale.single().rows.first().resourceImported)
+        assertEquals(MarketViewModel.MarketRowAction.INSTALL, stale.single().rows.first().action)
+
+        // 现状扫描失败 = 不知道就说不知道：不装成已导入
+        assertTrue(MarketResourceInstallUi.importedIds(null).isEmpty())
+    }
+
+    @Test
+    fun `导入台账与素材现状双证才算已导入`() {
+        val ready = ResourcePackStatus(
+            backgroundImages = 1,
+            backgroundIndexRows = 1,
+            bgmTracks = 0,
+            bgmFolders = 0,
+        )
+        val record = MarketImportRecord(
+            kind = MarketContract.KIND_RESOURCE,
+            id = "tw-background-pack",
+            version = "1.0.0",
+            packageId = "",
+            importedAtMs = 1L,
+        )
+
+        // 只有记录、盘上不 ready：不认（文件已被清掉/删干净）
+        assertEquals(
+            emptyMap<String, String>(),
+            MarketResourceInstallUi.importedVersions(ResourcePackStatus(0, 0, 0, 0), listOf(record)),
+        )
+        // 只有现状、没有记录：不认（可能是玩家自己导入的同名素材，不能冒充官方包已装）
+        assertEquals(emptyMap<String, String>(), MarketResourceInstallUi.importedVersions(ready, emptyList()))
+        // 两条齐 → 入表；版本交给 buildGroups 与索引版本比对
+        assertEquals(
+            mapOf("tw-background-pack" to "1.0.0"),
+            MarketResourceInstallUi.importedVersions(ready, listOf(record)),
+        )
+        // 别的 kind 的记录不许冒充资源包
+        assertEquals(
+            emptyMap<String, String>(),
+            MarketResourceInstallUi.importedVersions(ready, listOf(record.copy(kind = "mod"))),
+        )
+    }
+
     // ------------------------------------ 版本比较与 minAppVersion 闸（market.ts :165/:716-737/:847-859）
 
     @Test
@@ -277,9 +358,9 @@ class MarketViewModelTest {
             assertFalse(phrases.contains(unknown))
         }
         // ZH 对拍两条（词面即底稿）：容器不对账与网络失败两句的原样中文
-        assertEquals("取回来的包和注册表钉的不是同一份，本机没动", MarketPhrases.rejectPhrase(copy, MarketRejectCodes.SHA_MISMATCH))
+        assertEquals("下载内容与市场记录不一致，没有安装。", MarketPhrases.rejectPhrase(copy, MarketRejectCodes.SHA_MISMATCH))
         assertEquals(
-            "这个包没能从注册表取回来（网络或地址的问题），本机没动",
+            "无法从市场下载此内容，可能是网络或下载地址问题。没有安装。",
             MarketPhrases.rejectPhrase(copy, MarketRejectCodes.DOWNLOAD_FAILED),
         )
     }
@@ -301,12 +382,12 @@ class MarketViewModelTest {
         assertEquals("没装 ⇒ 空串不占行（market-view.ts :453）", "", phraseOf(null))
         assertTrue("可更新带索引版本读数", phraseOf(UpdateCheckState.Updatable("1.2.0")).contains("1.2.0"))
         // Ahead 带本机版本读数（market-view.ts :458 `u.local.version`，CONTRACT-MKM-W6 缝 2）
-        assertEquals("本机已是 1.1.0（比注册表那条新）", phraseOf(UpdateCheckState.Ahead("1.1.0")))
+        assertEquals("本机已安装 1.1.0，版本高于市场记录", phraseOf(UpdateCheckState.Ahead("1.1.0")))
         // Latest 按 sameContainer 分句（market-view.ts :460）：false 明说重装会覆盖，true/null 归「已安装」
         assertEquals("已安装", phraseOf(UpdateCheckState.Latest(sameContainer = true)))
         assertEquals("已安装", phraseOf(UpdateCheckState.Latest(sameContainer = null)))
         assertEquals(
-            "已安装（注册表那份与本机这份内容不同，重装会覆盖）",
+            "已安装（市场内容与本机版本不同，重新安装会覆盖本机内容）",
             phraseOf(UpdateCheckState.Latest(sameContainer = false)),
         )
         assertEquals("failed 态由契约生成的那句照显（market-view.ts :462-466）", "原因原话", phraseOf(UpdateCheckState.Failed("原因原话")))
@@ -342,16 +423,16 @@ class MarketViewModelTest {
 
     @Test
     fun `装成与更新成的版本一律取记账那条`() {
-        assertEquals("已装上「Alpha」（版本 1.0.0）", MarketPhrases.installDonePhrase(copy, false, "Alpha", "1.0.0"))
-        assertEquals("已把「Alpha」更新到版本 1.0.1", MarketPhrases.installDonePhrase(copy, true, "Alpha", "1.0.1"))
+        assertEquals("已安装「Alpha」，版本：1.0.0", MarketPhrases.installDonePhrase(copy, false, "Alpha", "1.0.0"))
+        assertEquals("「Alpha」已更新到版本 1.0.1", MarketPhrases.installDonePhrase(copy, true, "Alpha", "1.0.1"))
     }
 
     // -------------------------------------------- 卸载与告示话术（actions.ts :237-254、market-view.ts :306-328）
 
     @Test
     fun `卸载三态各有一句实话（NotFound 是另一句，不是失败）`() {
-        assertEquals("已卸掉「Alpha」（已装列表与市场目录都已清除）", MarketPhrases.uninstallPhrase(copy, "Alpha", UninstallOutcome.Ok))
-        assertEquals("本机没有这个包，不用卸", MarketPhrases.uninstallPhrase(copy, "Alpha", UninstallOutcome.NotFound))
+        assertEquals("已卸载「Alpha」，相关安装记录和本机文件已清除。", MarketPhrases.uninstallPhrase(copy, "Alpha", UninstallOutcome.Ok))
+        assertEquals("本机没有安装此内容，无需卸载。", MarketPhrases.uninstallPhrase(copy, "Alpha", UninstallOutcome.NotFound))
         assertTrue(MarketPhrases.uninstallPhrase(copy, "Alpha", UninstallOutcome.Failed("盘满")).contains("盘满"))
     }
 
@@ -637,11 +718,11 @@ class MarketViewModelTest {
         // 服务 EXTRACT 回调到场：复用既有解压与核对句（总量 0 = 不定态进度条）
         state = reduce(state, MarketViewModel.MarketUiEvent.InstallProgress(MarketInstallPhase.EXTRACT, 0, 0))
         assertEquals(MarketViewModel.InstallPhase.EXTRACT, state.phase)
-        assertEquals("包已取回，正在解压并核对内容…", state.note)
+        assertEquals("下载完成，正在解压并检查文件…", state.note)
         // 服务 COMMIT 回调到场：复用既有搬运句
         state = reduce(state, MarketViewModel.MarketUiEvent.InstallProgress(MarketInstallPhase.COMMIT, 300, 0))
         assertEquals(MarketViewModel.InstallPhase.COMMIT, state.phase)
-        assertEquals("正在搬进本机市场库…", state.note)
+        assertEquals("正在保存到本机市场库…", state.note)
         // 装成：互斥闸归还 + 乐观落账（行立刻出现）+ 成句版本取记账那条
         state = reduce(
             state,
@@ -758,7 +839,7 @@ class MarketViewModelTest {
             copy.endpointSetDone,
             MarketEndpointUi.endpointNote(copy, EndpointEditResult.Set("https://mirror.example/index.json")),
         )
-        assertEquals("没有保存：协议必须是 https", MarketEndpointUi.endpointNote(copy, EndpointEditResult.Invalid("协议必须是 https")))
+        assertEquals("保存失败：协议必须是 https", MarketEndpointUi.endpointNote(copy, EndpointEditResult.Invalid("协议必须是 https")))
     }
 
     // --------------------------------- 装进游戏（CONTRACT-MKM-W3-UI2：桥五态 + 忙态单飞）
@@ -791,6 +872,28 @@ class MarketViewModelTest {
         assertTrue(notes[0].contains("kojo-deadbeef"))
         assertTrue(notes[0].contains("mods/rt2"))
         assertFalse("总闸提示不进成功句（设置页开关已有说明）", notes[0].contains("总闸"))
+        // HOTKOJO：口上包热启用成功句 = 下一回合生效、不重启；与普通 Ok 句互异。
+        val hotNote = MarketBridgeUi.bridgeNote(
+            copy,
+            "demo",
+            MarketBridgeOutcome.Ok("kojo-deadbeef", bridgeDetail()),
+            hotQueued = true,
+        )
+        assertEquals(copy.fill(copy.bridgeHotOkFormat, "kojo-deadbeef"), hotNote)
+        assertTrue("热启用句要说下一回合生效", hotNote.contains("下一个回合"))
+        assertFalse("热启用句不许再说重启游戏生效", hotNote.contains("重启游戏生效"))
+        // HOTKOJO：已启用包的更新自动热启用是内部细节，完成句只说「已更新」，
+        // 不播报热启用/重启时机（多此一举的口播不进文案）。
+        val updateHot = MarketUpdateChain.doneNote(
+            copy,
+            "demo",
+            "1.2.3",
+            MarketBridgeOutcome.Ok("kojo-deadbeef", bridgeDetail()),
+            hotQueued = true,
+        )
+        assertEquals(copy.fill(copy.updateDoneFormat, "demo", "1.2.3"), updateHot)
+        assertFalse("更新完成句不播报热启用细节", updateHot.contains("热启用"))
+        assertFalse("更新完成句不播报重启时机", updateHot.contains("重启"))
         // ImportFailed：包名与失败类别人话上屏，failure 原文不上屏（契约 §2.4 detail 不上屏纪律）
         assertTrue(notes[3].contains("demo"))
         assertEquals(
@@ -820,7 +923,7 @@ class MarketViewModelTest {
         assertTrue(notes[4].contains("mods/rt2"))
         assertFalse("problem 原话不上屏", notes[4].contains("台账读不出来原话"))
         // 忙态短语：包名进句
-        assertEquals("正在把「demo」装进游戏…", MarketBridgeUi.bridgeBusyPhrase(copy, "demo"))
+        assertEquals("正在将「demo」导入游戏…", MarketBridgeUi.bridgeBusyPhrase(copy, "demo"))
     }
 
     @Test
@@ -1044,13 +1147,13 @@ class MarketViewModelTest {
         // N 个：计数上屏
         val sweptTwo = reduce(started, MarketViewModel.MarketUiEvent.SweepFinished(SweepOutcome.Swept(2)))
         assertNull(sweptTwo.installingKey)
-        assertEquals("已清掉 2 个旧版本", sweptTwo.note)
+        assertEquals("已清理 2 个旧版本。", sweptTwo.note)
         assertFalse(sweptTwo.noteWarn)
 
         // 失败：原话上屏不静默，失败色，闸照常归还（回执必落屏 = 闸必清）
         val failed = reduce(started, MarketViewModel.MarketUiEvent.SweepFinished(SweepOutcome.Failed("占用")))
         assertNull(failed.installingKey)
-        assertEquals("清扫没有成功：占用", failed.note)
+        assertEquals("清理失败：占用", failed.note)
         assertTrue(failed.noteWarn)
     }
 
@@ -1179,5 +1282,115 @@ class MarketViewModelTest {
         )
         val kojoOnly = reduce(both, MarketViewModel.MarketUiEvent.FilterChanged(MarketContract.KIND_KOJO))
         assertEquals(listOf("fav-kojo"), kojoOnly.groups.flatMap { it.rows }.map { it.entry.id })
+    }
+
+    // ------------------------------------------------ WORKSHOP-1：搜索 / 排序 / 已下载档
+
+    @Test
+    fun `WORKSHOP-1 搜索按名字作者编号且大小写不敏感`() {
+        val packs = listOf(
+            entry("alpha", name = "Alpha Pack"),
+            entry("beta", name = "Beta", author = "Someone"),
+            entry("gamma", name = "Gamma"),
+        )
+        val base = reduce(
+            MarketViewModel.initial("0.4.0"),
+            MarketViewModel.MarketUiEvent.LocalLoaded(snapshotOf(packs)),
+        )
+        fun ids(query: String) = reduce(base, MarketViewModel.MarketUiEvent.BrowseQueryChanged(query))
+            .groups.flatMap { it.rows }.map { it.entry.id }
+        assertEquals(listOf("alpha"), ids("alp"))
+        assertEquals(listOf("beta"), ids("some"))
+        assertEquals(listOf("gamma"), ids("GAM"))
+        assertEquals(listOf("alpha", "beta", "gamma"), ids("  "))
+    }
+
+    @Test
+    fun `WORKSHOP-1 体积排序按压缩包字节升序`() {
+        val packs = listOf(
+            entry("big", zipBytes = 300L),
+            entry("small", zipBytes = 100L),
+            entry("mid", zipBytes = 200L),
+        )
+        val base = reduce(
+            MarketViewModel.initial("0.4.0"),
+            MarketViewModel.MarketUiEvent.LocalLoaded(snapshotOf(packs)),
+        )
+        val sorted = reduce(
+            base,
+            MarketViewModel.MarketUiEvent.BrowseSortChanged(MarketViewModel.MarketBrowseSort.SIZE),
+        )
+        assertEquals(listOf("small", "mid", "big"), sorted.groups.flatMap { it.rows }.map { it.entry.id })
+    }
+
+    @Test
+    fun `WORKSHOP-1 热门排序无统计时回落名称序`() {
+        val packs = listOf(entry("zeta"), entry("alpha"))
+        val base = reduce(
+            MarketViewModel.initial("0.4.0"),
+            MarketViewModel.MarketUiEvent.LocalLoaded(snapshotOf(packs)),
+        )
+        val sorted = reduce(
+            base,
+            MarketViewModel.MarketUiEvent.BrowseSortChanged(MarketViewModel.MarketBrowseSort.DOWNLOADS),
+        )
+        assertEquals(listOf("alpha", "zeta"), sorted.groups.flatMap { it.rows }.map { it.entry.id })
+    }
+
+    @Test
+    fun `WORKSHOP-1 已下载档只留本机库里有这份的行`() {
+        val a = entry("downloaded")
+        val b = entry("remote")
+        val base = reduce(
+            MarketViewModel.initial("0.4.0"),
+            MarketViewModel.MarketUiEvent.LocalLoaded(
+                snapshotOf(
+                    packs = listOf(a, b),
+                    updates = mapOf(MarketViewModel.indexRowKey(a) to UpdateCheckState.Latest(null)),
+                ),
+            ),
+        )
+        val onlyLocal = reduce(base, MarketViewModel.MarketUiEvent.DownloadedOnlyChanged(true))
+        assertEquals(listOf("downloaded"), onlyLocal.groups.flatMap { it.rows }.map { it.entry.id })
+    }
+
+    @Test
+    fun `迟到的旧安装回执不许归还别人占着的闸`() {
+        val a = entry("alpha")
+        val b = entry("beta")
+        val keyA = MarketViewModel.indexRowKey(a)
+        val keyB = MarketViewModel.indexRowKey(b)
+        var state = reduce(
+            MarketViewModel.initial("0.4.0"),
+            MarketViewModel.MarketUiEvent.LocalLoaded(snapshotOf(listOf(a, b))),
+        )
+        // 资源包安装跨 Activity 重建的形态：旧线程的收口晚于新操作开场
+        state = reduce(state, MarketViewModel.MarketUiEvent.InstallStarted(keyB, "正在安装「beta」…"))
+        val stale = reduce(state, MarketViewModel.MarketUiEvent.InstallFinished(keyA, "「alpha」装好了", null))
+        assertEquals("旧回执不许放掉新操作的闸", keyB, stale.installingKey)
+        assertEquals("旧回执不许覆盖新操作的状态行", "正在安装「beta」…", stale.note)
+    }
+
+    @Test
+    fun `迟到的旧卸载回执不许关掉新开的确认框`() {
+        val a = entry("alpha")
+        val b = entry("beta")
+        val keyA = MarketViewModel.indexRowKey(a)
+        var state = reduce(
+            MarketViewModel.initial("0.4.0"),
+            MarketViewModel.MarketUiEvent.LocalLoaded(
+                snapshotOf(
+                    packs = listOf(a, b),
+                    installed = listOf(pack("beta", bytes = 100)),
+                ),
+            ),
+        )
+        val pendingRow = state.installedRows.single()
+        state = reduce(state, MarketViewModel.MarketUiEvent.UninstallConfirm(pendingRow))
+        val stale = reduce(
+            state,
+            MarketViewModel.MarketUiEvent.PackageUninstallFinished(keyA, "「alpha」已卸掉", null),
+        )
+        assertEquals("旧卸载回执不许把新确认框收掉", pendingRow, stale.pendingUninstall)
     }
 }

@@ -118,11 +118,18 @@ class ShellDesignSystemTest {
         "RailQuickMacroCard.kt",
         "ShellUi.kt",
         "market/MarketUi.kt",
+        // 工坊页自带页头/搜索清空按压态与换档淡入（WORKSHOP-1 落页时漏进观测集，2026-12-04 补）。
+        "market/WorkshopPage.kt",
+        // AI 对话设置卡用 ShellDisclosureSection（转场 API 进文件时漏同步，本闸抓到后补录）。
+        "AiChatSettingsCard.kt",
         "ui/EratwDialog.kt",
         "ui/design/ShellAlertDialog.kt",
         "ui/design/ShellDisclosure.kt",
+        // 图标按钮的按压叠色走 ShellPress（2026-12-04 图标体系立档时进集）。
+        "ui/design/ShellIcon.kt",
         "ui/design/ShellListItem.kt",
         "ui/design/ShellProgress.kt",
+        "ui/design/ShellRadioRow.kt",
         "ui/design/ShellStepper.kt",
         "ui/design/ShellVisibility.kt",
     )
@@ -617,6 +624,27 @@ class ShellDesignSystemTest {
         val disclosure = sourceOf("ui/design/ShellDisclosure.kt")
         assertTrue("揭示式分节必须存在", disclosure.contains("fun ShellDisclosureSection("))
         assertTrue("揭示标题行必须存在", disclosure.contains("fun ShellDisclosureHeader("))
+        assertTrue("揭示标题行的读屏展开态必须能播报", disclosure.contains("stateDescription"))
+        assertTrue("揭示标题行热区取 48dp 触控下限", disclosure.contains("heightIn(min = ShellSpace.TouchMin)"))
+    }
+
+    @Test
+    fun `单选行只有设计系统一份实现`() {
+        val row = sourceOf("ui/design/ShellRadioRow.kt")
+        assertTrue("共享单选行必须存在", row.contains("fun ShellRadioRow("))
+        assertTrue("整行热区必须取 48dp 触控下限", row.contains("heightIn(min = ShellSpace.TouchMin)"))
+        assertTrue("读屏必须报单选按钮角色", row.contains("role = Role.RadioButton"))
+        assertTrue("按压必须走 ShellPress 叠色（壳层关涟漪）", row.contains("ShellPress.tint"))
+        assertTrue("选中态必须压分区洗色", row.contains("ShellTint.wash("))
+        assertTrue("说明句不许省略裁切（长译文与系统大字要能折行）", !row.contains("maxLines"))
+        assertEquals(
+            "单选行不许再有第二份就地实现（设置页私版已并入共享件）",
+            0,
+            Regex("fun RadioChoiceRow\\(").findAll(shellApiSources()).count(),
+        )
+        val mirrors = shellApiFiles.filter { it != "ui/design/ShellRadioRow.kt" }
+            .filter { sourceOf(it).contains("fun ShellRadioRow(") }
+        assertTrue("ShellRadioRow 只许在设计系统定义（别处不许镜像一份：$mirrors）", mirrors.isEmpty())
     }
 
     @Test
@@ -681,6 +709,7 @@ class ShellDesignSystemTest {
             "TutorialBook.kt",
             "ui/design/ShellListItem.kt",
             "ui/design/ShellDisclosure.kt",
+            "ui/design/ShellRadioRow.kt",
             "ui/design/ShellStepper.kt",
             "ModHeirUi.kt",
             "ModManageUi.kt",

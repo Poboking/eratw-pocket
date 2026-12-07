@@ -75,7 +75,7 @@ class ModVersionReadoutTest {
         // 警告行自带两个数字，不再叠一行同数字的读数。
         assertNull(modVersionLine(zh, row))
         assertEquals(
-            "不兼容（需要 API v$declared，引擎 v${MOD_ENGINE_API_VERSION}）",
+            "版本不兼容（需要 API v$declared，当前引擎为 v${MOD_ENGINE_API_VERSION}）",
             modVersionIncompatibleLine(zh, row),
         )
         // 启用方向被挡、停用方向不受影响（marker 仍是唯一真源）。
@@ -84,7 +84,7 @@ class ModVersionReadoutTest {
         assertEquals(declared, blocked?.declaredApiVersion)
         assertNull(modVersionBlocksEnable(rows, "eratw.other"))
         assertEquals(
-            "无法启用：这个 Mod 需要 API v$declared，引擎只到 v${MOD_ENGINE_API_VERSION}。",
+            "无法启用：此 Mod 需要 API v$declared，当前引擎最高支持 v${MOD_ENGINE_API_VERSION}。",
             zh.modVersionEnableBlocked(declared, MOD_ENGINE_API_VERSION),
         )
     }
@@ -171,7 +171,7 @@ class ModVersionReadoutTest {
     fun `超长数值原样显示不截断`() {
         val max = Int.MAX_VALUE
         val row = rowOf(declaredApiVersion = max)
-        assertEquals("不兼容（需要 API v$max，引擎 v$MOD_ENGINE_API_VERSION）", modVersionIncompatibleLine(zh, row))
+        assertEquals("版本不兼容（需要 API v$max，当前引擎为 v$MOD_ENGINE_API_VERSION）", modVersionIncompatibleLine(zh, row))
         val gapRow = rowOf(dataVersionGap = ModDataVersionGap(stored = max, declared = 0))
         assertEquals(
             "API 版本 v$MOD_ENGINE_API_VERSION · 数据版本 v$max→v0",

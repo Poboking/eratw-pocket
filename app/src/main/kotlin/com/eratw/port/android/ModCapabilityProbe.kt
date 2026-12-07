@@ -10,7 +10,7 @@ import com.eratw.port.modapi.OuterRoundDomainProvider
  *
  * 壳层从此只问「谁有这个能力」，不问「哪个包实现了什么类」：家督继任、嵌套仲裁驱动、外轮域声明
  * 三件事分别走 [HeirSelectionCapable] / [OuterRoundDomainProvider]，于是 app 生产源集对业务 mod
- * 的包 0 import（构建期由 :mod-registry 的 implementation 依赖物理拦着）。
+ * 的包 0 import（构建期由 :himera-runtime 的 implementation 依赖物理拦着）。
  *
  * 全部函数按 packageId 字典序处理 ⇒ 同一装配得同一结果（不依赖 Map 迭代序）；纯过程、无状态
  * （铁律 4），只在 VM 线程的装配 / 页边界调用。

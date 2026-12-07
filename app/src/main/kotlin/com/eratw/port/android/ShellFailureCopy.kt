@@ -254,95 +254,90 @@ data class ShellFailureCopy(
             failureTitleStartup = "启动失败",
             failureTitleInGame = "游戏出错",
             failurePrefix = "启动失败：",
-            artifactRootLineFormat = "产物根: {0}",
+            artifactRootLineFormat = "文件所在目录：{0}",
             artifactCauseLine =
-                "随包 APK 正常不该走到这里：这一句就是原因（磁盘满 / assets 坏 / program 与 meta 不配对）。",
+                "正常安装的版本不应出现此问题。可能原因包括存储空间不足、应用资源损坏，或游戏数据不匹配。",
             artifactAdbLine =
-                "开发调试通道才需要 adb：tools/apkpack/push_game_data.ps1 -Dev 会把数据直推到上面那个目录。",
+                "只有开发调试时才需要使用 adb。开发者可通过调试脚本将游戏数据推送到上方目录。",
             noteBackToTitle =
-                "「回到标题」在原会话上复位后重进标题（不清存档、不重新装载）；「重试」关闭当前会话并重新装载。",
-            noteInGame = "重试会关闭当前会话并重新装载；存档在盘上，不会丢。",
-            noteLoad = "重试会关闭当前会话并重新装载；若反复失败请检查产物目录。",
+                "「回到标题」会在当前游戏会话中重置并返回标题画面，不会删除存档或重新装载游戏。「重试」会关闭当前会话，再重新装载游戏。",
+            noteInGame = "点击「重试」会关闭当前游戏并重新装载。存档已保存在手机中，不会因此丢失。",
+            noteLoad = "点击「重试」会关闭当前游戏并重新装载。如果反复失败，请检查游戏文件是否完整。",
             heapPreflightFormat =
-                "启动失败：内存不够，装不进这一版" +
-                    "（这台手机最多给游戏 {0} MB，这一版要 {1} MB，还差 {2} MB；" +
-                    "这次装载开始前已用 {3} MB）。" +
-                    "下面的「少占内存再试」会装得更慢、占得少一些，但这一版的需求比上限还大，" +
-                    "所以也可能还是装不下；最稳的是换一台内存更大的手机。",
+                "启动失败：手机可分配给游戏的内存不足，无法装入当前版本。设备最多可分配 {0} MB，当前版本需要 {1} MB，还差 {2} MB；本次装载前已使用 {3} MB。你可以尝试下方的「少占内存" +
+                    "再试」，它会用更长时间换取较低的内存占用，但当前版本仍可能超过设备上限。建议使用可分配更多内存的设备。",
             heapOomWhereFormat = "，停在「{0}」这一步",
-            oomDetailPrefixFormat = "；OOM 原话：{0}",
+            oomDetailPrefixFormat = "；内存不足时的原始报错：{0}",
             heapOomFormat =
-                "启动失败：内存不够，装到一半就断了" +
-                    "（最高用到 {0} MB / 这台手机最多给游戏 {1} MB{2}{3}）。" +
-                    "换一台内存更大的手机，或者点下面的「少占内存再试」再试一次 —— 它装得更慢、占得更少。",
-            consoleNotLaidOut = "控制台尚未布局，无法确定列宽",
-            unpackFailedFormat = "首启解包失败：{0}",
+                "启动失败：装载过程中内存不足，游戏未能启动（最高使用 {0} MB / 设备可分配上限 {1} MB{2}{3}）。可以换用内存更充足的设备，或点击下方「少占内存再试」。后者装载速度较慢，但占" +
+                    "用内存更少。",
+            consoleNotLaidOut = "游戏画面尚未完成布局，暂时无法确定每行可显示的列数。",
+            unpackFailedFormat = "首次解压游戏文件失败：{0}",
             engineStampInvalidFormat =
-                "启动失败：引擎档印章无效（{0}）。请重新安装官方安装包；若仍失败请把这句话反馈给开发者。",
-            scriptAbortFormat = "脚本错误中止本回合：{0}",
-            stateMachineHaltFormat = "系统状态机停在 {0}：{1}（{2}）",
-            stateMachineUnknownBlocker = "未知阻塞",
-            stateMachineNoEvidence = "无证据",
-            backToTitleFailedFormat = "回到标题失败：{0}",
+                "启动失败：引擎文件校验不通过（{0}）。请重新安装官方安装包；如果仍然失败，请将此提示反馈给开发者。",
+            scriptAbortFormat = "脚本错误，当前回合已中止：{0}",
+            stateMachineHaltFormat = "游戏运行流程停在 {0}：{1}（{2}）",
+            stateMachineUnknownBlocker = "无法确定阻塞原因",
+            stateMachineNoEvidence = "没有找到相关记录",
+            backToTitleFailedFormat = "无法返回标题画面：{0}",
             scriptLocationLineFormat = "行{0}",
             scriptLocationWrapFormat = "（{0}）",
             staleSessionHeapFormat =
-                "启动失败：上一局的内存还没释放（已用 {0} MiB / 上限 {1} MiB）。" +
-                    "点下面的「重启应用」—— 它会结束本进程并由系统立刻拉回来，存档在盘上，不会丢。",
-            missingArtifactsFormat = "缺少 {0} 下的 {1} / {2}",
+                "启动失败：上一局占用的内存尚未释放（已使用 {0} MiB / 上限 {1} MiB）。请点击下方「重启应用」。应用会由系统重新启动，存档仍保存在手机中，不会丢失。",
+            missingArtifactsFormat = "缺少目录 {0} 中的文件 {1} / {2}",
             artifactDirsSeparator = " 或 ",
-            restartingLine = "正在按新配置重启游戏…",
-            restartFailedFormat = "重启失败：{0}{1}。存档在盘上，不会丢失；可先重试，若仍然失败请结束应用后重开。",
+            restartingLine = "正在按新设置重新启动游戏…",
+            restartFailedFormat = "重新启动失败：{0}{1}。存档仍保存在手机中，不会丢失。请先重试；如果仍然失败，请完全退出应用后再打开。",
             detailSeparator = "：",
-            oldSessionWaiting = "上一局还在收尾（脚本正跑一条长链，等它到输入点）…",
+            oldSessionWaiting = "上一局游戏仍在结束过程中（脚本还没有运行到等待输入的位置），请稍候…",
             restartStuckFormat =
-                "上一局在 {0} 秒内没跑到输入点，为避免两份程序同时占堆已停止重启（存档已在盘上，不会丢）。",
-            restartStuckLabel = "重启停止",
-            checkingApkLine = "正在检查 APK 随包数据…",
+                "上一局在 {0} 秒内仍未进入等待输入状态。为避免同时运行两个游戏进程，已取消重启；存档已经保存在手机中，不会丢失。",
+            restartStuckLabel = "已停止重启",
+            checkingApkLine = "正在检查安装包内的游戏文件…",
             checkingDataLine = "正在检查游戏数据…",
-            unpackingApkLine = "正在解包 APK 随包资源（立绘与音效一起）…",
-            unpackingDataLine = "正在解包游戏资源…",
-            loadingGameLine = "正在装载游戏内容…",
-            progressUnpackedFormat = "已解包 {0}/{1} 条（{2}）",
-            progressLandedFormat = "已落盘：{0}",
-            progressCounting = "正在盘点随包数据…",
-            loadPhaseProgramLine = "正在装载脚本与资源…",
-            loadPhaseMetaLine = "正在读取游戏数据…",
-            loadPhaseSessionLine = "正在准备游戏会话…",
+            unpackingApkLine = "正在解压安装包内的资源（立绘和音效）…",
+            unpackingDataLine = "正在解压游戏资源…",
+            loadingGameLine = "正在载入游戏内容…",
+            progressUnpackedFormat = "已解压 {0}/{1} 项（{2}）",
+            progressLandedFormat = "已保存：{0}",
+            progressCounting = "正在检查安装包内的文件…",
+            loadPhaseProgramLine = "正在载入脚本和资源…",
+            loadPhaseMetaLine = "正在读取游戏资料…",
+            loadPhaseSessionLine = "正在准备游戏…",
             loadPhaseStartingLine = "正在启动游戏…",
-            inventoryNone = "(没有随包条目)",
-            inventorySummaryFormat = "{0} 个条目 / {1} MiB",
-            finalTitleLagFormat = "落盘 {0} 追不上 APK 随包 {1}：随包缺件或条目被压缩",
-            finalTitleCachedFormat = "随包数据已就位（本次启动命中已解包目录，{0}），正在装载 erbc.v1…",
-            finalTitleUnpackedFormat = "解包完成 {0}，正在装载 erbc.v1（program.erbc + program.meta）…",
-            spaceShortFormat = "启动失败：存储空间不足，还需写入 {0} MiB，请清理存储后重试。",
-            startupFaultFormat = "启动失败：{0}{1}。存档在盘上，不会丢失；可先重试，若仍然失败请把这句话反馈给开发者。",
-            hintNotRunning = "游戏未运行，无法提交",
+            inventoryNone = "（安装包中没有可用文件）",
+            inventorySummaryFormat = "{0} 项 · 共 {1} MiB",
+            finalTitleLagFormat = "本机已保存 {0} 项，但安装包中有 {1} 项：可能是安装包缺少文件，或部分文件采用了压缩格式。",
+            finalTitleCachedFormat = "游戏文件已准备好（使用本机已有文件，{0}），正在载入游戏脚本…",
+            finalTitleUnpackedFormat = "文件解压完成（{0}），正在载入游戏脚本…",
+            spaceShortFormat = "启动失败：手机存储空间不足，还需要 {0} MiB。请清理空间后重试。",
+            startupFaultFormat = "启动失败：{0}{1}。存档保存在手机中，不会丢失。请先重试；如果仍然失败，请将此提示反馈给开发者。",
+            hintNotRunning = "游戏当前没有运行，无法提交输入。",
             displaySizeDialogTitle = "显示设置已更改",
             displaySizeDialogBody =
-                "字号、列数、画面左右留白与「窗口宽窄变化时重新排版」都要重开一局才生效。现在重开吗？未存档的进度会丢失。",
+                "字号、每行列数、画面留白和窗口变化时的自动排版，都需要重新开始一局游戏才能生效。现在重新开始吗？尚未保存的游戏进度会丢失。",
             orientationDialogTitle = "屏幕方向已更改",
             orientationPortrait = "竖屏",
             orientationLandscape = "横屏",
-            orientationDialogBodyFormat = "已切到{0}。方向要重开游戏才生效，现在重开吗？未存档的进度会丢失。",
+            orientationDialogBodyFormat = "屏幕方向已切换为{0}。需要重新开始游戏才能生效。现在重启吗？尚未保存的游戏进度会丢失。",
             restoreDefaultsDialogTitle = "设置已恢复默认",
             restoreDefaultsDialogBody =
-                "恢复的设置已写入磁盘，其中字号、显示档位等要重开一局才生效。现在重开吗？未存档的进度会丢失。",
+                "默认设置已保存。字号和显示大小等项目需要重新开始一局游戏才能生效。现在重启吗？尚未保存的游戏进度会丢失。",
             modChangedDialogTitle = "Mod 已变更",
             modChangedDialogBody =
-                "Mod 的启用状态或内容已变更，要重开一局才生效。现在重开吗？未存档的进度会丢失。",
+                "Mod 的启用状态或内容已经改变，需要重新开始一局游戏才能生效。现在重启吗？尚未保存的游戏进度会丢失。",
             dialogRestartNow = "现在重开",
             dialogApplyNextLaunch = "下次启动生效",
             toastNoReportFile = "没有可用的报告文件",
-            toastCopyFailed = "复制失败，请改用「分享报告」",
-            toastCopyOk = "报错报告已复制，粘贴发给开发者即可",
-            toastSharePanelFailed = "分享面板启动失败，请改用「复制报告」",
-            toastNoShareEntry = "没有可用的分享入口，请改用「复制报告」",
+            toastCopyFailed = "复制失败，请改用「分享报告」。",
+            toastCopyOk = "错误报告已复制，可以粘贴给开发者。",
+            toastSharePanelFailed = "无法打开分享面板，请改用「复制报告」。",
+            toastNoShareEntry = "当前没有可用的分享方式，请改用「复制报告」。",
             shareChooserTitle = "分享 eratw 错误报告",
-            bootstrapTitleLine = "启动失败：游戏界面无法初始化。\n\n",
+            bootstrapTitleLine = "启动失败：游戏界面无法正常显示。\n\n",
             bootstrapNoMessage = "（无消息）",
-            bootstrapReassure = "存档都在存储卡上，不会丢失。\n\n",
-            bootstrapInstruction = "请先点下面的「重启应用」；若仍然停在这一屏，把这段文字截图发给开发者即可定位。",
+            bootstrapReassure = "存档保存在手机中，不会丢失。\n\n",
+            bootstrapInstruction = "请先点击下方的「重启应用」。如果重启后仍停留在此页面，请截图并将这段提示发给开发者，方便排查。",
             bootstrapRestartButton = "重启应用",
             versionLineFormat = "版本 {0}（build {1}）",
         )
@@ -353,10 +348,10 @@ data class ShellFailureCopy(
             failureTitleStartup = "Startup failed",
             failureTitleInGame = "Game error",
             failurePrefix = "Startup failed: ",
-            artifactRootLineFormat = "Artifact root: {0}",
+            artifactRootLineFormat = "File location: {0}",
             artifactCauseLine =
-                "The bundled APK should never reach this point: this sentence is the cause " +
-                    "(disk full / broken assets / program and meta not paired).",
+                "A normally installed version should never hit this. Possible causes: not enough " +
+                    "free storage, damaged app resources, or game data that does not match.",
             artifactAdbLine =
                 "adb is only needed on the development channel: tools/apkpack/push_game_data.ps1 -Dev " +
                     "pushes the data straight into the directory above.",
@@ -364,8 +359,8 @@ data class ShellFailureCopy(
                 "\"Back to title\" resets on the original session and re-enters the title " +
                     "(saves are kept, nothing is reloaded); \"Retry\" closes the current session and loads again.",
             noteInGame = "Retry closes the current session and loads again; saves are on disk and are not lost.",
-            noteLoad = "Retry closes the current session and loads again; if it keeps failing, " +
-                "check the artifact directory.",
+            noteLoad = "Retry closes the current game and loads it again; if it keeps failing, " +
+                "check that the game files are complete.",
             heapPreflightFormat =
                 "Startup failed: not enough memory to load this version " +
                     "(this phone allows the game at most {0} MB, this version needs {1} MB, " +
@@ -373,20 +368,22 @@ data class ShellFailureCopy(
                     "\"Use less memory and retry\" below loads slower and uses less, but this version needs " +
                     "more than the limit, so it may still fail; the surest fix is a phone with more memory.",
             heapOomWhereFormat = ", stopped at the \"{0}\" step",
-            oomDetailPrefixFormat = "; OOM said: {0}",
+            oomDetailPrefixFormat = "; what the out-of-memory error said: {0}",
             heapOomFormat =
                 "Startup failed: not enough memory, it broke partway through loading " +
                     "(peak {0} MB / this phone allows the game at most {1} MB{2}{3}). " +
                     "Switch to a phone with more memory, or tap \"Use less memory and retry\" below to try once " +
                     "more - it loads slower and uses less.",
-            consoleNotLaidOut = "The console is not laid out yet; column width cannot be determined",
+            consoleNotLaidOut =
+                "The game screen has not finished laying out, so the number of columns per line " +
+                    "cannot be worked out yet",
             unpackFailedFormat = "first-launch unpacking failed: {0}",
             engineStampInvalidFormat =
                 "Startup failed: the engine profile stamp is invalid ({0}). " +
                     "Please reinstall the official package; if it still fails, report this sentence to the developer.",
             scriptAbortFormat = "A script error ended this turn: {0}",
             stateMachineHaltFormat = "The system state machine stopped at {0}: {1} ({2})",
-            stateMachineUnknownBlocker = "unknown blocker",
+            stateMachineUnknownBlocker = "cannot tell what is blocking it",
             stateMachineNoEvidence = "no evidence",
             backToTitleFailedFormat = "Returning to the title failed: {0}",
             scriptLocationLineFormat = "line {0}",
@@ -405,9 +402,9 @@ data class ShellFailureCopy(
                 "The previous session is still winding down (a script is running a long chain; " +
                     "waiting for it to reach an input point)...",
             restartStuckFormat =
-                "The previous session did not reach an input point within {0} seconds; the restart was stopped " +
-                    "to keep two programs from occupying memory at once (saves are already on disk, " +
-                    "nothing is lost).",
+                "The previous session did not reach an input point within {0} seconds; to avoid " +
+                    "running two game processes at once, the restart was cancelled (saves are " +
+                    "already on disk and are not lost).",
             restartStuckLabel = "Restart stopped",
             checkingApkLine = "Checking bundled APK data...",
             checkingDataLine = "Checking game data...",
@@ -423,11 +420,13 @@ data class ShellFailureCopy(
             loadPhaseStartingLine = "Starting the game...",
             inventoryNone = "(no bundled entries)",
             inventorySummaryFormat = "{0} entries / {1} MiB",
-            finalTitleLagFormat = "On disk {0} lags the bundled APK {1}: entries are missing or compressed",
+            finalTitleLagFormat =
+                "Saved {0} files on this device, but the bundled APK has {1}: the APK may be " +
+                    "missing files, or some of them are stored compressed",
             finalTitleCachedFormat =
-                "Bundled data is in place (this launch hit the already-unpacked directory, {0}); " +
-                    "loading erbc.v1...",
-            finalTitleUnpackedFormat = "Unpacking finished {0}; loading erbc.v1 (program.erbc + program.meta)...",
+                "The game files are ready (this launch reuses files already on this device, {0}); " +
+                    "loading the game scripts...",
+            finalTitleUnpackedFormat = "Unpacking finished ({0}); loading the game scripts...",
             spaceShortFormat = "Startup failed: not enough storage, {0} MiB more to write; free up space and retry.",
             startupFaultFormat = "Startup failed: {0}{1}. Saves are on disk and are not lost; try again first, " +
                 "and if it still fails, please report this sentence to the developer.",
@@ -460,7 +459,7 @@ data class ShellFailureCopy(
             shareChooserTitle = "Share eratw error report",
             bootstrapTitleLine = "Startup failed: the game UI could not initialize.\n\n",
             bootstrapNoMessage = "(no message)",
-            bootstrapReassure = "Your saves are all on the storage card and cannot be lost.\n\n",
+            bootstrapReassure = "Your saves are kept on this phone and will not be lost.\n\n",
             bootstrapInstruction = "Tap \"Restart app\" below first; if it still stops on this screen, " +
                 "screenshot this text and send it to the developer to pinpoint the cause.",
             bootstrapRestartButton = "Restart app",
@@ -473,10 +472,10 @@ data class ShellFailureCopy(
             failureTitleStartup = "起動に失敗しました",
             failureTitleInGame = "ゲームエラー",
             failurePrefix = "起動に失敗しました：",
-            artifactRootLineFormat = "成果物ルート: {0}",
+            artifactRootLineFormat = "ファイルのあるディレクトリ: {0}",
             artifactCauseLine =
-                "同梱 APK でここに来るはずはありません：この一文が原因です" +
-                    "（ディスク満杯 / assets 破損 / program と meta の不整合）。",
+                "正常にインストールできた環境では起きないはずの問題です。考えられる原因は、" +
+                    "空き容量の不足、アプリのリソースの破損、ゲームデータの不一致です。",
             artifactAdbLine =
                 "adb が必要なのは開発経路だけです：tools/apkpack/push_game_data.ps1 -Dev で" +
                     "上のディレクトリへ直接データを送れます。",
@@ -484,8 +483,8 @@ data class ShellFailureCopy(
                 "「タイトルへ戻る」は元のセッションのまま復位してタイトルへ戻ります（セーブは消えず、" +
                     "再読み込みもしません）；「再試行」は現在のセッションを閉じて再読み込みします。",
             noteInGame = "再試行すると現在のセッションを閉じて再読み込みします；セーブはディスク上にあり、消えません。",
-            noteLoad = "再試行すると現在のセッションを閉じて再読み込みします；繰り返し失敗する場合は" +
-                "成果物ディレクトリを確認してください。",
+            noteLoad = "再試行すると現在のゲームを閉じて再読み込みします；繰り返し失敗する場合は" +
+                "ゲームのファイルが揃っているかを確認してください。",
             heapPreflightFormat =
                 "起動に失敗しました：メモリが足りず、この版を読み込めません" +
                     "（この端末はゲームに最大 {0} MB、この版は {1} MB 必要で、あと {2} MB 足りません；" +
@@ -494,20 +493,20 @@ data class ShellFailureCopy(
                     "上限を超えているため、それでも読み込めないことがあります；最も確実なのは、" +
                     "より大容量メモリの端末に変えることです。",
             heapOomWhereFormat = "、「{0}」の段階で停止",
-            oomDetailPrefixFormat = "；OOM の原話：{0}",
+            oomDetailPrefixFormat = "；メモリ不足時のエラー原文：{0}",
             heapOomFormat =
                 "起動に失敗しました：メモリが足りず、読み込みの途中で切れました" +
                     "（最高 {0} MB / この端末はゲームに最大 {1} MB{2}{3}）。" +
                     "より大容量メモリの端末に変えるか、下の「省メモリで再試行」でもう一度お試しください —— " +
                     "より遅く、より少ないメモリで読み込みます。",
-            consoleNotLaidOut = "コンソールがまだレイアウトされておらず、列幅を確定できません",
+            consoleNotLaidOut = "ゲーム画面のレイアウトがまだ完了していないため、1行に表示できる列数を確定できません",
             unpackFailedFormat = "初回展開に失敗しました：{0}",
             engineStampInvalidFormat =
                 "起動に失敗しました：エンジン構成の印章が無効です（{0}）。公式パッケージを" +
                     "再インストールしてください。それでも失敗する場合はこの文を開発者へお知らせください。",
             scriptAbortFormat = "スクリプトエラーでこのターンを中断しました：{0}",
             stateMachineHaltFormat = "システム状態機械が {0} で停止しました：{1}（{2}）",
-            stateMachineUnknownBlocker = "未知のブロッカー",
+            stateMachineUnknownBlocker = "ブロックの原因を特定できません",
             stateMachineNoEvidence = "証拠なし",
             backToTitleFailedFormat = "タイトルへの復帰に失敗しました：{0}",
             scriptLocationLineFormat = "{0} 行目",
@@ -525,11 +524,11 @@ data class ShellFailureCopy(
                     "それでも失敗する場合はアプリを終了して開き直してください。",
             detailSeparator = "：",
             oldSessionWaiting =
-                "前のセッションがまだ収尾中です（スクリプトが長い連鎖を実行中。" +
-                    "入力地点に届くのを待っています）…",
+                "前のセッションはまだ終了処理中です（スクリプトが長い連鎖を実行中で、" +
+                    "入力待ちの地点に届くのを待っています）…",
             restartStuckFormat =
-                "前のセッションが {0} 秒以内に入力地点に届きませんでした。2つのプログラムが同時に" +
-                    "メモリを占めるのを避けるため再起動を停止しました（セーブはディスク上にあり、消えません）。",
+                "前のセッションが {0} 秒以内に入力待ちの地点に届きませんでした。2つのゲームプロセスが" +
+                    "同時に動かないよう、再起動を取り消しました（セーブはディスク上にあり、消えません）。",
             restartStuckLabel = "再起動を停止",
             checkingApkLine = "APK 同梱データを確認しています…",
             checkingDataLine = "ゲームデータを確認しています…",
@@ -545,11 +544,13 @@ data class ShellFailureCopy(
             loadPhaseStartingLine = "ゲームを起動しています…",
             inventoryNone = "（同梱エントリなし）",
             inventorySummaryFormat = "{0} 件 / {1} MiB",
-            finalTitleLagFormat = "書き込み {0} が APK 同梱 {1} に追いつきません：同梱欠けか圧縮エントリです",
+            finalTitleLagFormat =
+                "端末への書き込みは {0} 件ですが、APK 同梱には {1} 件あります：同梱ファイルが" +
+                    "欠けているか、一部が圧縮形式の可能性があります",
             finalTitleCachedFormat =
-                "同梱データは既に揃っています（今回の起動は展開済みディレクトリを命中、{0}）。" +
-                    "erbc.v1 を読み込んでいます…",
-            finalTitleUnpackedFormat = "展開完了 {0}。erbc.v1（program.erbc + program.meta）を読み込んでいます…",
+                "ゲームのファイルは揃っています（今回の起動は端末にある既存ファイルを使用、{0}）。" +
+                    "ゲームスクリプトを読み込んでいます…",
+            finalTitleUnpackedFormat = "展開が完了しました（{0}）。ゲームスクリプトを読み込んでいます…",
             spaceShortFormat =
                 "起動に失敗しました：ストレージ空き容量が足りず、あと {0} MiB 書き込みが必要です。" +
                     "ストレージを整理してから再試行してください。",
@@ -585,7 +586,7 @@ data class ShellFailureCopy(
             shareChooserTitle = "eratw エラー報告を共有",
             bootstrapTitleLine = "起動に失敗しました：ゲーム画面を初期化できません。\n\n",
             bootstrapNoMessage = "（メッセージなし）",
-            bootstrapReassure = "セーブデータはすべてストレージカード上にあり、失われることはありません。\n\n",
+            bootstrapReassure = "セーブデータは端末に保存されているため、失われることはありません。\n\n",
             bootstrapInstruction = "まず下の「アプリを再起動」をタップしてください。それでもこの画面のままなら、" +
                 "この文章をスクリーンショットして開発者に送れば原因を特定できます。",
             bootstrapRestartButton = "アプリを再起動",

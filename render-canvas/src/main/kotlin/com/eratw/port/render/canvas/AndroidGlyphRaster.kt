@@ -16,7 +16,8 @@ import com.eratw.port.render.glyph.RasterizedGlyph
  * GlyphRaster 的 Android 实现（CONTRACT-MODERN-R11-T4B S3）：Typeface.create 加 Paint 逐字形出图。
  *
  * 四契约：
- * 不抛 —— 整条路径包 try，平台字体栈不可用一律折成这一跳没有字形（FontFactory.cs:52-54）；
+ * 普通异常不抛 —— 整条路径包 try，平台字体栈不可用一律折成这一跳没有字形
+ * （FontFactory.cs:52-54）；`Error`（OOM / StackOverflowError）按项目 Error 纪律原样上抛；
  * 族名大小写敏感 —— 覆盖表按精确字符串键查（序号口径，GlyphRaster 契约 2）；
  * 确定性 —— 同入参不读时间、不读随机、不回写共享字体状态；
  * 字号入键 —— CellMetrics 与 textSize 都吃 sizePx，不把字号吞掉。
@@ -42,7 +43,10 @@ class AndroidGlyphRaster(
     override fun rasterize(fontName: String, styleMask: Int, codePoint: Int, sizePx: Int): RasterizedGlyph? =
         try {
             rasterizeUnsafe(fontName, styleMask, codePoint, sizePx)
-        } catch (ignored: Throwable) {
+        } catch (ignored: Exception) {
+            // 只把「普通异常」折成这一跳没有字形（FontFactory.cs:52-54 的 catch 同档）。
+            // Error（OOM / StackOverflowError）不许在这里被吞成透明缺字：GlyphCache 侧同样
+            // 只捕 Exception，最终交给崩溃处理面（R09，与整条渲染链的 Error 纪律同口径）。
             null
         }
 

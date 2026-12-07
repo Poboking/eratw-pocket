@@ -157,7 +157,7 @@ class ModDx3ResourcePackTest {
 
         assertEquals(
             "纯资源包详情应走载体模板（ZH）",
-            "纯资源包导入成功：$manifestName（1 条资源）",
+            "素材包导入成功：$manifestName（1 项素材）",
             detail.successDetailText(ModImportCopy.ZH),
         )
         assertTrue(
@@ -168,13 +168,13 @@ class ModDx3ResourcePackTest {
             "JA 载体详情：${detail.successDetailText(ModImportCopy.JA)}",
             detail.successDetailText(ModImportCopy.JA).contains("リソースのみパック"),
         )
-        assertEquals("资源 N 条行应上屏", "资源 1 条", detail.resourceSummaryLine(ModImportCopy.ZH))
+        assertEquals("资源 N 条行应上屏", "素材共 1 项", detail.resourceSummaryLine(ModImportCopy.ZH))
 
         // 普通口上包（assetPackOnly=false）详情仍走既有模板（逐字不变，护住旧用例）。
         val ordinary = ImportedPatchDetail("p.erbm", 2, 7, "B_HELLO", emptyList(), emptyList())
         assertEquals(
             "普通包详情不变",
-            "导入成功：p.erbm（2 个函数 / 7 条指令，入口 B_HELLO）",
+            "导入成功：p.erbm（2 个函数 / 7 条指令，入口：B_HELLO）",
             ordinary.successDetailText(ModImportCopy.ZH),
         )
     }
@@ -244,7 +244,7 @@ class ModDx3ResourcePackTest {
         assertEquals(ModImportFailureKind.STORAGE, failedOutcome.kind)
         assertTrue(
             "旧拒导文案逐字：${failedOutcome.message}",
-            failedOutcome.message.contains("口上 zip 里没有可导入的 .ERB/.ERH 条目"),
+            failedOutcome.message.contains("口上压缩包中没有可导入的口上源文件"),
         )
         assertFalse("拒导不落任何产物", rt2(tmp).let { it.isDirectory && it.listFiles()?.isNotEmpty() == true })
     }
@@ -259,11 +259,11 @@ class ModDx3ResourcePackTest {
         val controller = controllerIn(tmp)
         val emptyPack = failed(controller.import(listOf(PickedModFile("empty.zip", zipOf("readme.txt" to "x".toByteArray())))))
         assertEquals(ModImportFailureKind.STORAGE, emptyPack.kind)
-        assertTrue(emptyPack.message.contains("口上 zip 里没有可导入的 .ERB/.ERH 条目"))
+        assertTrue(emptyPack.message.contains("口上压缩包中没有可导入的口上源文件"))
 
         val assetPack = failed(controller.import(listOf(PickedModFile("bg.zip", zipOf("resources/x.webp" to ByteArray(3))))))
         assertEquals(ModImportFailureKind.STORAGE, assetPack.kind)
-        assertTrue("素材包仍指路素材导入卡", assetPack.message.contains("这看起来是素材包，请到素材导入"))
+        assertTrue("素材包仍指路素材导入卡", assetPack.message.contains("这个压缩包看起来是素材包，请前往素材导入页面处理"))
     }
 
     @Test
@@ -276,7 +276,7 @@ class ModDx3ResourcePackTest {
         )
         val f1 = failed(controller.import(listOf(PickedModFile("badschema.zip", badSchema))))
         assertEquals(ModImportFailureKind.STORAGE, f1.kind)
-        assertTrue(f1.message.contains("口上 zip 里没有可导入的 .ERB/.ERH 条目"))
+        assertTrue(f1.message.contains("口上压缩包中没有可导入的口上源文件"))
 
         // 自述包名非法（含大写与斜杠）⇒ parsePackMeta 不采信 packageId ⇒ 不认载体。
         val badId = zipOf(
@@ -285,7 +285,7 @@ class ModDx3ResourcePackTest {
         )
         val f2 = failed(controller.import(listOf(PickedModFile("badid.zip", badId))))
         assertEquals(ModImportFailureKind.STORAGE, f2.kind)
-        assertTrue(f2.message.contains("口上 zip 里没有可导入的 .ERB/.ERH 条目"))
+        assertTrue(f2.message.contains("口上压缩包中没有可导入的口上源文件"))
     }
 
     @Test
@@ -301,7 +301,7 @@ class ModDx3ResourcePackTest {
         )
         val f1 = failed(controller.import(listOf(PickedModFile("traversal.zip", traversal))))
         assertEquals(ModImportFailureKind.STORAGE, f1.kind)
-        assertTrue("穿越包维持旧失败面：${f1.message}", f1.message.contains("口上 zip 里没有可导入的 .ERB/.ERH 条目"))
+        assertTrue("穿越包维持旧失败面：${f1.message}", f1.message.contains("口上压缩包中没有可导入的口上源文件"))
         assertFalse("失败不落 manifest", rt2(tmp).listFiles()?.any { it.name.endsWith(".manifest") } == true)
 
         // 单文件超 4 MiB ⇒ 整面拒绝（既有资源面闸）⇒ fail-closed。

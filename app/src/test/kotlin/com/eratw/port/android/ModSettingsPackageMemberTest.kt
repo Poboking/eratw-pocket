@@ -345,8 +345,8 @@ class ModSettingsPackageMemberTest {
         val candidates = listOf(
             File(dir, "app/src/main/kotlin/com/eratw/port/android/$name"),
             File(dir, "src/main/kotlin/com/eratw/port/android/$name"),
-            File(dir, "mod-host/src/main/kotlin/com/eratw/port/android/$name"),
-            File(dir, "../mod-host/src/main/kotlin/com/eratw/port/android/$name"),
+            File(dir, "himera-runtime/src/main/kotlin/com/eratw/port/android/$name"),
+            File(dir, "../himera-runtime/src/main/kotlin/com/eratw/port/android/$name"),
         )
         val file = candidates.firstOrNull { it.isFile }
             ?: error("找不到 $name（${candidates.joinToString { it.path }}）")

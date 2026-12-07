@@ -20,7 +20,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.eratw.port.android.ui.EratwInk
 
 /**
  * 数字步进器 `− [N] +`（2026-11-26 第三轮，从快捷宏卡提级）。
@@ -36,6 +35,11 @@ import com.eratw.port.android.ui.EratwInk
  * ## 状态
  * 三档都给：可点（正文色）、到边界（灰化 + 不可点）、按压（系统 ripple）。左右两侧独立判定，
  * `−` 到下限时只有它灰，`+` 仍然可点。
+ *
+ * ## 令牌（SKIN-1 L1）
+ * 颜色 / 字阶 / 形状 / 发丝线全部从 [ShellTokenSet] 取，只经 [currentShellTokens] 读一处
+ * （没人提供令牌集时 = [DefaultShellTokenSet] = 改造前那批值，像素不变）。这里刻意**不加**
+ * 显式 tokens 参数：调用方已经在同一棵主题子树里，多一个参数只会多一种「传错一套值」的写法。
  */
 @Composable
 fun ShellStepper(
@@ -45,35 +49,42 @@ fun ShellStepper(
     onChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val tokens = currentShellTokens()
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(STEPPER_GAP),
     ) {
-        StepperKey(symbol = "−", enabled = value > min, onClick = {
-            onChange((value - 1).coerceAtLeast(min))
-        })
+        StepperKey(
+            symbol = "−",
+            enabled = value > min,
+            tokens = tokens,
+            onClick = { onChange((value - 1).coerceAtLeast(min)) },
+        )
         Text(
             text = value.toString(),
-            color = EratwInk.text(),
-            style = ShellType.Tab,
+            color = tokens.colors.text,
+            style = tokens.type.tab,
             textAlign = TextAlign.Center,
             modifier = Modifier.widthIn(min = STEPPER_VALUE_WIDTH),
         )
-        StepperKey(symbol = "+", enabled = value < max, onClick = {
-            onChange((value + 1).coerceAtMost(max))
-        })
+        StepperKey(
+            symbol = "+",
+            enabled = value < max,
+            tokens = tokens,
+            onClick = { onChange((value + 1).coerceAtMost(max)) },
+        )
     }
 }
 
 /** 单颗 `−` / `+`：48dp 热区 + 32dp 视觉块；按压在**方块内**压一档（不是整块 48dp 都染色）。 */
 @Composable
-private fun StepperKey(symbol: String, enabled: Boolean, onClick: () -> Unit) {
+private fun StepperKey(symbol: String, enabled: Boolean, tokens: ShellTokenSet, onClick: () -> Unit) {
     val pressSource = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
             .minimumInteractiveComponentSize()
-            .clip(ShellShape.Chip)
+            .clip(tokens.shape.chip)
             .clickable(
                 enabled = enabled,
                 interactionSource = pressSource,
@@ -83,18 +94,18 @@ private fun StepperKey(symbol: String, enabled: Boolean, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            shape = ShellShape.Chip,
-            color = EratwInk.panelAlt(),
-            border = BorderStroke(1.dp, EratwInk.border()),
+            shape = tokens.shape.chip,
+            color = tokens.colors.surfaceAlt,
+            border = BorderStroke(tokens.space.hairline, tokens.colors.border),
         ) {
             Text(
                 text = symbol,
                 // 到边界的那一侧压到 35%：不是隐掉（隐掉会让人以为按钮坏了），是「按了也不会变」。
-                color = if (enabled) EratwInk.text() else EratwInk.textMuted().copy(alpha = 0.35f),
-                style = ShellType.Tab,
+                color = if (enabled) tokens.colors.text else tokens.colors.textMuted.copy(alpha = 0.35f),
+                style = tokens.type.tab,
                 modifier = Modifier
                     .background(
-                        if (enabled) ShellPress.tint(pressSource, EratwInk.text()) else Color.Transparent,
+                        if (enabled) ShellPress.tint(pressSource, tokens.colors.text) else Color.Transparent,
                     )
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             )

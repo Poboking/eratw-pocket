@@ -24,7 +24,9 @@ import org.junit.Test
  * 1. `ModContext.kt` 新增 `val` 属性而 [ModContextFaceAuditFixture.AUTHOR_FACES] 没跟上 ⇒
  *    [faceDiff] 非空 ⇒ 红（新增作者面必须同步进表并补真装配探针）；
  * 2. 表里多写一个源码不存在的面 ⇒ 同样红；
- * 3. 真装配下 24 个 getter 全部可调（零 `UnsupportedOperationException`）是本审计的结论；
+ * 3. 真装配下**全部** getter 可调（零 `UnsupportedOperationException`）是本审计的结论——
+ *    条数不写死：真源与表的双向差集为空时，「全部」本身已经是确定集合，再写一个数字只会
+ *    在每次 surface 升级时变成第五处要改的地方（v24→v25→v26 连续踩过三次）；
  * 4. 反向证明：把 `newHost` 换成缺 settings/resources/audio/timing/decisionPipeline 注入的
  *    裸宿主后，恰好这五面变 FAIL_CLOSED，而 strings/services 仍 WIRED——证明探针能抓住
  *    「attach 少写一行注入」的回归。
@@ -36,7 +38,11 @@ class ModContextFaceGateTest {
     @Test
     fun `表与真源 ModContext_kt 双向差集为空`() {
         val source = ModContextFaceAuditFixture.sourceFaceNames()
-        assertEquals("ModContext.kt 真源属性数", ModContextFaceAuditFixture.FACE_COUNT, source.size)
+        assertEquals(
+            "AUTHOR_FACES 不许有重复项（列表比集合长即重复，重复项会让 set 差集看不见）",
+            ModContextFaceAuditFixture.AUTHOR_FACES.size,
+            faces.size,
+        )
         assertEquals(
             "源码新增作者面必须同步进 AUTHOR_FACES 并补真装配探针",
             emptySet<String>(),
@@ -47,16 +53,15 @@ class ModContextFaceGateTest {
     @Test
     fun `表与编译产物 ModContext 接口 getter 双向差集为空`() {
         val compiled = ModContextFaceAuditFixture.compiledFaceNames()
-        assertEquals("编译产物 getter 数", ModContextFaceAuditFixture.FACE_COUNT, compiled.size)
         assertEquals("表 ↔ 编译接口双向差集必须为空", emptySet<String>(), faceDiff(compiled))
     }
 
     @Test
-    fun `真装配下 24 个作者面 getter 全部 WIRED 零 FAIL_CLOSED`() {
+    fun `真装配下全部作者面 getter 全部 WIRED 零 FAIL_CLOSED`() {
         val root = ModContextFaceAuditFixture.tempRoot()
         val broken = mutableMapOf<String, String>()
         val probe = ModContextFaceAuditFixture.probe(root) { context ->
-            assertEquals("getter 数必须等于冻结表", ModContextFaceAuditFixture.FACE_COUNT, faceGetters().size)
+            assertEquals("编译产物 getter 数必须与冻结表一致", faces.size, faceGetters().size)
             for (getter in faceGetters()) {
                 try {
                     getter.invoke(context)

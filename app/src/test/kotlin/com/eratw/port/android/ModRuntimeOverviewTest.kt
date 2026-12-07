@@ -370,7 +370,7 @@ class ModRuntimeOverviewTest {
     fun `存储超限提示三语齐备且不含内部术语`() {
         val texts = SettingsLanguage.entries.map { SettingsStrings.of(it).modRuntimeOverviewStorageOver }
         assertEquals("三语必须互不相同（漏档 / 只补一种都会只剩重复串）", 3, texts.distinct().size)
-        assertEquals("⚠ 存储数据量偏大，可能让存档变大；建议作者检查写入的数据量。", texts[0])
+        assertEquals("⚠ Mod 保存的数据较多，可能会增加存档体积。建议联系作者检查是否保存了过多数据。", texts[0])
         assertEquals(
             "⚠ This mod stores a lot of data, which may make saves larger. " +
                 "Consider asking the author to check how much it writes.",

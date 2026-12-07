@@ -33,7 +33,7 @@ standalone on desktop.
 | `app` | Compose shell + assembly + packaging; settings, input bar, overlays, error reporting, update UI |
 | `platform` | Platform capabilities: asset unpacking / material import, save import-export, audio focus, fonts, settings storage (Android library) |
 | `render-canvas` | Android custom View: hit regions and drawing, consuming Kotera's display list |
-| `mod-host` | Mod host layer: ModStore, install & ordering, tri-lingual copy table, zip gate, diagnostics (pure JVM, consumed by `:platform` and `:app`) |
+| `himera-runtime` | Himera Mod runtime: ModStore, install & ordering, tri-lingual copy table, zip gate, diagnostics, plus the built-in carrier registry (pure JVM, consumed by `:platform` and `:app`; merged from mod-host + mod-registry in HIMERA-W1) |
 | `buildSrc` | Packaging-time tasks and pure helpers: asset staging, corpus patches, erbc freshness, ART profile conversion |
 | `devtools/` | Release health checks, update manifest / delta tools, error-report triage, performance and on-device probes |
 | `tools/apkpack/` | APK content self-check: manifest / shards / STORED / compression accounting |
@@ -50,7 +50,7 @@ repository root.
 
 ```
 parent/
-├── Kotera/   ← engine (core-vm / render / sqlite-adapter / mod-* / tools/erbcc)
+├── Kotera/   ← engine (core-vm / core-async / render / sqlite-adapter / himera-* / samples / tools/erbcc)
 └── eratw-pocket/  ← this repo
 ```
 
@@ -144,7 +144,7 @@ the adapter itself.
 wired in via `includeBuild`, so after dependency substitution the engine inside
 the APK is always built from the sibling checkout; the engine-side
 sqlite-adapter (platform wiring of the real SQLite engine) and the RT2 official
-Mods (mod-family / mod-memory / mod-livingworld) enter the APK through the same
+Mods (samples/family, samples/memory, samples/livingworld) enter the APK through the same
 substitution. erbcc's version and compiler
 source fingerprint are verified during the app build; drift fails the build.
 There is no window where the engine is upgraded but the bytecode is not

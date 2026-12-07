@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.widget.Toast
+import com.eratw.port.android.BuildConfig
 import com.eratw.port.android.ui.EratwShellDialog
 import com.eratw.port.core.update.UpdatePolicy
 import com.eratw.port.core.update.UpdateTelemetry
@@ -57,6 +58,14 @@ object UpdateUi {
 
     /** 首屏画完之后隔多久才自动检查（毫秒）：给装载让路。 */
     const val STARTUP_DELAY_MILLIS = 12_000L
+
+    /**
+     * 小件**免弹窗自动下载**的体积闸（PATCH-AUTO §2-2）：数据包与 mod 修复补丁字节声明不超过它
+     * 就不弹确认窗（前台服务通知照发，玩家随时可见/可停）。类头「不静默下载」的钱包论证只对
+     * 几百 MiB 的大件成立；64 MiB 之上的大件与 APK 整包维持弹窗 —— 静默范围的修订只写在这一条
+     * 常量与 [UpdateUiText.modPatchJobFor] 的判式里，别处不各写一份。
+     */
+    const val AUTO_APPLY_MAX_BYTES: Long = 64L * 1024L * 1024L
 
     /** [Activity.requestPermissions] 的请求码：通知授权回调里认它（只有这一处用运行时权限）。 */
     const val PERMISSION_REQUEST_NOTIFICATIONS = 0x5703
@@ -152,6 +161,9 @@ object UpdateUi {
      */
     fun scheduleStartupCheck(activity: Activity, gameRoot: File) {
         if (startupCheckDone) return
+        // 诊断包（eratwDiag，包名 .diag）永不自更新：它是取证现场，被升级成正式包
+        // 就把「按什么版本跑出来的事件」抹掉了；正式包由主人手动装。
+        if (BuildConfig.APPLICATION_ID.endsWith(".diag")) return
         if (!UpdateManager.channelEnabled(activity)) return
         if (!UpdatePolicy.isCheckDue(UpdateManager.lastCheckMillis(activity), System.currentTimeMillis())) {
             Log.i(TAG, "未到检查间隔，本次启动不查")
@@ -191,8 +203,7 @@ object UpdateUi {
                 if (result.warnings.isNotEmpty()) {
                     Log.i(TAG, "自动检查的清单提醒：" + result.warnings.joinToString("；"))
                 }
-                val offer = result.offer ?: return@runCheck
-                if (alive(activity)) showOfferDialog(activity, offer, result.warnings)
+                autoApplyPatchOrOffer(activity, app, result, result.warnings)
             }
         }, STARTUP_DELAY_MILLIS)
     }
@@ -228,14 +239,60 @@ object UpdateUi {
             onBusy = { Log.i(TAG, "已有一次检查在跑，回前台补查不重复出网") },
             onCrashed = { error -> Log.w(TAG, "回前台补查抛错", error) },
         ) { result ->
-            val offer = result.offer ?: return@runCheck
-            if (alive(activity)) showOfferDialog(activity, offer, result.warnings)
+            autoApplyPatchOrOffer(activity, app, result, emptyList())
         }
     }
 
     // ------------------------------------------------------------------
     // 手动检查（设置页按钮）
     // ------------------------------------------------------------------
+
+    /**
+     * 自动检查结果的统一消费口（PATCH-AUTO §2-2）：先问补丁面、再问小件数据包，都命中就免弹窗
+     * 直接开单（[startWithContext]，前台服务通知照发、玩家随时可见/可停），都落空才维持既有
+     * 「弹窗确认」现状。
+     *
+     * 三条纪律：
+     * - **一次检查最多开一单**：补丁面命中就 return，数据包等下一拍（清单 version 单调，
+     *   下一拍还会在）；
+     * - **钱包论证只对大件成立**：数据包要走免弹窗必须 [AUTO_APPLY_MAX_BYTES] 之内且无 APK
+     *   更新（APK 是几百 MiB + 系统安装器，永远弹窗）；补丁面自身在 [UpdateUiText.modPatchJobFor]
+     *   里已过同一把闸；
+     * - **自动档不动弹窗抑制语义**：跳过版本（skippedVersionCode）已在 `checkNow` 的 apkNeeded
+     *   上兑现过，这里不做第二道。
+     *
+     * 手动检查（[checkNowInteractive]）不经过本函数：玩家主动按的，照旧全量上屏。
+     */
+    private fun autoApplyPatchOrOffer(
+        activity: Activity,
+        app: Context,
+        result: UpdateManager.CheckResult,
+        warnings: List<String>,
+    ) {
+        val copy = copyFor(activity)
+        val info = result.manifestInfo
+        if (info != null) {
+            val patchJob = UpdateUiText.modPatchJobFor(copy, info, app)
+            if (patchJob != null) {
+                val pkg = patchJob.modPatch?.packageId.orEmpty()
+                Log.i(TAG, "自动检查发现官方修复补丁 pkg=$pkg v${patchJob.assetsVersion}，免弹窗自动应用")
+                startWithContext(app, patchJob)
+                return
+            }
+        }
+        val offer = result.offer
+        if (offer != null && !offer.apkNeeded && offer.installBlockedReason == null) {
+            val job = UpdateUiText.jobFor(copy, offer)
+            if (job != null && job.kind == UpdateDownloadKind.Assets &&
+                job.artifact.sizeBytes <= AUTO_APPLY_MAX_BYTES
+            ) {
+                Log.i(TAG, "小件数据包免弹窗自动下载（${job.artifact.sizeBytes} B ≤ 上限），暂存待应用")
+                startWithContext(app, job)
+                return
+            }
+        }
+        if (offer != null && alive(activity)) showOfferDialog(activity, offer, warnings)
+    }
 
     /**
      * 设置页「立即检查更新」：无视冷却、**无视跳过抑制**（`checkNow` 的 `skippedVersionCode`
