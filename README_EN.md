@@ -26,6 +26,18 @@ standalone on desktop.
 
 ---
 
+## Download
+
+Current stable release: **v0.2.490** (Android 5.0+).
+
+- [Download the latest stable APK](https://github.com/Poboking/eratw-pocket/releases/latest)
+- [Release notes for v0.2.490](https://github.com/Poboking/eratw-pocket/releases/tag/v0.2.490)
+
+If GitHub is slow in your region, use the mirror (identical file, same SHA-256):
+<https://eratw-android.asia/updates/eraTW4.981-261116-EAGLOV3-0.2.490+34-90e9cb2-full-8ff75141.apk>
+
+Install over the existing app to upgrade. Do not uninstall first — it will erase saves and extracted assets.
+
 ## Repository Layout
 
 | Path | Description |

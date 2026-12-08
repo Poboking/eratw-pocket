@@ -25,6 +25,18 @@
 
 ---
 
+## 下载
+
+当前稳定版：**v0.2.490**（Android 5.0+）。
+
+- [下载最新稳定版 APK](https://github.com/Poboking/eratw-pocket/releases/latest)
+- [v0.2.490 发布说明](https://github.com/Poboking/eratw-pocket/releases/tag/v0.2.490)
+
+国内下载较慢时，可使用镜像（同一文件，SHA-256 一致）：
+<https://eratw-android.asia/updates/eraTW4.981-261116-EAGLOV3-0.2.490+34-90e9cb2-full-8ff75141.apk>
+
+覆盖安装即可升级，请勿卸载（卸载会清除存档与已解包资源）。
+
 ## 仓库结构
 
 | 路径 | 说明 |
