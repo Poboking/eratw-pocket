@@ -109,6 +109,11 @@ import shell_profile  # noqa: E402 同目录：壳层品牌配置单源（SHELL-
 import game_versions  # noqa: E402 同目录：每款游戏各自的版本账本（GAME-VERSION）
 
 APK_PATH = os.path.join(APP_ROOT, "app", "build", "outputs", "apk", "release", "app-release.apk")
+# R3（PERF-PACK-SPEED）：`-PeratwFatApk=1` 时 AGP 只出「薄 APK」（只含小件资产），
+# `:app:fatApk` 再把 resources/sound/bad 一次流式追加进来并重签，成品落这个路径。
+# 出包脚本按「谁更新用谁」自动切换，不靠调用方记得传参（见 use_fat_apk）。
+FAT_APK_PATH = os.path.join(APP_ROOT, "app", "build", "outputs", "apk", "release",
+                            "app-release-fat.apk")
 RES_VALUES = os.path.join(
     APP_ROOT, "app", "build", "generated", "res", "resValues", "release", "values",
     "gradleResValues.xml",
@@ -968,8 +973,15 @@ def run_build_streaming(cmd: list[str], env: dict) -> tuple[int, str]:
 def run_build(endpoint: str, token: str, skip_assets: bool, dry_run: bool = False,
               game_root: str = "", mirrors: str = "", erbc_stored: bool = False,
               engine_config=None, foreign_corpus: bool = False,
-              seed_qol_db: str = "", shell_config=None, native_plugins: str = "") -> int:
+              seed_qol_db: str = "", shell_config=None, native_plugins: str = "",
+              config_cache: bool = True) -> int:
     tasks = ["--configure-on-demand", ":app:assembleRelease"]
+    # CONFIG-CACHE（2026-12-08）：配置阶段复用让无改动复跑 70s→9s。与
+    # --configure-on-demand/--parallel/--build-cache 共存均实测通过；buildSrc 的
+    # generateModRegistry 已改规范任务类，全链只剩这一处配置缓存违规，已消。
+    # 回退口 --no-config-cache 给「新增了不兼容任务、先出包后修」的应急场景。
+    if config_cache:
+        tasks.append("--configuration-cache")
     # 优化开关再给一次命令行写法：GRADLE_OPTS 里的 -Dorg.gradle.parallel/caching 取决于
     # 调用方是否 source 过优化环境，出包入口自带这两个开关谁调都一样；8.10.2 下实测与
     # --configure-on-demand 可共存。
@@ -994,6 +1006,12 @@ def run_build(endpoint: str, token: str, skip_assets: bool, dry_run: bool = Fals
     # --erbc-stored 回到旧口径（STORED；给真机 A/B 与事故回退留的路）。
     if not erbc_stored and not skip_assets:
         tasks.append("-PeratwErbcCompress")
+    # R3（PERF-PACK-SPEED）：大块素材后置追加。AGP 只打包约 257 个小件，833 MiB / 11,220 件
+    # 的 resources/sound/bad 由 `:app:fatApk` 一次流式写进 APK（`devtools/apk_fat.py`），
+    # 省掉 AGP 在 merge / compress / package 三段各复制一遍的 408 s（本机实测，见 pack_bench.py）。
+    # 只在真随包时开：`--skip-assets` 的零条目小包没有大块素材可追加。
+    if not skip_assets:
+        tasks.append("-PeratwFatApk=1")
     if skip_assets:
         tasks.append("-PeratwSkipAssets=1")
     elif game_root:
@@ -1167,6 +1185,22 @@ def read_apk_namelist() -> list:
     if key is not None:
         _APK_NAMELIST_CACHE[key] = names
     return names
+
+
+def use_fat_apk() -> str:
+    """选定本次要体检/归档的 APK：`app-release-fat.apk` 比薄包新就用它。
+
+    为什么按「谁更新」而不是按参数：`-PeratwFatApk` 只在随包面打开时才注册 `:app:fatApk`，
+    而 `--verify-only` / `--skip-assets` 这些路径根本不构建。按 mtime 判能同时覆盖三种形态
+    （单链出包 / 双链出包 / 事后体检），调用方不必记着传开关。返回被选中的路径。
+    """
+    global APK_PATH
+    thin_mtime = os.path.getmtime(APK_PATH) if os.path.isfile(APK_PATH) else -1.0
+    fat_mtime = os.path.getmtime(FAT_APK_PATH) if os.path.isfile(FAT_APK_PATH) else -1.0
+    if fat_mtime > thin_mtime:
+        APK_PATH = FAT_APK_PATH
+        print(f"[pack] 用后置追加的成品包（fatApk）：{APK_PATH}")
+    return APK_PATH
 
 
 def verify_res_values(endpoint: str, token: str, mirrors: str = "") -> list:
@@ -2755,6 +2789,9 @@ def main(argv=None) -> int:
     parser.add_argument("--no-update", dest="no_update", action="store_true",
                         help="刻意不给这个包内置更新源（开发包/内测包；缺省会大声警告）")
     parser.add_argument("--verify-only", action="store_true", help="不构建，只体检已有 APK")
+    parser.add_argument("--no-config-cache", action="store_true",
+                        help="关闭 Gradle configuration cache（默认开；配置复用 70s→9s 的收益得以保住，"
+                             "仅在新增不兼容任务需要应急出包时用）")
     parser.add_argument("--dry-run", action="store_true", help="只打印将要执行的 gradle 命令")
     parser.add_argument("--allow-debug-sign", action="store_true",
                         help="放行「没配发布章 ⇒ 签成 debug keystore」的包（内测专用，不许外发）")
@@ -2963,6 +3000,7 @@ def main(argv=None) -> int:
         for item in era_problems + source_problems:
             print(f"[pack] 注意（dry-run）：{item}", file=sys.stderr)
         run_build(endpoint, token, args.skip_assets, True, args.game_root, mirrors,
+                  config_cache=not args.no_config_cache,
                   erbc_stored=args.erbc_stored, engine_config=engine_cfg,
                   foreign_corpus=args.foreign_corpus, seed_qol_db=seed_qol_db_arg,
                   shell_config=shell_cfg, native_plugins=args.native_plugins)
@@ -3174,6 +3212,7 @@ def main(argv=None) -> int:
         for item in era_problems + source_problems:
             print(f"[pack] 注意（dry-run）：{item}", file=sys.stderr)
         run_build(endpoint, token, args.skip_assets, True, args.game_root, mirrors,
+                  config_cache=not args.no_config_cache,
                   erbc_stored=args.erbc_stored, engine_config=engine_cfg,
                   foreign_corpus=args.foreign_corpus, seed_qol_db=seed_qol_db_arg,
                   shell_config=shell_cfg, native_plugins=args.native_plugins)
@@ -3242,6 +3281,7 @@ def main(argv=None) -> int:
 
     if not args.verify_only:
         code = run_build(endpoint, token, args.skip_assets, False, args.game_root, mirrors,
+                         config_cache=not args.no_config_cache,
                          erbc_stored=args.erbc_stored, engine_config=engine_cfg,
                          foreign_corpus=args.foreign_corpus, seed_qol_db=seed_qol_db_arg,
                          shell_config=shell_cfg, native_plugins=args.native_plugins)
@@ -3249,6 +3289,8 @@ def main(argv=None) -> int:
             print("[pack] 构建失败，没有可发的包。", file=sys.stderr)
             return 1
 
+    # 选定要体检/归档的那份 APK（双链出包时是后置追加的成品包）。
+    use_fat_apk()
     kind_problems = report_package_kind(args.skip_assets, args.allow_stale_erbc)
     kind_problems += report_degraded_corpus(args.allow_degraded_corpus)
     # HIMERA-H2（2026-12-03 主人令「内置 MOD 默认不随包」）：内置 manifest / .erbm 已退出随包

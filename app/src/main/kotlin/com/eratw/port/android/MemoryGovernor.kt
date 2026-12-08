@@ -189,10 +189,10 @@ internal class MemoryGovernor(
     ) {
         target.clear()
         val cbg = aux.peek<CbgPool>(CBG_SLOT) ?: return
-        for (layer in cbg.layers) {
-            val id = layer.gid ?: continue
-            gfx.peek(id)?.let { target.addGuard(it) }
-        }
+        // 引用面由拥有它的类自己给（`CbgPool.addReferencedGuards`）：**图层 gid ∪ 取色图 gid**。
+        // 本处在 2026-12-08 之前只扫 `cbg.layers`，`buttonMapGid` 这个池级字段就漏在名单外
+        // —— 92% 档会把 CBG 按钮的取色图 dispose 掉，按下态从此静默失效（详见该函数 KDoc）。
+        cbg.addReferencedGuards(gfx, target)
     }
 
     private fun evictCompositedSpritesIfOverBudget(
@@ -213,7 +213,10 @@ internal class MemoryGovernor(
             return 0L
         }
         val budgetLabel = if (budget == Long.MAX_VALUE) "不可知" else "${bytesToMiB(budget)}MiB"
-        if (evicted.sprites == 0) {
+        // `sprites == 0` 不再等于「什么都没做」：2026-12-08 起这一档先搬 native（像素离开
+        // Java 堆、名字不摘），那种收场是 names=0 而 freed>0 —— 判据要两条一起看，
+        // 否则报告上会把「这一档刚救了 149 MiB」写成「无可逐出」。
+        if (evicted.sprites == 0 && evicted.pixels == 0L) {
             Log.i(
                 TAG,
                 "trim.sprites 无可逐出（驻留=${bytesToMiB(resident)}MiB 预算=$budgetLabel" +

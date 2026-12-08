@@ -61,6 +61,12 @@ MUST_BE_STORED = {"webp", "png", "jpg", "jpeg", "gif", "ogg", "mp3", "wav", "erb
 # plugins/ 是运行期读的：ERB/SYSTEM.ERB:96-97 每局开局都 LOADTEXT("plugins/tw_csv_chs.xml")
 # 喂给 MAP_FROMXML，缺它开局就在 @INIT_NG_OR_LOAD 抛「XML 解析错误（位置 0）」。
 BUNDLED_DIRS = ("CSV", "resources", "sound", "plugins")
+# `staged_scope()` 的判定范围要**比 BUNDLED_DIRS 宽**：`bad/`（BADAPPLE 文本帧）也是
+# staging 搬进来的（`stagedDataDirs(!skipBadFrames)` 的第五项），它的字节进了
+# `package.report` 的 `staged-bytes`。少了它，只要没加 `-PeratwSkipBadFrames`，
+# 「报告 ↔ 实包」对账就恒差 42.9 MiB / 6,572 条（2026-12-08 实测：报告 11,480 / 实包 4,905）。
+# 它不进 BUNDLED_DIRS 是因为 `--require-bundled` 的「六类齐」判据不含 bad（bad 可被开关摘掉）。
+STAGED_DIRS = BUNDLED_DIRS + ("bad", "ERB")
 # staging 落在 assets 根的配置件（与 app/build.gradle.kts 的 stagedConfigFiles 同源）。
 BUNDLED_CONFIGS = ("emuera.config", "default.config", "fixed.config")
 
@@ -83,7 +89,7 @@ def staged_scope(name: str) -> bool:
         return False
     rest = name[len("assets/"):]
     top = rest.split("/", 1)[0]
-    if top in BUNDLED_DIRS or top == "erbc.v1":
+    if top in STAGED_DIRS or top == "erbc.v1":
         return True
     return "/" not in rest and rest in BUNDLED_CONFIGS
 

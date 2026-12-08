@@ -1,3 +1,5 @@
+import com.eratw.port.buildlogic.GenerateModRegistryTask
+
 plugins {
     alias(libs.plugins.kotlin.jvm)
 }
@@ -86,58 +88,27 @@ tasks.withType<Test>().configureEach {
 
 val modRegistryOutput = layout.buildDirectory.dir("generated/modRegistry/kotlin")
 
-val generateModRegistry by tasks.registering {
+// 脚本 val 与任务属性同名（遮蔽规则）：进配置块前先把脚本侧的值中转成局部量，
+// 否则 `himeraSamples.set(himeraSamples)` 右侧解析到任务自己的属性 = 循环解析。
+val scriptSamples = himeraSamples
+val scriptCarriers = himeraCarriers
+val generateModRegistry = tasks.register<GenerateModRegistryTask>("generateModRegistry") {
     group = "build"
     description = "Scan @ModCarrier declarations across the explicit carrier manifest and generate ModRegistry.kt"
+    // CC 版任务类（buildSrc GenerateModRegistryTask）：扫描/生成语义与原脚本版逐字一致，
+    // 换成类字段是为了 configuration cache（脚本版 doLast 捕获 List<Project> 与脚本方法）。
+    // 公开仓没有 `:samples:*` 工程（在引擎仓），故输入是引擎仓的载体目录。
+    val sourceDirs = objects.listProperty(File::class.java).empty()
     carrierDirs.forEach { dir ->
         val sources = dir.resolve("src/main/kotlin")
         if (sources.isDirectory) {
-            inputs.dir(sources).withPathSensitivity(PathSensitivity.RELATIVE)
-                .withPropertyName("carrier-${dir.name}")
+            sourceDirs.add(sources)
         }
     }
-    outputs.dir(modRegistryOutput)
-    // 开关本身也是输入：从「关」翻到「开」时输入目录集合会变，但显式钉一条属性更稳 ——
-    // 否则一次 `-PhimeraSamples=1` 生成过的文件在下次缺省跑时可能被误判 UP-TO-DATE，
-    // 留下带载体的旧注册表（这正是「默认不进包」最怕的静默回流）。
-    inputs.property("himeraSamples", himeraSamples)
-    // 清单内容也是输入：换一个载体模块（目录同名、路径不同）时输入目录的路径敏感度
-    // 只到 RELATIVE，不钉这一步会误判 UP-TO-DATE。
-    inputs.property("himeraCarriers", himeraCarriers.joinToString(","))
-    doLast {
-        val declarations = carrierDirs.flatMap { dir ->
-            scanCarriers(dir.resolve("src/main/kotlin"))
-        }
-        val targetDir = modRegistryOutput.get().asFile.resolve("com/eratw/port/modapi/registry")
-        targetDir.mkdirs()
-        val body = declarations.joinToString("\n") { "        $it," }
-        val source = buildString {
-            append("package com.eratw.port.modapi.registry\n\n")
-            append("import com.eratw.port.modapi.ModCarrierDeclaration\n\n")
-            append("/**\n")
-            append(" * 内置载体注册表 —— **生成物，请勿手改**。\n")
-            append(" *\n")
-            append(" * 源 = `himera-runtime/build.gradle.kts` 的显式清单 [himeraCarriers] 里各模块\n")
-            append(" * main 源集打了 `@ModCarrier` 的声明 object（共 ${declarations.size} 个）。\n")
-            append(" * 新增载体 = 在引擎仓 samples 下实现 `ModCarrierDeclaration` + 打注解 + 把它写进清单，\n")
-            append(" * 本文件由 `:himera-runtime:generateModRegistry` 重新生成，设备侧装配与资产生产者同时跟上。\n")
-            append(" */\n")
-            append("object ModRegistry {\n")
-            append("    /** 全部内置载体，按 packageId 升序（与清单顺序无关，保证逐位确定）。 */\n")
-            if (declarations.isEmpty()) {
-                // 空表要写成 emptyList()，不能写成 listOf().sortedBy { it.packageId }：
-                // 后者在 Kotlin 里推不出元素类型（`it` 是 Nothing），缺省档直接编译失败
-                // （2026-12-03 首次实测）。
-                append("    val carriers: List<ModCarrierDeclaration> = emptyList()\n")
-            } else {
-                append("    val carriers: List<ModCarrierDeclaration> = listOf(\n")
-                append(body).append('\n')
-                append("    ).sortedBy { it.packageId }\n")
-            }
-            append("}\n")
-        }
-        targetDir.resolve("ModRegistry.kt").writeText(source)
-    }
+    carrierSourceDirs.set(sourceDirs)
+    himeraSamples.set(scriptSamples)
+    himeraCarriersList.set(scriptCarriers.joinToString(","))
+    outputDir.set(modRegistryOutput)
 }
 
 kotlin.sourceSets.named("main") {

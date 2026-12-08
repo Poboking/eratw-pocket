@@ -3,6 +3,7 @@ import com.eratw.port.buildlogic.StageGameAssetsTask
 import com.eratw.port.buildlogic.bundledSuffixes
 import com.eratw.port.buildlogic.stagedDataDirs
 import com.eratw.port.buildlogic.stagedConfigFiles
+import org.gradle.api.tasks.Exec
 import org.gradle.api.tasks.testing.Test
 
 plugins {
@@ -671,6 +672,19 @@ android {
         compose = true
     }
 
+    // lintVital 缺省关（PERF-PACK-SPEED R1）。它是 `assembleRelease` 的隐式依赖，本机实测
+    // **225.6 s**，而它查的是「会让 release 崩掉」的那一小撮（缺资源引用、manifest 冲突等），
+    // 这些面本仓另有闸：aapt2 link 已经拒掉资源引用错误、`:app:mergeReleaseManifest` 拒掉
+    // manifest 合并冲突、源码闸走 detekt（`DetektDiffGate`）+ 定向单测，出包后还有五步体检
+    // 回读 APK。要临时恢复旧行为（发版前全量体检）加 `-PeratwLintVital=1` 即可，不必改文件。
+    val lintVitalEnabled = providers.gradleProperty("eratwLintVital").orNull
+        ?.trim()?.lowercase() in setOf("1", "true")
+    lint {
+        checkReleaseBuilds = lintVitalEnabled
+        // 报告本身不参与出包判据（见上），关掉省一次全量扫描的产物落盘。
+        abortOnError = lintVitalEnabled
+    }
+
     // 打包口径（AGP 8.8 起 aaptOptions 已废弃，等价项都落在 androidResources / packaging）。
     androidResources {
         // 只要中文/英文资源（系统 locale 之外的兜底）。当前工程没有多语言资源，此条对体积是零收益，
@@ -851,6 +865,14 @@ tasks.register<ConvertArtProfileTask>("convertArtProfile") {
 
 val gameAssetsRoot = layout.buildDirectory.dir("generated/gameAssets")
 
+// R3（PERF-PACK-SPEED）：「大块只读资产」的第二根。
+// 开了 `-PeratwFatApk` 时 `resources` / `sound` / `bad` 落在这里的目录 junction，不进 AGP 的
+// assets.srcDir —— AGP 于是只打包约 257 个小件，833 MiB / 11,220 件的素材由 `:app:fatApk`
+// 调 `devtools/apk_fat.py` 一次流式追加进 APK，省掉 merge/compress/package 三段各复制一遍。
+val fatApkEnabled = providers.gradleProperty("eratwFatApk").orNull
+    ?.trim()?.lowercase() in setOf("1", "true")
+val bigAssetsRoot = layout.buildDirectory.dir("generated/gameAssetsBig")
+
 // `-PeratwAllowStaleErbc` 是 fixture 口子，`-PeratwRequireComplete` 是正式包闸：两者同给
 // = 自相矛盾（要求完整却放行无法证明新鲜的产物），配置期直接拒（同 skipAssets 那条的精神）。
 if (allowStaleErbc && requireComplete) {
@@ -916,6 +938,7 @@ if (bundlingEnabled) {
         cfgEngineStampFile?.let { engineStampFile.set(File(it)) }
         cfgSeedQolDb?.let { seedQolDb.set(it) }
         outRoot.set(gameAssetsRoot)
+        if (fatApkEnabled) bigRoot.set(bigAssetsRoot)
         // 输入指纹（与旧 inputs.dir/file 逐条同义）：erbcDir 已在上面 set（@Optional @InputDirectory），
         // 这里补语料目录/配置文件；语料是 335 MB，Gradle 每次要 xxhash 一遍（实测几十秒内）；
         // 不改这条的代价是「改了 CSV 却命中 UP-TO-DATE」出旧包，不能省。
@@ -961,6 +984,88 @@ tasks.register("stageErbcAssets") {
     group = "deprecated"
     description = "已并入 stageGameAssets（随包口径见 app/build.gradle.kts 文件头）"
     if (bundlingEnabled) dependsOn("stageGameAssets") else doLast { logger.lifecycle("stageErbcAssets: 随包已关闭，无事可做（-PeratwSkipAssets 或未给游戏根/产物）") }
+}
+
+// ---------------------------------------------------------------------------
+// R3（PERF-PACK-SPEED）：大块资产后置追加。
+//
+// 为什么：本机文件系统单文件创建固定 ~4-5 ms（与体积无关），AGP 的资产链把 833 MiB 拆成
+// 11,220 个文件在 merge / compress / package 三段各写一遍 = 408 s，而其中 95% 是文件元数据
+// 开销而不是字节搬运。这一支让 AGP 只打小件（约 257 件），大块素材由 `devtools/apk_fat.py`
+// 一次流式追加进 zip（薄 APK 的条目原样搬运、不解压不重压），再交 build-tools 的
+// zipalign + apksigner。
+//
+// 缺省不开（`-PeratwFatApk=1` 才开）：`assembleRelease` 的语义保持「一个开关都不用给就是
+// 完整包」，免得日常调试出出个缺素材的包。出包脚本（pack_release.py）会带上它。
+// ---------------------------------------------------------------------------
+if (fatApkEnabled && bundlingEnabled) {
+    // build-tools 定位：ANDROID_HOME 下取版本号最大的那套（与 AGP 自己的选择同向）。
+    fun resolveBuildTools(): File? {
+        val sdk = providers.environmentVariable("ANDROID_HOME").orNull
+            ?: providers.environmentVariable("ANDROID_SDK_ROOT").orNull
+            ?: return null
+        val root = File(sdk, "build-tools")
+        if (!root.isDirectory) return null
+        return root.listFiles { f -> f.isDirectory }
+            ?.maxByOrNull { it.name.split('.').mapNotNull { p -> p.toIntOrNull() }
+                .let { v -> v.fold(0L) { acc, x -> acc * 1000 + x } } }
+    }
+    val isWindows = System.getProperty("os.name").orEmpty().lowercase().contains("win")
+    val buildTools = resolveBuildTools()
+    val zipalign = buildTools?.let { File(it, if (isWindows) "zipalign.exe" else "zipalign") }
+    val apksignerJar = buildTools?.let { File(it, "lib/apksigner.jar") }
+    val javaExe = File(System.getProperty("java.home"), if (isWindows) "bin/java.exe" else "bin/java")
+
+    val thinApk = layout.buildDirectory.file("outputs/apk/release/app-release.apk")
+    val fatApk = layout.buildDirectory.file("outputs/apk/release/app-release-fat.apk")
+    val ksFile = providers.gradleProperty("eratwReleaseStoreFile").orNull
+    val ksAlias = providers.gradleProperty("eratwReleaseKeyAlias").orNull ?: "eratw-release"
+    val ksStorePass = providers.gradleProperty("eratwReleaseStorePassword").orNull
+    val ksKeyPass = providers.gradleProperty("eratwReleaseKeyPassword").orNull
+
+    val fatApkTask = tasks.register<Exec>("fatApk") {
+        group = "eratw"
+        description = "把 resources/sound/bad 追加进薄 APK 并重签（R3：绕开 AGP 资产三连复制）"
+        dependsOn("packageRelease")
+        inputs.file(thinApk)
+        inputs.dir(bigAssetsRoot)
+        inputs.file(rootProject.file("devtools/apk_fat.py"))
+        inputs.property("ksAlias", ksAlias)
+        // 发布章文件本身也是增量键：换了章不重跑 fatApk 会拿旧章的签名缓存出去。
+        if (ksFile != null) inputs.file(File(ksFile))
+        outputs.file(fatApk)
+        executable = eratwPython ?: "python"
+        workingDir = rootProject.projectDir
+        val argv = mutableListOf(
+            "devtools/apk_fat.py",
+            "--thin", thinApk.get().asFile.absolutePath,
+            "--assets", bigAssetsRoot.get().asFile.absolutePath,
+            "--dirs", "resources,sound,bad",
+            "--out", fatApk.get().asFile.absolutePath,
+            "--workers", (Runtime.getRuntime().availableProcessors()).toString(),
+        )
+        if (zipalign != null && zipalign.isFile) argv += listOf("--zipalign", zipalign.absolutePath)
+        if (apksignerJar != null && apksignerJar.isFile) {
+            argv += listOf("--apksigner-jar", apksignerJar.absolutePath, "--java", javaExe.absolutePath)
+        }
+        if (ksFile != null && File(ksFile).isFile) {
+            argv += listOf("--keystore", ksFile, "--key-alias", ksAlias)
+            // 口令走环境变量：Gradle 的 --info 会打印命令行，口令不能落在构建日志里。
+            environment("ERATW_KS_PASS", ksStorePass ?: "")
+            environment("ERATW_KEY_PASS", ksKeyPass ?: ksStorePass ?: "")
+        } else {
+            argv += "--unsigned-only"
+            logger.lifecycle("eratw: fatApk 没找到发布章（eratwReleaseStoreFile）⇒ 只追加素材，不签名（自测档）")
+        }
+        args = argv
+    }
+    // `assembleRelease` 由 AGP 在脚本之后创建（`--configure-on-demand` 下更晚），
+    // 所以用 matching 规则挂依赖，不能用 tasks.named 硬取。
+    tasks.matching { it.name == "assembleRelease" }.configureEach { dependsOn(fatApkTask) }
+    logger.lifecycle(
+        "eratw: -PeratwFatApk ⇒ AGP 只打包小件，resources/sound/bad 由 :app:fatApk 后置追加" +
+            "（build-tools=${buildTools?.name ?: "未定位"}）",
+    )
 }
 
 // PK-3：erbc 编译段收口到唯一入口 devtools/rustcc_entry.py。命令构造（cargo build --release +
