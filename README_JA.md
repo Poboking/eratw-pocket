@@ -47,6 +47,20 @@ GitHub からのダウンロードが遅い場合はミラーをご利用くだ�
 ゲームの意味論は [Kotera](https://github.com/Poboking/Kotera) エンジンが提供します。
 ゲーム本体は含まれないため、適法に入手した EraTW データをご用意ください。
 
+## ソースからのビルド
+
+エンジンは `Kotera/` に Git サブモジュールとして入っているため、クローン時に一緒に取得します：
+
+```bash
+git clone --recurse-submodules https://github.com/Poboking/eratw-pocket.git
+# 既存のクローン：
+git submodule update --init --recursive
+```
+
+その後リポジトリ直下で `./gradlew :app:assembleDebug -PeratwSkipAssets` を実行します
+（JDK 17 と Android SDK が必要）。GitHub の「Download ZIP」にはサブモジュールの内容が
+含まれないため、そのままビルドするとエンジンが見つからず失敗します。上記のクローンをお使いください。
+
 ## ゲームデータとライセンス
 
 本リポジトリは EraTW のゲームデータ（スクリプト、画像、音声、セーブ、設定）を

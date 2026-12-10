@@ -47,6 +47,20 @@ This repository is the Android shell (Compose UI, asset extraction, saves, audio
 Game semantics come from the [Kotera](https://github.com/Poboking/Kotera) engine.
 The repository does not ship the game itself; you need your own legally obtained EraTW data.
 
+## Building from source
+
+The engine is a Git submodule at `Kotera/`, so it must be checked out together with the shell:
+
+```bash
+git clone --recurse-submodules https://github.com/Poboking/eratw-pocket.git
+# existing clone:
+git submodule update --init --recursive
+```
+
+Then run `./gradlew :app:assembleDebug -PeratwSkipAssets` from the repository root
+(JDK 17 and the Android SDK are required). GitHub's "Download ZIP" does not include submodule
+contents, and building such an archive fails with a missing-engine error — use the clone above.
+
 ## Game data and licensing
 
 This repository does not distribute EraTW game data (scripts, images, audio, saves, configuration).

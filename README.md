@@ -47,6 +47,19 @@
 [Kotera](https://github.com/Poboking/Kotera) 引擎提供。本仓不包含游戏本体，
 运行需要自备合法获得的 EraTW 数据。
 
+## 本地构建（贡献者）
+
+引擎以 Git 子模块挂在 `Kotera/`，克隆时必须一并检出：
+
+```bash
+git clone --recurse-submodules https://github.com/Poboking/eratw-pocket.git
+# 已有克隆：
+git submodule update --init --recursive
+```
+
+随后在仓库根执行 `./gradlew :app:assembleDebug -PeratwSkipAssets`（需要 JDK 17 与 Android SDK）。
+GitHub 的 “Download ZIP” 不包含子模块内容，直接构建会报找不到引擎源码——请使用上面的克隆方式。
+
 ## 语料与版权
 
 本仓不分发 EraTW 游戏本体（脚本、图片、音频、存档、配置），请自备合法获得的
