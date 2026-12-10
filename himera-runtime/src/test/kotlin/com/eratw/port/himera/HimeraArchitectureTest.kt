@@ -39,11 +39,11 @@ import java.io.File
  * 两处收窄都写进 BOARD 的收口回执。要恢复契约原字面，须先把宿主层从 `core-vm` 的
  * 类型上摘下来 —— 那是另一条 lane，不是这条闸能顺手吃掉的。
  *
- * ## 双仓形态（公开仓）
+ * ## 子模块形态（公开仓）
  *
- * 壳层（本仓 eratw-pocket）与引擎（姊妹仓 Kotera）分仓后，作者面与样例模块住在引擎仓。
- * 引擎仓按「与本仓同级检出（../Kotera）」定位；缺引擎仓检出时本闸整体按假设跳过
- * （公开 CI 的口径：单仓检出只跑壳层自身的闸）。
+ * 壳层（本仓 eratw-pocket）与引擎（Kotera）分仓后，作者面与样例模块住在引擎子模块 Kotera/。
+ * 引擎根优先按 `<本仓>/Kotera` 定位（兼容旧的同级检出 `../Kotera`）；缺引擎检出时本闸
+ * 整体按假设跳过（公开 CI 的口径：单仓检出只跑壳层自身的闸）。
  */
 class HimeraArchitectureTest {
 
@@ -54,16 +54,18 @@ class HimeraArchitectureTest {
         .firstOrNull { File(it, "settings.gradle.kts").isFile && File(it, "himera-runtime").isDirectory }
         ?: error("找不到含 settings.gradle.kts 与 himera-runtime/ 的工程根（cwd=${System.getProperty("user.dir")}）")
 
-    /** 引擎仓根：与本仓同级（../Kotera），以 settings.gradle.kts + himera-api/ 认根。 */
+    /** 引擎根：优先子模块 `<本仓>/Kotera`，其次旧的同级检出 `../Kotera`，以 settings.gradle.kts + himera-api/ 认根。 */
     private val engineDir: File? = listOf(
+        File(projectDir, "Kotera"),
+        // 兼容旧的双仓同级检出（CI 不再使用该形态）。
         File(projectDir.parentFile, "Kotera"),
-        // 单仓（monorepo）布局兜底：引擎面与本仓同根时也认（公开 CI 不走这一支）。
+        // 单仓（monorepo）布局兜底：引擎面与本仓同根时也认。
         projectDir,
     ).firstOrNull { File(it, "settings.gradle.kts").isFile && File(it, "himera-api").isDirectory }
 
-    /** 缺引擎仓 ⇒ 跨仓条目按假设跳过（壳层自身条目照跑）。 */
+    /** 缺引擎 ⇒ 跨仓条目按假设跳过（壳层自身条目照跑）。 */
     private fun requireEngine() = assumeTrue(
-        "未在本仓同级检出引擎仓 Kotera（../Kotera），跨仓架构条目跳过",
+        "未检出引擎子模块 Kotera/（先 git submodule update --init --recursive），跨仓架构条目跳过",
         engineDir != null,
     )
 
