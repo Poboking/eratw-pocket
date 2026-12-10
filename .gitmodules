@@ -1,0 +1,4 @@
+[submodule "Kotera"]
+	path = Kotera
+	url = https://github.com/Poboking/Kotera.git
+	branch = main
