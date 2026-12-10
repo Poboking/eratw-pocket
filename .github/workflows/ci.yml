@@ -10,14 +10,16 @@ jobs:
   android:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      # 引擎仓必须与本仓同级检出（settings.gradle.kts 的 includeBuild("../Kotera")）
+      # 引擎是子模块 Kotera/；递归检出后 composite build 直接可用（无需同级软链）。
       - uses: actions/checkout@v4
         with:
-          repository: ${{ github.repository_owner }}/Kotera
-          ref: main
-          path: Kotera
+          submodules: recursive
+          lfs: true
+
+      - name: 拉取引擎子模块的 LFS 资产（字体）
+        run: |
+          git -C Kotera lfs install --local
+          git -C Kotera lfs pull
 
       - uses: actions/setup-java@v4
         with:
@@ -25,9 +27,6 @@ jobs:
           java-version: 17
 
       - uses: gradle/actions/setup-gradle@v4
-
-      - name: 把 Kotera 链接到本仓同级
-        run: ln -s "$GITHUB_WORKSPACE/Kotera" "$GITHUB_WORKSPACE/../Kotera"
 
       - name: 编译 debug 包 + 单测（-PeratwSkipAssets：CI 无语料）
         # 语料 / 真 GAMEBASE 门控用例按 JUnit assumption 跳过；单仓布局证据类用例在
