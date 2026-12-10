@@ -35,8 +35,8 @@ kotlin {
 
 // 字体随包：把 :render 的成品与度量表拷进本模块 assets，避免二进制在仓内出现第二份。
 // AGP 的 assets 合并任务挂在 preBuild 之后，所以这里只需让 preBuild 依赖同步任务。
-// 字体目录属于引擎仓（同级检出 ../Kotera）。
-val engineFontDir = rootProject.layout.projectDirectory.dir("../Kotera/render/src/main/resources/fonts")
+// 字体目录属于引擎子模块（本仓内 Kotera/）。
+val engineFontDir = rootProject.layout.projectDirectory.dir("Kotera/render/src/main/resources/fonts")
 val renderFontAssets = layout.buildDirectory.dir("generated/renderFontAssets")
 val syncRenderFonts = tasks.register<Sync>("syncRenderFonts") {
     from(engineFontDir)

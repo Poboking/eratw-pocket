@@ -148,20 +148,20 @@ val versionCodeOverride: Int = providers.gradleProperty("eratwVersionCode").orNu
 // 程序条目（program.erbc / program.parts / program.meta）是否允许 DEFLATE。缺省 false = STORED。
 val erbcCompressed = providers.gradleProperty("eratwErbcCompress").isPresent
 // 正式包用：随包五类条目缺任一项就 fail，免得静默出一个「装上也玩不了」的包。
-// 引擎仓检出位置：core-vm / render / erbcc 都在姊妹仓 Kotera，与本仓同级（../Kotera）。
+// 引擎仓是子模块 Kotera/（克隆时需 `git submodule update --init --recursive`）。
 // 本脚本要在配置期读引擎仓的多个面：版本常量源码（erbc 新鲜度对账）、core-vm 源码树（编译器指纹）、
 // NativePlugin 账本投影与 himera-api 契约真源（ABI 兼容表）。
-val engineHome: File = File(rootProject.projectDir.parentFile, "Kotera")
+val engineHome: File = File(rootProject.projectDir, "Kotera")
 val coreVmVersionSrc: File = listOf(
     File(engineHome, "core-vm/src/main/kotlin/com/eratw/port/core/Version.kt"),
     rootProject.file("core-vm/src/main/kotlin/com/eratw/port/core/Version.kt"),
 ).firstOrNull { it.isFile }
-    ?: throw GradleException("找不到 core-vm 的 Version.kt：请把 Kotera 仓库检出在本仓同级目录（../Kotera）")
+    ?: throw GradleException("找不到 core-vm 的 Version.kt：请先初始化引擎子模块（git submodule update --init --recursive）")
 val coreVmKotlinSrc: File = listOf(
     File(engineHome, "core-vm/src/main/kotlin"),
     rootProject.file("core-vm/src/main/kotlin"),
 ).firstOrNull { it.isDirectory }
-    ?: throw GradleException("找不到 core-vm 源码根：请把 Kotera 仓库检出在本仓同级目录（../Kotera）")
+    ?: throw GradleException("找不到 core-vm 源码根：请先初始化引擎子模块（git submodule update --init --recursive）")
 
 val requireComplete = providers.gradleProperty("eratwRequireComplete").isPresent
 // BADAPPLE 字符画帧（`bad/`，6573 个 txt、44.6 MB）只有 TITLE.ERB 的 @BADAPPLE 演示会读，
@@ -181,7 +181,7 @@ val enabledIdsFile = listOf(
     File(engineHome, "specs/native-plugins.enabled.txt"),
     rootProject.file("specs/native-plugins.enabled.txt"),
 ).firstOrNull { it.isFile }
-    ?: throw GradleException("找不到 specs/native-plugins.enabled.txt：请把 Kotera 仓库检出在本仓同级目录（../Kotera）")
+    ?: throw GradleException("找不到 specs/native-plugins.enabled.txt：请先初始化引擎子模块（git submodule update --init --recursive）")
 require(enabledIdsFile.isFile) {
     "缺少 $enabledIdsFile（NativePlugin 账本投影）：先跑 python devtools/gen_native_plugins.py"
 }
@@ -1163,7 +1163,7 @@ val abiCompatModApiSource = listOf(
     File(engineHome, "himera-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt"),
     rootProject.file("himera-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt"),
 ).firstOrNull { it.isFile }
-    ?: throw GradleException("找不到 himera-api 的 ModApi.kt：请把 Kotera 仓库检出在本仓同级目录（../Kotera）")
+    ?: throw GradleException("找不到 himera-api 的 ModApi.kt：请先初始化引擎子模块（git submodule update --init --recursive）")
 val abiCompatAssetFile = file("src/main/assets/mod-api-abi-compat.tsv")
 
 // python 解析链（resolveEratwPython / eratwPython / eratwPythonMissingHint）已上移到脚本前部，

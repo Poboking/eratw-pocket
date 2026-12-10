@@ -84,10 +84,10 @@ from update_drill_mock_mirror import (  # 同目录：本地 mock 镜像与两�
     HttpTransport, MockMirror, serve, stop)
 
 def _engine_root() -> str:
-    """引擎源集所在仓根：公开双仓布局在同级 `Kotera`，单仓布局即本仓。"""
+    """引擎源集所在仓根：子模块布局在本仓 `Kotera/`，单仓布局即本仓。"""
     if os.path.isdir(os.path.join(ANDROID_ROOT, "core-vm", "src", "main")):
         return ANDROID_ROOT
-    sibling = os.path.join(os.path.dirname(ANDROID_ROOT), "Kotera")
+    sibling = os.path.join(ANDROID_ROOT, "Kotera")
     return sibling if os.path.isdir(os.path.join(sibling, "core-vm", "src", "main")) else ANDROID_ROOT
 
 

@@ -37,10 +37,10 @@ from pathlib import Path
 from typing import Dict, List, NoReturn, Tuple
 
 MOD_API_REL = Path("himera-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt")
-# 双仓形态：模块拆分后 himera-api 在姊妹仓 Kotera（与 eratw-pocket 同级）。--root 仍指
-# 壳层仓（资产落在 <root>/app/...），真源按「<root>/himera-api → <root>/../Kotera/himera-api」
-# 顺序解析；单仓/公开拆分两种检出都能跑。
-SIBLING_MOD_API_REL = Path("../Kotera") / MOD_API_REL
+# 子模块形态：模块拆分后 himera-api 在引擎子模块 Kotera/（本仓内）。--root 仍指
+# 壳层仓（资产落在 <root>/app/...），真源按「<root>/himera-api → <root>/Kotera/himera-api」
+# 顺序解析；单仓/子模块两种检出都能跑。
+SIBLING_MOD_API_REL = Path("Kotera") / MOD_API_REL
 ASSET_REL = Path("app/src/main/assets/mod-api-abi-compat.tsv")
 
 TICK = chr(96)

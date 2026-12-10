@@ -125,8 +125,8 @@ class ModCompatTableGeneratedTest {
 
     /**
      * 仓库根：从测试工作目录逐级上溯，找同时含 `devtools/gen_abi_compat.py` 与
-     * `himera-api/.../ModApi.kt` 的目录。公开拆分后 himera-api 位于同级 `Kotera/`，故两种
-     * 布局都接受（单仓：`<root>/himera-api`；双仓：`<root>/../Kotera/himera-api`）。
+     * `himera-api/.../ModApi.kt` 的目录。公开拆分后 himera-api 位于引擎子模块 `Kotera/`，故两种
+     * 布局都接受（单仓：`<root>/himera-api`；子模块：`<root>/Kotera/himera-api`）。
      * 测试工作目录在 gradle 下是 `app/`、在 IDE 里可能是别处，所以不写死相对层级。
      */
     private fun repoRoot(): File {
@@ -134,7 +134,7 @@ class ModCompatTableGeneratedTest {
         while (dir != null) {
             val modApi = listOf(
                 File(dir, "himera-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt"),
-                File(dir, "../Kotera/himera-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt"),
+                File(dir, "Kotera/himera-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt"),
             )
             if (File(dir, "devtools/gen_abi_compat.py").isFile && modApi.any { it.isFile }) {
                 return dir

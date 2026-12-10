@@ -1,7 +1,7 @@
 // eratw-pocket 根工程 —— EraTW 安卓移植版（玩家端壳层）
 //
-// 引擎不在这里：core-vm / erbcc / render 在姊妹仓 Kotera，
-// 以 composite build 方式接入（需与本仓同级检出：../Kotera）。
+// 引擎不在这里：core-vm / erbcc / render 在子模块 Kotera/，
+// 以 composite build 方式接入（克隆时需 `git submodule update --init --recursive`）。
 //
 // 模块：
 //   :render-canvas    Android 自绘 View 绑定（ConsoleScreen 命中/绘制）
@@ -39,8 +39,9 @@ include(":himera-runtime")
 include(":app")
 
 // 引擎仓：core-vm / core-async / render / tools:erbcc / sqlite-adapter / himera-* / samples/* 都在这边。
+// 以子模块挂在作目录 Kotera/（克隆时需 `git submodule update --init --recursive`）。
 // 自动替换 com.eratw.port:* → Kotera 的对应工程。
-includeBuild("../Kotera") {
+includeBuild("Kotera") {
     dependencySubstitution {
         substitute(module("com.eratw.port:core-vm")).using(project(":core-vm"))
         substitute(module("com.eratw.port:core-async")).using(project(":core-async"))

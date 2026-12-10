@@ -124,8 +124,8 @@ class ModImportCriteriaUnityTest {
         val normalized = candidates.map { it.canonicalFile }
         val pocket = normalized.firstOrNull { File(it, "settings.gradle.kts").isFile }
             ?: error("找不到 eratw-pocket 根（试了 ${normalized.map { it.path }}）")
-        // 双仓形态：构建期副本 tools/modgen 在姊妹仓 Kotera，与壳层仓同级检出。
-        val kotera = File(pocket.parentFile, "Kotera")
+        // 子模块形态：构建期副本 tools/modgen 在引擎子模块 Kotera/。
+        val kotera = File(pocket, "Kotera")
         return listOfNotNull(pocket, kotera.takeIf { File(it, "settings.gradle.kts").isFile })
     }
 

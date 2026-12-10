@@ -145,8 +145,8 @@ def active_corpus_dir_name() -> str:
     """
     spec = ANDROID_ROOT / "specs" / "engine-profiles.yaml"
     if not spec.is_file():
-        # 公开双仓布局：`specs/` 在同级引擎仓。
-        sibling = ANDROID_ROOT.parent / "Kotera" / "specs" / "engine-profiles.yaml"
+        # 子模块布局：`specs/` 在引擎子模块 `Kotera/`。
+        sibling = ANDROID_ROOT / "Kotera" / "specs" / "engine-profiles.yaml"
         if sibling.is_file():
             spec = sibling
     try:

@@ -27,8 +27,8 @@ kotlin {
     jvmToolchain(libs.versions.jvmTarget.get().toInt())
 }
 
-/** 引擎仓检出位置：与本仓同级（../Kotera）。仅 `-PhimeraSamples=1` 档会真正用到。 */
-val engineHome: File = File(rootProject.projectDir.parentFile, "Kotera")
+/** 引擎子模块位置（本仓内 Kotera/）。仅 `-PhimeraSamples=1` 档会真正用到。 */
+val engineHome: File = File(rootProject.projectDir, "Kotera")
 
 /** `-PhimeraSamples` 缺省关（内置包不随包）；只认 1/0、true/false、on/off，写错当场失败。 */
 val himeraSamples: Boolean =
@@ -58,11 +58,11 @@ val himeraCarriers: List<String> = listOf(
 /** 本次构建真正挂进运行时的载体：`-PhimeraSamples` 关时为空表（release / debug 都不含样例类）。 */
 val activeCarriers: List<String> = if (himeraSamples) himeraCarriers else emptyList()
 
-/** 载体模块目录（引擎仓侧）。路径 = 工程内路径去掉前导 `:`，如 `:samples:family` → `../Kotera/samples/family`。 */
+/** 载体模块目录（引擎子模块侧）。路径 = 工程内路径去掉前导 `:`，如 `:samples:family` → `Kotera/samples/family`。 */
 val carrierDirs: List<File> = activeCarriers.map { path ->
     val dir = File(engineHome, path.removePrefix(":").replace(':', '/'))
     if (!dir.resolve("build.gradle.kts").isFile) {
-        throw GradleException("himeraCarriers 里的 $path 在引擎仓找不到（期望目录：$dir）：请把 Kotera 仓库检出在本仓同级目录（../Kotera）")
+        throw GradleException("himeraCarriers 里的 $path 在引擎子模块找不到（期望目录：$dir）：请先初始化引擎子模块（git submodule update --init --recursive）")
     }
     dir
 }

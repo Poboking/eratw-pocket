@@ -32,11 +32,11 @@ sys.path.insert(0, HERE)
 
 
 def engine_repo_root() -> str:
-    """引擎主源集所在仓根：公开双仓布局在同级 `Kotera`，单仓布局即本仓。"""
+    """引擎主源集所在仓根：子模块布局在本仓 `Kotera/`，单仓布局即本仓。"""
     app_root = os.path.dirname(HERE)
     if os.path.isdir(os.path.join(app_root, "core-vm", "src", "main")):
         return app_root
-    sibling = os.path.join(os.path.dirname(app_root), "Kotera")
+    sibling = os.path.join(app_root, "Kotera")
     return sibling if os.path.isdir(os.path.join(sibling, "core-vm", "src", "main")) else app_root
 
 

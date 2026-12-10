@@ -218,10 +218,10 @@ ENV_ERBC_DIR = "ERATW_ERBC_DIR"
 # 不随换代改），所以「显式设了但指旧根」也要大声点出来 —— 否则出的是内部自洽的
 # 4.980 数据包，却按 4.981 的版本号发出去（体检全绿，无一处拦得住）。
 def _specs_dir() -> Path:
-    """`specs/` 目录：单仓布局在本仓，公开双仓布局在同级引擎仓 `../Kotera/specs`。"""
+    """`specs/` 目录：单仓布局在本仓，子模块布局在引擎子模块 `Kotera/specs`。"""
     repo = Path(__file__).resolve().parent.parent
     local = repo / "specs"
-    sibling = repo.parent / "Kotera" / "specs"
+    sibling = repo / "Kotera" / "specs"
     if (local / "engine-profiles.yaml").is_file():
         return local
     return sibling if (sibling / "engine-profiles.yaml").is_file() else local
