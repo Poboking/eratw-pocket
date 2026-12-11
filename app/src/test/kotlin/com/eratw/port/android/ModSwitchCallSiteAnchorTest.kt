@@ -107,7 +107,9 @@ class ModSwitchCallSiteAnchorTest {
         assertRegistry(
             subject = "ModEnablement.setEnabled",
             expected = mapOf(
-                "KojoManageCard.kt" to 1,
+                // TP-FAULT：崩溃屏的「卸载并禁用」也读这条闸（2026-12-11 新增消费点）。
+            "CrashScreenActivity.kt" to 1,
+            "KojoManageCard.kt" to 1,
                 ACTIVITY to 2,
             ),
             actual = callSites("ModEnablement.setEnabled("),
@@ -116,8 +118,10 @@ class ModSwitchCallSiteAnchorTest {
         // 唯一写面」这条不变量失效，重开询问也就没有触发点）。
         val writers = callSites("ModEnablement.setEnabled(").keys
         assertEquals(
-            "启停标记只许由设置页两张卡写：$writers",
-            setOf("KojoManageCard.kt", ACTIVITY),
+            "启停标记只许由设置页两张卡与崩溃屏的卸载动作写：$writers",
+            // TP-FAULT（2026-12-11）：崩溃屏的「卸载并禁用」是第三个写面 —— 第三方内容故障要能一键停用，
+            // 而那一刻玩家不在设置页。它仍属「显式用户动作」，不破「不许让装配/扫描反写 marker」这条。
+            setOf("KojoManageCard.kt", ACTIVITY, "CrashScreenActivity.kt"),
             writers,
         )
     }

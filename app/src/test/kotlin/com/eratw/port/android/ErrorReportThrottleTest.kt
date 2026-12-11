@@ -199,7 +199,8 @@ class ErrorReportThrottleTest {
         // 宿主侧的字面量必须还是这四个字：改名在桌面上不会炸（判式静默失效、刷屏回来），
         // 所以把两边对齐钉在这里。
         val host = sourceOf("GameHost.kt")
-        val kinds = Regex("""writeErrorReport\(\s*"([^"]+)"""").findAll(host).map { it.groupValues[1] }.toSet()
+        // TP-FAULT 起报告类型经 reportKind(...) 带归因快照，字面量被包了一层，正则要同时吃两种形态。
+        val kinds = Regex("""writeErrorReport\(\s*(?:reportKind\()?\s*"([^"]+)"""").findAll(host).map { it.groupValues[1] }.toSet()
         assertTrue("GameHost 的 writeErrorReport 类型里要有节流管制的这一类：$kinds", kinds.contains(ErrorReportCollector.THROTTLED_KIND))
         kinds.filter { ErrorReportCollector.isThrottledKind(it) }.forEach {
             assertEquals(ErrorReportCollector.THROTTLED_KIND, it)

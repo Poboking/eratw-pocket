@@ -52,7 +52,8 @@ class LoadPhaseProgressTest {
         val stages = listOf("start", "program.读容器头", "program", "meta", "session", "ready")
         val p = LoadPhaseProgress.of(stages)!!
         assertEquals(LoadPhase.STARTING, p.phase)
-        assertEquals(0.94f, p.fraction, 0.0001f)
+        // 终结档 READY：0.94 是会话段完成，0.97 才是「ready」全绿。
+        assertEquals(0.97f, p.fraction, 0.0001f)
         var last = 0f
         stages.forEachIndexed { i, _ ->
             val cur = LoadPhaseProgress.of(stages.take(i + 1))!!.fraction
@@ -67,7 +68,8 @@ class LoadPhaseProgressTest {
             listOf("start", "program.读容器头", "program", "meta", "gc.session", "GameSession.某内部段", "boot.首帧后"),
         )!!
         assertEquals(LoadPhase.META, p.phase)
-        assertEquals(0.72f, p.fraction, 0.0001f)
+        // 新标尺：会话装配段 0.36→0.94（旧表把整段压进 0.72）；未知子段不推进，停在段起点。
+        assertEquals(0.36f, p.fraction, 0.0001f)
     }
 
     @Test

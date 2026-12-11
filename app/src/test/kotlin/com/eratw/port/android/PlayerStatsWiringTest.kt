@@ -28,9 +28,9 @@ class PlayerStatsWiringTest {
         const val TOKEN = "test-token"
         const val KEY_ENABLED = "player_stats_enabled"
         const val KEY_ID = "player_stats_id"
-        const val KEY_LAST_DAY = "player_stats_last_day"
-        const val DAY_1 = "1970-01-01"
-        const val DAY_2 = "1970-01-02"
+        const val KEY_LAST_DAY = "player_stats_last_at"
+        const val DAY_1 = 86_400_000L
+        const val DAY_2 = 172_800_000L
         val FIXED_ID = "ab".repeat(32)
     }
 
@@ -117,7 +117,7 @@ class PlayerStatsWiringTest {
     private fun ping(
         sp: SharedPreferences,
         transport: UpdateTelemetrySink.Transport,
-        nowMillis: Long = 0L,
+        nowMillis: Long = DAY_1,
         endpoint: String = ENDPOINT,
         random: (Int) -> ByteArray = fixedRandom,
     ): Boolean = PlayerStatsWiring.pingOnce(sp, endpoint, TOKEN, transport, nowMillis, random)
@@ -155,7 +155,7 @@ class PlayerStatsWiringTest {
         val sp = FakeSp()
         val transport = FakeTransport()
         assertTrue(ping(sp, transport))
-        assertTrue(ping(sp, transport, nowMillis = 86_400_000L))
+        assertTrue(ping(sp, transport, nowMillis = DAY_2))
         assertEquals(2, transport.calls.size)
         assertEquals(transport.calls[0].third, transport.calls[1].third)
         assertEquals(FIXED_ID, sp.map[KEY_ID])
