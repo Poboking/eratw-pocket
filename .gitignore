@@ -37,3 +37,6 @@ __pycache__/
 
 # 语料 bug 上游 PR 导出产物（devtools/export_corpus_pr.py）
 out/
+
+# 临时构建日志（本仓调试产物，不入库）
+.tmp-*.log
