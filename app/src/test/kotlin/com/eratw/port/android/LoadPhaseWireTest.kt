@@ -87,7 +87,8 @@ class LoadPhaseWireTest {
             "进度必须由加锁快照的阶段名序列折算，不许另起一套估算",
             lines.any { it.startsWith("internal fun currentProgress(): LoadProgress?") },
         )
-        assertTrue(lines.any { it == "LoadPhaseProgress.of(snapshot().map { it.stage })" })
+        // 真采样表（LoadWeights 自标定）把 csvRatio / sliceWeights 也喂进来，故按前缀判。
+        assertTrue(lines.any { it.startsWith("LoadPhaseProgress.of(snapshot().map { it.stage }") })
     }
 
     @Test

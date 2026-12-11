@@ -35,7 +35,10 @@ class ModImportCriteriaUnityTest {
         val sound = ModImportMediaAssets.SOUND_EXTENSIONS
         val owners = LinkedHashSet<String>()
         forEachMainSource { relative, text ->
-            if (stringSetsIn(text).any { it == resource || it == sound }) owners += relative
+            // 子模块布局：pocket 的整树遍历会走进 Kotera/ 子目录，引擎副本以 `Kotera/tools/...` 出现一次、
+            // 作为第二 root 时又以裸 `tools/...` 出现一次。归一后才算同一处，否则「子模块存在」本身就红的。
+            val normalized = relative.replace('\\', '/').removePrefix("./").removePrefix("Kotera/")
+            if (stringSetsIn(text).any { it == resource || it == sound }) owners += normalized
         }
         assertEquals(
             "白名单声明只许两处：:himera-runtime 真源 + :tools:modgen 构建期副本（后者由本用例逐值对拍）。" +

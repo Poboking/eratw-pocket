@@ -39,7 +39,7 @@ class ResourcePackCleanupWireTest {
         val src = sourceOf("SettingsActivity.kt")
         assertTrue(
             "清理必须调平台层 ResourcePackCleanup.clear（壳层不许自己遍历删文件）",
-            src.contains("                val report = ResourcePackCleanup.clear(gameRootFile, target, base)"),
+            src.contains("val report = ResourcePackCleanup.clearMaterialsAndPortraits(gameRootFile, target, base)"),
         )
         assertTrue(
             "基准源必须是 APK assets 树：base 为空时平台侧存活闸会判「基准清单读不到」，" +
@@ -49,7 +49,7 @@ class ResourcePackCleanupWireTest {
         assertTrue(
             "assets 树必须在清理调用之前取好（后台线程不读宿主）",
             src.indexOf("val base = AndroidAssetTree(assets)") <
-                src.indexOf("val report = ResourcePackCleanup.clear(gameRootFile, target, base)"),
+                src.indexOf("val report = ResourcePackCleanup.clearMaterialsAndPortraits(gameRootFile, target, base)"),
         )
     }
 

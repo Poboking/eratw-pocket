@@ -108,7 +108,8 @@ class ModRt2WriteWiringTest {
     @Test
     fun `装进游戏被写闸拒绝时必须上屏一句`() {
         val settings = sourceOf("SettingsActivity.kt")
-        val entry = bodyOf(settings, "private fun marketBridgeImport(")
+        // 上游把入口与工作体拆开：忙拒上屏在 marketBridgeImportWork 里（marketBridgeImport 只剩排队）。
+        val entry = bodyOf(settings, "private fun marketBridgeImportWork(")
         assertTrue(
             "忙拒必须给玩家可辨结果（bridgeRejectedRt2Busy → 状态行），不能只留日志",
             entry.contains("bridgeRejectedRt2Busy("),
