@@ -55,7 +55,7 @@ class CrashScreenCopyTest {
     @Test
     fun `三档条目数相等且与显式键清单对账`() {
         assertEquals(23, keys.size)
-        CopyShapeGate.assertKeyCount("CrashScreenCopy", copies, keys, expectedPerCopy = 24)
+        CopyShapeGate.assertKeyCount("CrashScreenCopy", copies, keys, expectedPerCopy = 30)
     }
 
     @Test

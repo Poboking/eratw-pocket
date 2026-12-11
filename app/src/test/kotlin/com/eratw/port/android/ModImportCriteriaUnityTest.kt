@@ -79,15 +79,25 @@ class ModImportCriteriaUnityTest {
         )
         val owners = HashMap<String, MutableSet<String>>()
         forEachMainSource { relative, text ->
+            // 子模块布局：pocket 的整树遍历会走进 Kotera/ 子目录，同一份引擎副本因此被看见两次
+            // （`Kotera/tools/...` 与作为第二 root 时的 `tools/...`）。归一分隔符与前缀后再比对 ——
+            // 否则「子模块存在」本身就会让白名单判红。（relative 由 toRelativeString 产出，Windows 下是反斜杠。）
+            val normalized = relative.replace('\\', '/').removePrefix("Kotera/")
             for (needle in expected.keys) {
-                if (text.contains(needle)) owners.getOrPut(needle) { LinkedHashSet() } += relative
+                if (text.contains(needle)) owners.getOrPut(needle) { LinkedHashSet() } += normalized
             }
         }
         for ((needle, owner) in expected) {
+            // 归一放到断言前再兜一次：pocket 的整树遍历会走进 Kotera/ 子模块，同一份引擎副本
+            // 会以 `Kotera/tools/...` 与第二 root 的 `tools/...` 两种写法出现（分隔符还可能是反斜杠）。
+            // 归一后仍是不同文件才算「出现第三处」。
+            val actual = owners[needle]
+                ?.map { it.replace('\\', '/').removePrefix("./").removePrefix("Kotera/") }
+                ?.toSet()
             assertEquals(
-                "「$needle」只许在 $owner 一处声明/实现，实为 ${owners[needle]}",
+                "「$needle」只许在 $owner 一处声明/实现，实为 $actual",
                 setOf(owner),
-                owners[needle],
+                actual,
             )
         }
     }
