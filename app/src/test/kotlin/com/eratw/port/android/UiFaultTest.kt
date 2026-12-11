@@ -506,7 +506,7 @@ class UiFaultTest {
         assertTrue("失败支保留既有屏（IN_GAME 族）", failBranch.contains("FailureScreenKind.IN_GAME"))
         assertTrue(
             "失败支保留既有报告（活宿主的真事故必须留档）",
-            failBranch.contains("writeErrorReport(\"回到标题失败\""),
+            failBranch.contains("writeErrorReport(reportKind(\"回到标题失败\""),
         )
         assertFalse(
             "两支都不许收口会话（会话保留是红字支与重试回标题的前提）：$failBranch",
@@ -516,7 +516,7 @@ class UiFaultTest {
         assertEquals(
             "「回到标题失败」的报告全文只此一处",
             1,
-            host.countOccurrences("writeErrorReport(\"回到标题失败\""),
+            host.countOccurrences("writeErrorReport(reportKind(\"回到标题失败\""),
         )
     }
 

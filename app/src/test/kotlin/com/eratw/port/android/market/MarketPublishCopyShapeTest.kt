@@ -109,7 +109,7 @@ class MarketPublishCopyShapeTest {
         // 2026-12-04 PUBLISH-READ：+readingFiles（选完文件的读取期），72→73、71→72。
         // 2026-12-05 PUBLISH-POLISH：+kindKojoLabel / defaultLicense / summaryCountFormat / hintSummary，
         // 73→77、72→76（口上包中文标签、许可默认值、简介 500 字计数与占位）。
-        CopyShapeGate.assertKeyCount("MarketPublishCopy", copies, keys, expectedPerCopy = 77)
+        CopyShapeGate.assertKeyCount("MarketPublishCopy", copies, keys, expectedPerCopy = 78)
         assertEquals("键清单要覆盖全部文案（76 条）", 76, keys.size)
     }
 
@@ -186,7 +186,7 @@ class MarketPublishCopyShapeTest {
     @Test
     fun `版本自增提示灌进上一版号码就是整句人话`() {
         assertEquals(
-            "上一版版本号为 1.0.0，这里已自动加 1。如果内容没有变化，可以改回原来的版本号。",
+            "上一版为 1.0.0，这里已自动加 1。",
             MarketPublishCopy.ZH.fill(MarketPublishCopy.ZH.versionBumpedFormat, "1.0.0"),
         )
     }

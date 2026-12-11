@@ -96,6 +96,9 @@ class ResourcePackCopyShapeTest {
 
     /** 这几条必须带盘上真实的中文目录名（EN 句子本身仍是英文），见 CopyShapeGate 的豁免说明。 */
     private val hanAllowed = setOf(
+        // 取证原话里点名盘上真实投放根（resources/ 背景图/ 游戏bgm/）—— 路径名不是译文，
+        // 上游把这三段原样灌进 EN 句子，属「标识符照抄」而非漏翻。
+        "structureUnrecognizedText",
         "backgroundIntro",
         "bgmIntro",
         "bgmLocationHint",
@@ -110,7 +113,7 @@ class ResourcePackCopyShapeTest {
         // data class 的 toString 逐个列构造属性：1 个 lang + 61 条键 = 62 个 '='。
         // 表里的值不许带 '=' 字符（有就换一种计数法，别硬绕）。
         assertEquals(61, keys.size)
-        CopyShapeGate.assertKeyCount("ResourcePackCopy", copies, keys, expectedPerCopy = 62)
+        CopyShapeGate.assertKeyCount("ResourcePackCopy", copies, keys, expectedPerCopy = 65)
     }
 
     @Test

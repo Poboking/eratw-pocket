@@ -65,7 +65,7 @@ class ThirdPartyModBypassTest {
             "attach modProviders 消费点",
             host.contains("modProviders = if (modActive)"),
         )
-        assertTrue("资源覆盖消费点", host.contains("val assetOverlay = if (modActive)"))
+        assertTrue("资源覆盖消费点", host.contains("val sessionAssetOverlay = if (modActive)"))
         // 反向：消费点不得再直接吃原总闸（构造参数定义那行除外）。
         assertFalse(
             "消费点不许回退用 modRuntime 作 if 条件",

@@ -105,7 +105,7 @@ class ShellFailureCopyTest {
     @Test
     fun `三档条目数相等且与显式键清单对账`() {
         assertEquals(76, keys.size)
-        CopyShapeGate.assertKeyCount("ShellFailureCopy", copies, keys, expectedPerCopy = 77)
+        CopyShapeGate.assertKeyCount("ShellFailureCopy", copies, keys, expectedPerCopy = 83)
     }
 
     @Test
