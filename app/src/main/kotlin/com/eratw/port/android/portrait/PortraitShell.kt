@@ -12,6 +12,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -110,9 +111,12 @@ internal fun PortraitShellContent(
     val context = LocalContext.current
     // HUD 尾窗轮询（§0-9）：频率 = 选项扫描节奏；先读后等，首帧即有数据。
     var tailLines by remember { mutableStateOf<List<Pair<Long, String>>>(emptyList()) }
-    LaunchedEffect(linesProvider) {
+    // 用 rememberUpdatedState 持有最新 provider：effect 只以 Unit 启动一次，避免调用方每次重组
+    // 传入新 lambda 实例时 LaunchedEffect 取消并重启 while(true) 轮询（F-app-08）。
+    val currentLinesProvider by rememberUpdatedState(linesProvider)
+    LaunchedEffect(Unit) {
         while (true) {
-            tailLines = linesProvider()
+            tailLines = currentLinesProvider()
             delay(PORTRAIT_SCAN_MS)
         }
     }

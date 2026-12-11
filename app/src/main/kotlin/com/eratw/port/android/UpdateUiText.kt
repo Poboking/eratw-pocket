@@ -40,6 +40,9 @@ object UpdateUiText {
      * 数据包用 `offer.dataArtifact`（core 已按「差量可用则差量」判好，契约 §1.2）；
      * 只有老形态（没带这个字段的调用方）才回落到 `assets.artifact` 的全量。
      *
+     * 整包同理用 `offer.apkArtifact`（补丁档下它与 `info.apk.artifact` 是两只不同的包）：
+     * 体积行与下载件必须同源，否则屏上说 773 MiB、实际下 24 MiB。
+     *
      * `installBlockedReason` 非空 = 这台设备的签名章与发布章不同（契约 §1.7）：**整包一票否决**
      * （让玩家白下几百 MiB 再收一个系统英文报错是最坏的失败形状），但数据通道不受安装器互斥
      * 影响，照常可下。下载管线侧还有第二道同源拦截（`UpdateManager.download`），这里是第一道。
@@ -50,7 +53,11 @@ object UpdateUiText {
     fun jobFor(copy: UpdateCopy, offer: UpdateManager.UpdateOffer): DownloadJob? {
         val info = offer.info
         val apk = info.apk?.takeIf { offer.apkNeeded && offer.installBlockedReason == null }
-        if (apk != null) return DownloadJob(apk.artifact, UpdateDownloadKind.Apk, copy.apkLabel, 0L)
+        if (apk != null) {
+            // 补丁档下要下的是另一只包（零随包条目），体积按**实际那一件**报。
+            val apkArtifact = offer.apkArtifact ?: apk.artifact
+            return DownloadJob(apkArtifact, UpdateDownloadKind.Apk, copy.apkLabel, 0L)
+        }
         val assets = info.assets?.takeIf { offer.assetsNeeded } ?: return null
         val artifact = offer.dataArtifact ?: assets.artifact
         return DownloadJob(artifact, UpdateDownloadKind.Assets, copy.assetsLabel, assets.version)
@@ -123,8 +130,10 @@ object UpdateUiText {
         }
         if (apk != null) {
             val head = copy.fill(copy.offerApkHeadFormat, apk.versionName, localVersion)
+            // 体积行与 [jobFor] 同源：补丁档报补丁包的字节数（≈24 MiB），不报整包的 773 MiB。
+            val apkBytes = (offer.apkArtifact ?: apk.artifact).sizeBytes
             if (blocked == null) {
-                lines.add(copy.fill(copy.offerApkSizeLineFormat, head, UpdatePolicy.sizeLabel(apk.artifact.sizeBytes)))
+                lines.add(copy.fill(copy.offerApkSizeLineFormat, head, UpdatePolicy.sizeLabel(apkBytes)))
             } else {
                 lines.add(copy.fill(copy.offerApkBlockedLineFormat, head, installBlockedMessage(blocked)))
             }

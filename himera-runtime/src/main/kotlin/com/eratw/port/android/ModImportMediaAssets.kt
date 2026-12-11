@@ -17,10 +17,11 @@ import java.util.Locale
  * - **清单即真相**：`<pkg>.media` 逐行记录本次写入的 gameRoot 相对路径，重导/卸载/GC 都按这份
  *   清单逐条删；清单不认识的盘上文件一律不碰（那是玩家的东西）。清单后缀 `.media` 不在
  *   [ModPackageInventory] 的成员/孤儿判据里，GC 不会误删它。
- * - **失败零残留（尽力而为，不承诺强事务）**：先全量校验、再写临时目录
- *   （`<pkg>.media.tmp-*`），`commit()` 时才逐文件 ATOMIC_MOVE 就位、最后原子写清单；commit
- *   中途失败会删掉本次已就位的文件并尽力恢复旧清单，但**已被覆盖的旧文件内容无法回滚**
- *   （没有备份整棵共享树的成本预算，KDoc 在此明示不承诺强事务）。
+ * - **失败可回滚（尽力而为，不承诺强事务）**：先全量校验、再写临时目录
+ *   （`<pkg>.media.tmp-*`），`commit()` 时先把将删/将覆盖的旧件 move 到 `<pkg>.media.bak-*`
+ *   备份目录，再逐文件 ATOMIC_MOVE 就位、最后原子写清单；commit 中途失败会删全新就位文件、
+ *   把备份旧件 move 回原位并恢复旧清单。备份/恢复自身失败与掉电窗口仍不承诺强一致
+ *   （只备份本次触及的文件，不备份整棵共享树），KDoc 在此明示边界。
  * - **跨包同名 `<dir>` 拒导**：两个包声明同一个 `<dir>` 会在共享树里互相踩，导入期直接拒
  *   （[MediaDirConflictException] 文案点名两个 packageId 与 `<dir>`），不做「后到覆盖先到」。
  * - **null/空 `<dir>` 完全不动作**：老包（`eratw-pack.json` 无 `resources` 声明）走既有
@@ -52,6 +53,9 @@ object ModImportMediaAssets {
 
     /** 临时目录/清单后缀（与 [ModImportAssets.TEMP_SUFFIX] 同形但独立，判据不共享）。 */
     internal const val TEMP_SUFFIX: String = ".tmp-"
+
+    /** 提交期旧件备份目录后缀（成功收口或回滚恢复后均删除；测试夹具把 `.bak-` 当残留哨兵）。 */
+    private const val BACKUP_SUFFIX: String = ".bak-"
 
     /** 图/文单文件上限（ADR-014 D5）。 */
     const val MAX_RESOURCE_FILE_BYTES: Long = 4L * 1024L * 1024L
@@ -164,10 +168,12 @@ object ModImportMediaAssets {
     /**
      * 已写入临时目录、等待 `commit()` 的媒体面。
      *
-     * 原子性边界（明示，不承诺强事务）：`commit()` 逐文件换名（[AtomicFiles.moveIntoPlace]
-     * 的三级退让：`renameTo` → `ATOMIC_MOVE` → `REPLACE_EXISTING`，**不支持原子换名的盘上
-     * 第三级是非原子的替换**），清单最后整份原子写 + `fsync` 作落锚；失败时删本次已就位
-     * 文件、尽力恢复旧清单，但旧文件内容无法回滚。
+     * 原子性边界（尽力而为，不承诺强事务）：`commit()` 先把将被删除/覆盖的旧件同卷 move 到
+     * `<pkg>.media.bak-*` 备份目录，再逐文件换名（[AtomicFiles.moveIntoPlace] 三级退让：
+     * `renameTo` → `ATOMIC_MOVE` → `REPLACE_EXISTING`，**不支持原子换名的盘上第三级是非原子
+     * 替换**），清单最后整份原子写 + `fsync` 作落锚。任一阶段失败：全新就位文件删除、有备份的
+     * 旧件 move 回原位、旧清单字节写回（无旧清单则删新清单）；备份/恢复自身失败与掉电窗口仍不
+     * 承诺强一致，但常见 IO 失败路径下被覆盖/删除的旧内容可恢复。成功或回滚收口后备份目录删除。
      */
     class Staged internal constructor(
         private val tmpDir: File,
@@ -178,22 +184,34 @@ object ModImportMediaAssets {
     ) {
         private var committed = false
 
-        /** 逐文件原子就位 + 原子写清单；失败删本次已写文件并尽力恢复旧清单后原样抛。 */
+        /**
+         * 先备份旧件、再逐文件就位、最后原子写清单；任一 IO 失败按备份回滚后原样抛。
+         *
+         * 备份集合 = 旧清单路径 ∪ 本次新路径：旧清单里本次不再产出的文件会被删、本次新路径上
+         * 已存在的文件会被覆盖，两类都必须在动手前 move 进备份目录（仅备份 gameRoot 内的在场文件）。
+         */
         fun commit() {
             val manifestFile = File(request.rt2Dir, request.packageId + MEDIA_MANIFEST_SUFFIX)
             val oldManifest = manifestFile.takeIf { it.isFile }?.readBytes()
             val oldPaths = oldManifest?.let { manifestPaths(it.toString(Charsets.UTF_8)) }.orEmpty()
+            val backupDir = File(
+                request.rt2Dir,
+                request.packageId + MEDIA_MANIFEST_SUFFIX + BACKUP_SUFFIX + System.nanoTime(),
+            )
+            val backups = LinkedHashMap<File, File>()
             val placed = ArrayList<File>()
             try {
+                backupExistingFiles(oldPaths, relativePaths, backupDir, backups)
                 deleteReplacedFiles(oldPaths)
                 for (relativePath in relativePaths) place(relativePath, placed)
                 writeManifest(manifestFile, manifestBytes())
                 committed = true
             } catch (e: IOException) {
-                rollback(placed, manifestFile, oldManifest)
+                rollback(placed, backups, manifestFile, oldManifest)
                 throw e
             } finally {
                 tmpDir.deleteRecursively()
+                backupDir.deleteRecursively()
             }
         }
 
@@ -242,13 +260,61 @@ object ModImportMediaAssets {
             }
         }
 
-        private fun rollback(placed: List<File>, manifestFile: File, oldManifest: ByteArray?) {
-            for (file in placed) runCatching { file.delete() }
+        /**
+         * 备份阶段：把将被删/覆盖的在场旧件 move 进 [backupDir]（保留相对目录结构）。
+         * 任一件失败即把已搬走的备份全部 move 回原位（盘面回到未动手状态）再抛，不留半备份。
+         */
+        private fun backupExistingFiles(
+            oldPaths: List<String>,
+            newPaths: List<String>,
+            backupDir: File,
+            backups: MutableMap<File, File>,
+        ) {
+            val candidates = (oldPaths + newPaths).distinct()
+            for (relativePath in candidates) {
+                val target = File(request.gameRoot, relativePath)
+                if (!target.isFile || !isInsideGameRoot(target)) continue
+                val backup = File(backupDir, relativePath)
+                backup.parentFile?.mkdirs()
+                val failure = runCatching { AtomicFiles.moveIntoPlace(target, backup) }.exceptionOrNull()
+                if (failure != null) {
+                    restoreBackups(backups)
+                    throw IOException("媒体旧件备份失败：${target.path}", failure)
+                }
+                backups[target] = backup
+            }
+        }
+
+        /**
+         * 回滚：① 本次新放且无旧件备份的文件 = 全新文件，直接删；② 有备份的旧件 move 回原位
+         * （覆盖本次新件 / 恢复被删旧件）；③ 清单恢复旧字节（无旧清单则删本次新清单）。
+         * 每步 runCatching：回滚自身失败不盖掉首错，也不中断其余恢复。
+         */
+        private fun rollback(
+            placed: List<File>,
+            backups: Map<File, File>,
+            manifestFile: File,
+            oldManifest: ByteArray?,
+        ) {
+            for (file in placed) {
+                if (file !in backups) runCatching { file.delete() }
+            }
+            restoreBackups(backups)
             runCatching {
                 if (oldManifest == null) {
                     manifestFile.delete()
                 } else {
                     writeManifest(manifestFile, oldManifest)
+                }
+            }
+        }
+
+        /** 把备份旧件 move 回各自原位；单件失败不中断其余恢复（失败留在 runCatching 内）。 */
+        private fun restoreBackups(backups: Map<File, File>) {
+            for ((target, backup) in backups) {
+                runCatching {
+                    target.parentFile?.mkdirs()
+                    AtomicFiles.moveIntoPlace(backup, target)
                 }
             }
         }

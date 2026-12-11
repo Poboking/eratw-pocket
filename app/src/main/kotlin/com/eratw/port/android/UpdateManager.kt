@@ -594,6 +594,21 @@ object UpdateManager {
          * 不是裸 versionCode；判定仍只看 [currentVersionCode]。
          */
         val currentVersionName: String = "",
+        /**
+         * 整包通道**实际要下的那件**：补丁可用则补丁包，否则清单的整包（装配点
+         * [UpdateDownloadPlan.selectApkArtifact]，判定在 core 的
+         * [UpdatePolicy.apkPatchUsable]）。null = 清单没有 apk 组（调用方回落到
+         * `info.apk.artifact`，与老行为逐字一致）。
+         *
+         * 显示端必须读这一件而不是 `info.apk.artifact`：补丁 24 MiB 与整包 773 MiB 的体积行
+         * 差三十倍，若仍按整包报体积，玩家会在手机上看到「要下 773 MiB」然后只下 24 MiB。
+         */
+        val apkArtifact: Artifact? = null,
+        /**
+         * 这次走的是补丁档（[apkArtifact] 是补丁包而不是整包）。只用于日志与遥测：
+         * 下载/安装的字节来源已由 [apkArtifact] 定死，本字段不参与任何决定。
+         */
+        val apkViaPatch: Boolean = false,
     )
 
     /**
@@ -725,6 +740,27 @@ object UpdateManager {
             Log.i(TAG, "版本 $skippedVersionCode 已被玩家跳过，本次不提醒")
         }
         val assetsNeeded = UpdatePolicy.assetsUpdateNeeded(installedVersion, info)
+        // 整包通道选件（KI-APKPATCH）：补丁可用则下 ≈24 MiB 的代码包，否则下整包。
+        // 「盘上产物在位」是硬约束 —— 补丁包零随包数据条目，装在没有产物的设备上就是首启
+        // 「产物缺失」失败屏；清点口径复用 LoadPipeline.artifactsOnDiskIn 这一份，不另写。
+        val apkSelection = if (apkNeeded) {
+            val artifactsOnDisk = LoadPipeline.artifactsOnDiskIn(gameRoot)
+            val picked = UpdateDownloadPlan.selectApkArtifact(info, currentCode, artifactsOnDisk)
+            if (picked != null) {
+                Log.i(
+                    TAG,
+                    "整包通道选件：${if (picked.viaPatch) "补丁档" else "整包"}，" +
+                        "件=${picked.artifact.fileName}（${UpdatePolicy.sizeLabel(picked.artifact.sizeBytes)}），" +
+                        "盘上产物=$artifactsOnDisk，" +
+                        "整包=${info.apk?.artifact?.fileName ?: "清单没发"}，" +
+                        "补丁=${info.apkPatch?.artifact?.fileName ?: "清单没发"}" +
+                        "（最小版本=${info.apkPatch?.minVersionCode ?: "-"}）",
+                )
+            }
+            picked
+        } else {
+            null
+        }
         // 差量资格 = core 的版本判据 AND 盘上那份数据可信（摘要在且自洽）AND 这个基线没失败过。
         // 体检只 stat 不比内容（verifyContent = false）：定时检查不该为一趟 680 MiB 读盘买单。
         val deltaBase = info.assetsBaseVersion
@@ -793,7 +829,11 @@ object UpdateManager {
         } else {
             null
         }
-        rememberExpectedApkCert(context, apkFile, info.apkCertSha256)
+        // 章指纹登记到**实际要下的那一件**上：补丁档的文件名与整包不同，若仍登记整包名，
+        // download() 的第二道预检（按文件名匹配 expected）对补丁包就静默失效了。
+        rememberExpectedApkCert(
+            context, apkSelection?.artifact?.fileName ?: apkFile, info.apkCertSha256,
+        )
         // 漏斗遥测拍 3（U6）：清单形状的两格都在这道闸上判出来 —— 「查成功」发一条 check_ok
         // （维度只有本机版本可读，「找到 / 没找到」由后面跟不跟 offer_shown 分开），
         // 「几条源报障」这一格在 core 的事件模型里没有维度位可放（见交付的需组长接线）。
@@ -805,6 +845,8 @@ object UpdateManager {
                 installBlockedReason = blocked,
                 forceUpdate = forceUpdate,
                 currentVersionName = currentVersionName(),
+                apkArtifact = apkSelection?.artifact,
+                apkViaPatch = apkSelection?.viaPatch == true,
             ),
             emptyList(),
             effectiveWarnings,
@@ -1329,9 +1371,14 @@ object UpdateManager {
                 // blockedDeletions 非 0 = 发布侧那张删除表与设备侧口径不符：数据是好的，
                 // 只是该删的旧文件还留在盘上。必须留痕，否则这种偏差永远不会被发现。
                 if (result.blockedDeletions > 0) {
-                    Log.w(TAG, "差量删除表有 ${result.blockedDeletions} 行没执行（越界/撞保护名单/包内自带）" +
+                    Log.w(TAG, "差量删除表有 ${result.blockedDeletions} 行没执行（越界/撞保护名单/包内自带/玩家改过）" +
                         "，本轮删掉 ${result.deletedFiles} 个文件 —— 请回传发布侧核对")
                 }
+                // ASSET-OWN-1 L3：所有权把自愈挡住的读数与逐条原因（清单不可用、删表点名玩家文件）。
+                if (result.ownedKeptFiles > 0) {
+                    Log.i(TAG, "本轮 ${result.ownedKeptFiles} 个文件按玩家资产清单保留（未自愈）")
+                }
+                result.warnings.forEach { Log.w(TAG, "资产所有权：$it") }
                 result.recordProblem?.let {
                     // 摘要没写下去只影响「下一轮能不能走差量」，不影响本轮数据正确性。
                     Log.w(TAG, "文件级摘要没写成（下轮将回落全量）：$it")
@@ -1768,6 +1815,9 @@ object UpdateManager {
     internal fun knownArtifacts(info: UpdateInfo): List<Artifact> =
         listOfNotNull(
             info.apk?.artifact,
+            // 补丁件必须在 keep 集里：checkNow 在**选件之前**就顺手回收一次陈旧产物，
+            // 漏了它等于把「已经下好、等着装」的补丁包当垃圾删掉 —— 而那是清单当前指着的那一件。
+            info.apkPatch?.artifact,
             info.assets?.artifact,
             info.assetsFull,
             info.assetsDelta,

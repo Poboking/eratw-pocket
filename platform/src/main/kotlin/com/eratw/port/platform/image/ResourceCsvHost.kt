@@ -8,6 +8,7 @@ import android.util.Log
 import android.util.LruCache
 import com.eratw.port.core.host.ImageDecoderHost
 import com.eratw.port.core.host.ResourceFileHost
+import com.eratw.port.core.host.isSafeResourceRelativePath
 import com.eratw.port.core.mod.resolveSafePackageAsset
 import com.eratw.port.core.image.PngImage
 import com.eratw.port.render.memory.PixelPreflight
@@ -86,7 +87,7 @@ class ResourceCsvHost(
      * `obtainDecoder` 以解析后的真实 `file.path` 为键，两条链各自自洽。
      */
     override fun readBytes(path: String): ByteArray? = runCatching {
-        val file = ResourceCaseFold.resolve(gameRoot, path)
+        val file = ResourceCaseFold.resolve(gameRoot, path) ?: return@runCatching null
         val length = file.length()
         if (!bytesReadable(length)) {
             Log.i(TAG, "整文件读字节预检不足 $path（$length B）—— 按读不到降级，${PixelPreflight.readout(length)}")
@@ -100,7 +101,8 @@ class ResourceCsvHost(
         if (bytes != null) {
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         } else {
-            BitmapFactory.decodeFile(ResourceCaseFold.resolve(gameRoot, path).path, options)
+            val resolved = ResourceCaseFold.resolve(gameRoot, path) ?: return null
+            BitmapFactory.decodeFile(resolved.path, options)
         }
         if (options.outWidth <= 0 || options.outHeight <= 0) return null
         return intArrayOf(options.outWidth, options.outHeight)
@@ -135,7 +137,7 @@ class ResourceCsvHost(
         val startedNs = System.nanoTime()
         val key = "$path#$x,$y,$w,$h"
         synchronized(regionLock) { regionCache.get(key) }?.let { return it }
-        val file = ResourceCaseFold.resolve(gameRoot, path)
+        val file = ResourceCaseFold.resolve(gameRoot, path) ?: return null
         if (!file.isFile) {
             Log.w(TAG, "区域解码：文件不在 $path")
             return null
@@ -275,7 +277,7 @@ class ResourceCsvHost(
     private fun wholeSheetBitmap(path: String): Bitmap? {
         synchronized(regionLock) { wholeSheets.get(path) }?.let { if (!it.isRecycled) return it }
         if (wholeSheetRefused.contains(path)) return null
-        val file = ResourceCaseFold.resolve(gameRoot, path)
+        val file = ResourceCaseFold.resolve(gameRoot, path) ?: return null
         if (!file.isFile) return null
         val size = imageSize(path, null) ?: run {
             wholeSheetRefused.add(path)
@@ -420,15 +422,24 @@ internal object ResourceCaseFold {
     /** 只缓存回退成功的结果；键 = direct 绝对路径。 */
     private val resolvedPaths = ConcurrentHashMap<String, File>()
 
-    /** 解析入口：精确命中直返；miss 才走 [fold] 回退并缓存正值；真缺文件返回 `direct`。 */
-    fun resolve(gameRoot: File, path: String): File {
+    /**
+     * 解析入口：形态非法（绝对路径 / 盘符 / `.` / `..` 段）返回 null（F-J-01）——
+     * 快通道 `File(gameRoot, path).isFile` 曾让 `../../x`、`/abs` 直接解析到资源根外，
+     * 而 [fold] 本就拒绝这些形态，快通道必须先过同一道闸。合法路径精确命中直返；
+     * miss 才走 [fold] 回退并缓存正值；真缺文件返回 `direct`（调用方按 isFile/read 收口）。
+     */
+    fun resolve(gameRoot: File, path: String): File? {
+        if (!isSafeResourceRelativePath(path)) return null
         val direct = File(gameRoot, path)
-        if (direct.isFile) return direct
-        val key = direct.absolutePath
-        return resolvedPaths[key]
-            ?: fold(gameRoot, path)?.also { resolvedPaths.putIfAbsent(key, it) }
-                ?.let { resolvedPaths[key] ?: it }
-            ?: direct
+        return if (direct.isFile) {
+            direct
+        } else {
+            val key = direct.absolutePath
+            resolvedPaths[key]
+                ?: fold(gameRoot, path)?.also { resolvedPaths.putIfAbsent(key, it) }
+                    ?.let { resolvedPaths[key] ?: it }
+                ?: direct
+        }
     }
 
     /**

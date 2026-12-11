@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "generatedAt": "2026-12-09T04:37:41.000Z",
+  "packs": [
+    {
+      "kind": "resource-pack",
+      "id": "tw-background-pack",
+      "version": "1.0.0",
+      "name": "TW背景图资源包（260807）",
+      "author": "eratw",
+      "license": "see-pack",
+      "minAppVersion": "0.2.489",
+      "zip": {
+        "url": "https://eratw-android.asia/vault/tw-background-20260807.zip",
+        "sha256": "f7c3f4161b120ccb6160038ea63da52e5919d77edd00205dd774b83e73d06f57",
+        "bytes": 220262363
+      },
+      "fileCount": 1107,
+      "unpackedBytes": 219915846
+    },
+    {
+      "kind": "resource-pack",
+      "id": "tw-bgm-pack",
+      "version": "1.0.0",
+      "name": "TW背景音乐资源包（大部分夜雀）",
+      "author": "eratw",
+      "license": "see-pack",
+      "minAppVersion": "0.2.489",
+      "zip": {
+        "url": "https://eratw-android.asia/vault/tw-bgm-20261105.7z",
+        "sha256": "f0730e5c764c0ac11d2e811c0d64666c5b15f2d97308364060bac160588d815e",
+        "bytes": 895826624
+      },
+      "fileCount": 228,
+      "unpackedBytes": 928441294
+    }
+  ]
+}

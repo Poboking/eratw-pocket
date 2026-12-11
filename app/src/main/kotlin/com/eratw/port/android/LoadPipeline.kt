@@ -118,6 +118,12 @@ internal class LoadPipeline(
             report.recordProblem?.let {
                 Log.w(TAG, "随包解包的文件级摘要没写成（下一次更新仍按没摘要走全量）：$it")
             }
+            // ASSET-OWN-1 L3：冷启自愈里被玩家资产清单挡下的文件与原因必须留痕 ——
+            // 「图怎么没被还原」与「图怎么被还原了」两个方向都得能在 logcat 上说清。
+            if (report.ownedKeptFiles > 0) {
+                Log.i(TAG, "本次自愈跳过 ${report.ownedKeptFiles} 个玩家资产清单在册文件")
+            }
+            report.warnings.forEach { Log.w(TAG, "资产所有权：$it") }
 
             val recordedDigest = runCatching { GameAssetInstaller.readDataDigest(gameRoot) }.getOrNull()
             if (report.recordProblem == null && recordedDigest?.version == dataVersionCode) {

@@ -69,6 +69,7 @@ private fun failedTextForChannel(copy: MarketPublishCopy, code: String?, args: L
         PublishCodes.BUSY -> copy.problemBusy
         PublishCodes.ZIP_TOO_BIG -> copy.problemZipTooBig
         PublishCodes.ENDPOINT_INVALID -> copy.problemEndpointInvalid
+        PublishCodes.ENDPOINT_INSECURE -> copy.problemEndpointInsecure
         PublishCodes.NETWORK -> copy.problemNetwork
         PublishCodes.SERVER_UNAVAILABLE -> copy.problemServer
         PublishCodes.RECEIPT_INCOMPLETE -> copy.problemReceipt

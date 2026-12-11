@@ -159,6 +159,7 @@ import com.eratw.port.core.config.SettingsSaveImpact
 import com.eratw.port.core.config.SettingsSetResult
 import com.eratw.port.core.data.csv.CsvLoader
 import com.eratw.port.core.data.csv.GameBaseLoader
+import com.eratw.port.core.fn.ImageLoadTrace
 import com.eratw.port.core.mod.ModSettingsSnapshot
 import com.eratw.port.core.patch.BoolSettingDeclaration
 import com.eratw.port.core.patch.EnumSettingDeclaration
@@ -187,6 +188,7 @@ import com.eratw.port.android.market.InstallOutcome
 import com.eratw.port.android.market.InstalledPack
 import com.eratw.port.android.market.MarketBridgeOutcome
 import com.eratw.port.android.market.MarketBridgeUi
+import com.eratw.port.android.market.MARKET_RT2_BUSY_PROBLEM
 import com.eratw.port.android.market.MarketChromeActions
 import com.eratw.port.android.market.MarketContract
 import com.eratw.port.android.market.MarketCopy
@@ -251,6 +253,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** 设置页轮询「本次运行装载失败」快照的间隔（内存态，开销可忽略）。 */
@@ -479,11 +482,10 @@ class SettingsActivity : ComponentActivity() {
         } catch (t: Throwable) {
             Log.e(TAG, "设置页打开失败，退回游戏", t)
             runCatching {
-                Toast.makeText(
-                    this,
-                    "设置页打不开（${t.javaClass.simpleName}），已返回游戏",
-                    Toast.LENGTH_LONG,
-                ).show()
+                // onCreateCore 可能在 language 字段赋值前抛出，这里直接经壳层单路取当前语言（F-app-03）。
+                val failedText = SettingsStrings.of(UiPrefs.settingsLanguage(this))
+                    .settingsOpenFailed(t.javaClass.simpleName)
+                Toast.makeText(this, failedText, Toast.LENGTH_LONG).show()
             }
             runCatching { finish() }
         }
@@ -504,6 +506,8 @@ class SettingsActivity : ComponentActivity() {
         marketService = MarketServiceImpl(
             marketRoot = File(filesDir, MarketContract.DIR_NAME),
             verifier = MarketVerifierImpl(),
+            // 随包清单：首启无网时垫一份目录，任何一次真实回源成功都会原地覆盖
+            bootstrapIndex = ::marketBootstrapIndex,
         )
         // 桥装配（W3-UI2 裁定 2）：controllerFactory 照 modImportController() 的「无状态随用
         // 随建」形态（ModStore + ProductionBaseCompileContextSource + gameRoot 现用现建），
@@ -1927,7 +1931,7 @@ class SettingsActivity : ComponentActivity() {
         name.endsWith(MarketContract.ZIP_SUFFIX, ignoreCase = true) ||
             runCatching { contentResolver.getType(uri) }
                 .getOrNull()
-                ?.lowercase()
+                ?.lowercase(Locale.ROOT)
                 ?.let { it in ZIP_MIMES } == true ||
             runCatching {
                 contentResolver.openInputStream(uri)?.use { input ->
@@ -2286,7 +2290,9 @@ class SettingsActivity : ComponentActivity() {
             }
             // 回源回执三态（CONTRACT-MKM-W6 缝 1）：Fresh/Cached/Stale 各出各的词；
             // Stale 时本机现列表以 indexState() 权威（快照重读，坏响应不覆盖盘上文件）。
+            // 玩家面只收短句（MarketFetchProblemText 折过），逐端点原话进日志取证。
             val outcome = service.refreshIndex(force = true)
+            if (outcome is MarketRefreshOutcome.Stale) Log.w(TAG, "市场回源失败：${outcome.detail}")
             val note = marketPullNote(copy, outcome, service.indexState())
             marketPost(MarketUiEvent.PullDone(marketLocalSnapshot(service, copy), note), copy)
         }
@@ -2331,7 +2337,7 @@ class SettingsActivity : ComponentActivity() {
             updates = emptyMap(),
             installed = emptyList(),
             installedBytes = 0L,
-            endpoint = MarketContract.DEFAULT_INDEX_URL,
+            endpoint = MarketContract.PREFERRED_INDEX_URL,
         )
     }
 
@@ -2354,6 +2360,14 @@ class SettingsActivity : ComponentActivity() {
             rt2Dir = ModRuntimeAssembly.manifestDirFor(gameRootFile),
         )
     }
+
+    /**
+     * 随包市场清单（`assets/market/index.json`）：新装/清过数据的首启、两条候选都不可达时，
+     * 面板至少有一份出厂目录可看。读不出（资产被裁掉、编码坏了）= null，市场照旧只靠网络。
+     */
+    private fun marketBootstrapIndex(): String? = runCatching {
+        assets.open(MARKET_BOOTSTRAP_ASSET).use { it.readBytes().toString(Charsets.UTF_8) }
+    }.getOrNull()
 
     /**
      * 一次回源的回执（CONTRACT-MKM-W6 缝 1，market-view.ts refreshNote :287-299 的可观测半边）：
@@ -2823,8 +2837,9 @@ class SettingsActivity : ComponentActivity() {
      *
      * 单飞两把闸：市场侧 `installingKey`（装/更/卸/清扫/桥五条动作互斥）+ `mods/rt2` 进程级
      * 写闸（A-4，与 SAF 导入共用；判据本体在 [MarketGameBridge] 文件的 `bridgeImportAllowed`）。
-     * 忙时行按钮 disabled 之外，宿主入口再挡一道；真正抢占在 [ModRt2WriteGate.withWriterAsync]，
-     * 抢不到一个字节都不动；装无确认门（裁定 4）。
+     * 忙时行按钮 disabled 之外，宿主入口在 UI 线程预读一道；真正抢占在桥方法内的
+     * [ModRt2WriteGate.withWriter]（F-H-01 起闸收敛进 MarketGameBridge），抢不到一个字节都不动；
+     * 装无确认门（裁定 4）。
      * 总闸读数照 UpdateCopy 口径在 UI 线程一次取好随调用进线程（后台线程不碰 prefs）。
      * 装进游戏不动市场库 ⇒ Ok 半边把原记账条原样带回（乐观更新退化为幂等替换，只为
      * warn = false 与清闸）；失败半边 installedRec = null 并由宿主主动重读（照 marketInstall）。
@@ -2833,39 +2848,31 @@ class SettingsActivity : ComponentActivity() {
      */
     private fun marketBridgeImport(row: MarketViewModel.MarketInstalledRow, copy: MarketCopy) {
         val bridge = marketGameBridge ?: return
-        // 两道闸：市场侧 installingKey（装/更/卸/清扫/桥五条动作互斥）+ mods/rt2 进程级写闸
-        // （A-4：与 SAF 导入共用，判据本体在 MarketGameBridge.kt 的 bridgeImportAllowed）。
-        if (!MarketBridgeUi.bridgeImportEnabled(marketState, rt2Busy = RT2_WRITE_GATE.isBusy)) return
         val rec = row.rec
         val modRuntimeOn = UiPrefs.modRuntime(this)
-        RT2_WRITE_GATE.withWriterAsync(
-            ModRt2WriteGate.Writer.MARKET_BRIDGE,
-            threadName = "market-io",
-            onBusy = {
-                Log.w(TAG, "市场：装进游戏被忽略：mods/rt2 写闸被 ${RT2_WRITE_GATE.owner()} 占着")
-                // 忙拒必须上屏：桥没起跑（beforeLaunch 也没跑），界面停在原状会让玩家以为点了没反应。
-                marketPost(
-                    MarketUiEvent.InstallFinished(
-                        row.key,
-                        MarketBridgeUi.bridgeRejectedRt2Busy(copy, rec.name),
-                        null,
-                    ),
-                    copy,
-                )
-            },
-            beforeLaunch = {
-                marketPost(
-                    MarketUiEvent.InstallStarted(row.key, MarketBridgeUi.bridgeBusyPhrase(copy, rec.name)),
-                    copy,
-                )
-            },
-        ) {
+        // 写闸已收敛进 MarketGameBridge.importInstalled（F-H-01，铁律 11：写者自持闸，自动更新/
+        // 卸载等其它调用点自动受保护）；宿主不再外层持闸（闸非重入，外层持闸会让桥内必忙）。
+        // 这里只在 UI 线程预读 isBusy 做按钮置灰（:2851），并起后台线程；忙拒由桥内 onBusy
+        // 折成 ImportFailed，经 marketBridgeImportWork 的 outcome→事件映射回 UI。
+        marketPost(
+            MarketUiEvent.InstallStarted(row.key, MarketBridgeUi.bridgeBusyPhrase(copy, rec.name)),
+            copy,
+        )
+        marketAsync {
             marketBridgeImportWork(bridge, row, rec, copy, modRuntimeOn)
         }
+        // B-5：写闸已下沉到 MarketGameBridge.importInstalled（闸归拥有写语义的类，严格互斥、
+        // 非重入；UI 层不再外层持闸，否则与桥内同名闸自撞）。UI 线程先落「开始」状态，再把工作
+        // 丢 market-io 线程；桥内抢闸失败会折成 ImportFailed 走 InstallFinished 失败面，不排队。
+        marketPost(
+            MarketUiEvent.InstallStarted(row.key, MarketBridgeUi.bridgeBusyPhrase(copy, rec.name)),
+            copy,
+        )
+        marketAsync { marketBridgeImportWork(bridge, row, rec, copy, modRuntimeOn) }
     }
 
     /**
-     * 桥段的线程体（闸已在调用方用 [ModRt2WriteGate.withWriterAsync] 抢到手）：读清单 →
+     * 桥段的线程体（写闸在桥方法 importInstalled 内自持，F-H-01）：读清单 →
      * 编译链 → 台账 IO 全同步；结果回 UI 线程。
      *
      * A-3：桥 Ok = 三件套已落 `mods/rt2` ⇒ 置「需重开」标记，与 SAF 导入成功走**同一个
@@ -2925,10 +2932,21 @@ class SettingsActivity : ComponentActivity() {
                 runOnUiThread { UiPrefs.setModRestartPending(this) }
             }
         }
+        // 桥内写闸忙态：onBusy 折成带 MARKET_RT2_BUSY_PROBLEM 标记的 ImportFailed；这里改取
+        // 既有三语忙拒短语，而不是通用失败标题（F-H-01）。
+        val finishNote = if (
+            outcome is MarketBridgeOutcome.ImportFailed &&
+            outcome.failure.message == MARKET_RT2_BUSY_PROBLEM
+        ) {
+            Log.w(TAG, "市场：装进游戏被忽略：mods/rt2 写闸被 ${RT2_WRITE_GATE.owner()} 占着")
+            MarketBridgeUi.bridgeRejectedRt2Busy(copy, rec.name)
+        } else {
+            MarketBridgeUi.bridgeNote(copy, rec.name, outcome, hotQueued)
+        }
         marketPost(
             MarketUiEvent.InstallFinished(
                 row.key,
-                MarketBridgeUi.bridgeNote(copy, rec.name, outcome, hotQueued),
+                finishNote,
                 if (outcome is MarketBridgeOutcome.Ok) rec else null,
             ),
             copy,
@@ -3097,7 +3115,10 @@ class SettingsActivity : ComponentActivity() {
         val codeGateOn = UiPrefs.modDexLoaderEnabled(this)
         val request = ModImportRequest(picked, readErrors, copy, modRuntimeOn, codeGateOn, password)
         // B5：单包失败项的玩家可读名（批量各项目名从 outcome 里取，这里只服务单包）。
+        // singleName 原值同时供失败台账遥测（诊断面不翻译）；上屏 Toast 用随界面语言的兜底名（F-app-04）。
         val singleName = picked.firstOrNull()?.displayName ?: "选中文件"
+        val singleDisplayName = picked.firstOrNull()?.displayName
+            ?: SettingsStrings.of(UiPrefs.settingsLanguage(this)).selectedFileFallback
         // B1 取消令牌：**每次导入新建一个**（取消只对这一次有效，上一轮的请求不会泄漏到下一轮），
         // 宿主（UI 线程）与导入线程共享同一个实例。导入链自己在进入写盘段时 seal 关闭窗口，
         // 过了那道边界再请求取消一律无效——所以这里不判「还来不来得及」，判据只在链内一处。
@@ -3117,7 +3138,7 @@ class SettingsActivity : ComponentActivity() {
                 if (!isFinishing) {
                     Toast.makeText(
                         this,
-                        copy.fill(copy.runImportRejectedRt2BusyFormat, singleName),
+                        copy.fill(copy.runImportRejectedRt2BusyFormat, singleDisplayName),
                         Toast.LENGTH_LONG,
                     ).show()
                 }
@@ -3310,6 +3331,7 @@ class SettingsActivity : ComponentActivity() {
                 val preflightFailures = ArrayList<String>()
                 val samples = ArrayList<String>()
                 val warnings = ArrayList<String>()
+                var ownedRegistered = 0
                 for ((index, uri) in uris.withIndex()) {
                     val name = UriNames.displayNameOf(contentResolver, uri, fallback = null)
                         ?: uri.lastPathSegment
@@ -3343,6 +3365,7 @@ class SettingsActivity : ComponentActivity() {
                         )
                         samples += report.skippedSamples
                         warnings += structureWarningLines(copy, report.structureNotes)
+                        ownedRegistered += report.ownedRegistered
                         // 落了一部分但被上限截停：仍算成功包，但错误原话必须留痕（禁静默）。
                         if (report.error != null && report.installedFiles > 0) {
                             warnings += copy.fill(
@@ -3372,6 +3395,7 @@ class SettingsActivity : ComponentActivity() {
                     skippedSamples = shownSamples,
                     warningLines = shownWarnings,
                     message = verdict.message,
+                    ownedRegistered = ownedRegistered,
                 )
                 val event = when (verdict.outcome) {
                     ResourcePackBatchOutcome.SUCCEEDED ->
@@ -3496,7 +3520,9 @@ class SettingsActivity : ComponentActivity() {
         setPackState(slot, ResourcePackUiReducer.reduce(packStateOf(slot), ResourcePackEvent.ClearStarted))
         Thread({
             try {
-                val report = ResourcePackCleanup.clear(gameRootFile, target, base)
+                // ASSET-OWN-1 L4：背景图档位顺带清立绘面（同一按钮、同一份读数），
+                // 否则「清理素材」之后立绘仍是玩家换的那张，且所有权清单还留着这些行。
+                val report = ResourcePackCleanup.clearMaterialsAndPortraits(gameRootFile, target, base)
                 val status = runCatching { ResourcePackStore.scanStatus(gameRootFile) }.getOrNull()
                 postPackEvent(slot, cleanupEvent(copy, report, status))
             } catch (t: Throwable) {
@@ -3566,6 +3592,7 @@ class SettingsActivity : ComponentActivity() {
             skippedSamples = samples,
             warningLines = shownWarnings,
             message = verdict.message,
+            ownedRegistered = report.ownedRegistered,
         )
         val event = when (verdict.outcome) {
             ResourcePackBatchOutcome.SUCCEEDED -> ResourcePackEvent.ImportSucceeded(summary, status)
@@ -3801,6 +3828,9 @@ class SettingsActivity : ComponentActivity() {
 
         /** logcat 标签（只在「设置页打不开」那条兜底日志上用）。 */
         private const val TAG = "EratwSettings"
+
+        /** 随包市场清单在 assets 里的路径（首启垫底用，见 `marketBootstrapIndex`）。 */
+        private const val MARKET_BOOTSTRAP_ASSET = "market/index.json"
 
         /**
          * [setResult] 结果 extra：true = 「保存并重启游戏」（原版 `ConfigDialogResult.SaveReboot`，
@@ -5786,6 +5816,7 @@ private fun ResourcePackArchiveCard(
         title = text.resourcePackTitle,
         intro = text.resourcePackIntro,
     ) {
+        PortraitStatusLines(status = state.status, copy = copy)
         Spacer(Modifier.height(8.dp))
         MaterialPickButton(
             text = if (state is ResourcePackUiState.Importing) copy.importingStageText else text.resourcePackButton,
@@ -5794,6 +5825,30 @@ private fun ResourcePackArchiveCard(
             modifier = Modifier.fillMaxWidth(),
         )
         ResourcePackOutcome(state, copy, archiveEnableHints(state.status, copy), onRestart)
+    }
+}
+
+/**
+ * 立绘面三态读数（ASSET-OWN-1 L4）：工作表数 / XML `src` 声明数 / **有图无 XML 声明**。
+ *
+ * 为什么摆在压缩包卡上：立绘的真消费链是 `resources` 下的 XML 声明（契约 §0.1），只有整包
+ * 导入（保留 `resources/` 层）才带得进 XML；直投卡只收图片，落进立绘目录就成了「有图无声明」。
+ * 三态缺一不可 —— 少第三条时玩家会以为导进去的图不显示是游戏 bug。
+ */
+@Composable
+private fun PortraitStatusLines(status: ResourcePackStatus?, copy: ResourcePackCopy) {
+    if (status == null) return
+    Text(
+        text = copy.fill(copy.portraitStatusFormat, status.portraitSheets, status.portraitXmlEntries),
+        color = if (status.portraitReady) UiColors.TextDim else UiColors.TextMuted,
+        style = ShellType.Caption,
+    )
+    if (status.portraitImagesWithoutXml > 0) {
+        Text(
+            text = copy.fill(copy.portraitOrphanFormat, status.portraitImagesWithoutXml),
+            color = UiColors.Warn,
+            style = ShellType.Label,
+        )
     }
 }
 
@@ -6087,6 +6142,14 @@ private fun ResourcePackResultArea(
         style = ShellType.Caption,
         modifier = Modifier.padding(top = 2.dp),
     )
+    // 落进立绘面并自动入册的那些文件：明说「后续更新不会覆盖」，玩家才敢往里放自己的图。
+    if (summary.ownedRegistered > 0) {
+        Text(
+            text = copy.fill(copy.ownedRegisteredFormat, summary.ownedRegistered),
+            color = UiColors.TextMuted,
+            style = ShellType.Label,
+        )
+    }
     summary.skippedSamples.forEach { sample ->
         Text(
             text = copy.fill(copy.skippedLineFormat, sample),
@@ -6922,22 +6985,22 @@ private fun ControlCard(
         // 异步引擎/流式回复总开关（ASYNC-C，默认开）：关 = 不建 core-async 运行时、帧泵空转，
         // 行为退回同步基线；开 = 帧泵/异步存档/横带取消等宿主接线生效（AI 方法本体随 A 路接入）。
         SwitchRow(
-            title = "异步引擎与流式回复",
-            hint = "默认开。开启后帧泵按 2ms 预算排空异步结果、存档走后台原子落盘；关闭则退回同步基线。",
+            title = text.asyncEngineTitle,
+            hint = text.asyncEngineHint,
             checked = asyncEngineEnabled.checked,
             onCheckedChange = asyncEngineEnabled.onChange,
         )
         // AI 等待期横带恒显示（产品默认值，最终待玩家确认）：不受「长页忙碌提示」总闸约束。
         SwitchRow(
-            title = "AI 等待时恒显横带",
-            hint = "默认开。AI/异步调用等待期间横带始终显示，作为点击取消入口；关闭后与普通长页提示同受总闸约束。",
+            title = text.aiWaitBandTitle,
+            hint = text.aiWaitBandHint,
             checked = aiWaitBandAlwaysVisible.checked,
             onCheckedChange = aiWaitBandAlwaysVisible.onChange,
         )
         // 流式文本只走临时行（产品默认值，最终待玩家确认）：语料正式 print 前不进正式行/存档。
         SwitchRow(
-            title = "流式回复仅临时行",
-            hint = "默认开。流式分片只覆盖临时行，语料正式输出后才落正式行；关闭则逐行正式打印。",
+            title = text.streamingLiveLineTitle,
+            hint = text.streamingLiveLineHint,
             checked = streamingLiveLineOnly.checked,
             onCheckedChange = streamingLiveLineOnly.onChange,
         )
@@ -7139,6 +7202,7 @@ internal fun collectModDiagnosticSnapshot(
         settingsChangedByPackage = runtime?.settingsChangedByPackage.orEmpty(),
         codeOverview = buildModCodeOverview(rt2Dir, dexLoader),
         codeFace = readModCodeFace(rt2Dir, dexLoader, loadReport = ModCodeLoadReports.last),
+        imageTrace = ImageLoadTrace.summaryLine(),
     )
 }
 

@@ -1,6 +1,5 @@
 package com.eratw.port.android.market
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,7 +35,6 @@ import com.eratw.port.android.ui.EratwGhostButton
 import com.eratw.port.android.ui.EratwInk
 import com.eratw.port.android.ui.EratwText
 import com.eratw.port.android.ui.EratwTextTone
-import com.eratw.port.android.ui.design.ShellMotion
 import com.eratw.port.android.ui.design.ShellProgress
 import com.eratw.port.android.ui.design.ShellShape
 import com.eratw.port.android.ui.design.ShellSpace
@@ -226,11 +224,8 @@ private fun PublishKindTiles(copy: MarketPublishCopy, form: PublishForm, busy: B
 private class KindTileText(val label: String, val rawKind: String?)
 
 /**
- * 类型卡：选中态 = 铜金描边 + 淡洗底 + 字形方块转亮，三重信号不只靠颜色（色弱也能看出描边变亮）。
+ * 类型卡：选中态 = 描边加粗 + 描边转分区色 + 字提亮，三处一起换档，不只靠颜色。
  * 热区整卡可点；上传中禁用（参数会进 pack.json，传中改类型与传中改名字是同一类误解）。
- *
- * 三处颜色（底 / 描边 / 字）走同一条 [ShellMotion.content] 时间轴：选中是「同一张卡换了档」，
- * 不是四张卡里有一张突然被替换。三重信号也不只靠颜色：描边同时由 1dp 加粗到 1.5dp。
  * 语义用 `selectable + RadioButton`：四选一、读屏念得出当前项。
  */
 @Composable
@@ -280,36 +275,18 @@ private fun KindTile(
     }
 }
 
-/** 类型卡的选中调色板：三处颜色一起算，布局里只按角色取，不再散落三条 `animateColorAsState`。 */
+/** 类型卡的选中调色板：三处颜色按角色一次算完，布局里只按角色取。 */
 private class KindTilePalette(
     val fill: Color,
     val border: Color,
     val labelInk: Color,
 )
 
-@Composable
-private fun kindTilePalette(selected: Boolean): KindTilePalette {
-    val border by animateColorAsState(
-        targetValue = if (selected) EratwInk.zoneWorkshop() else EratwInk.border(),
-        animationSpec = ShellMotion.content(),
-        label = "publish-kind-border",
-    )
-    val fill by animateColorAsState(
-        targetValue = if (selected) EratwInk.panelAlt() else EratwInk.panel(),
-        animationSpec = ShellMotion.content(),
-        label = "publish-kind-fill",
-    )
-    val labelInk by animateColorAsState(
-        targetValue = if (selected) EratwInk.text() else EratwInk.textMuted(),
-        animationSpec = ShellMotion.content(),
-        label = "publish-kind-label",
-    )
-    return KindTilePalette(
-        fill = fill,
-        border = border,
-        labelInk = labelInk,
-    )
-}
+private fun kindTilePalette(selected: Boolean): KindTilePalette = KindTilePalette(
+    fill = if (selected) EratwInk.panelAlt() else EratwInk.panel(),
+    border = if (selected) EratwInk.zoneWorkshop() else EratwInk.border(),
+    labelInk = if (selected) EratwInk.text() else EratwInk.textMuted(),
+)
 
 /**
  * 文件区：空选给一句实话 + 主按钮；有选给内嵌清单 + 「重新选择」。

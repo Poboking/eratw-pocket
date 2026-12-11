@@ -114,6 +114,7 @@ data class MarketPublishCopy(
     val problemZipTooBig: String,
     val problemBusy: String,
     val problemEndpointInvalid: String,
+    val problemEndpointInsecure: String,
     val problemNetwork: String,
     val problemServer: String,
     val problemReceipt: String,
@@ -157,7 +158,7 @@ data class MarketPublishCopy(
         val ZH = MarketPublishCopy(
             lang = SettingsLanguage.ZH,
             title = "发布到市场",
-            intro = "填写并提交本页信息，即可将内容发布到市场。提交后会进入审核流程；审核通过后，其他玩家就能在市场中找到并下载。",
+            intro = "提交后会进入审核流程；审核通过后，其他玩家就能在市场中找到并下载。",
             fieldId = "包编号",
             fieldVersion = "版本号",
             fieldName = "显示名称",
@@ -168,15 +169,15 @@ data class MarketPublishCopy(
             summaryCountFormat = "{0} / {1} 字",
             fieldSourceUrl = "来源链接（可不填）",
             kindLabel = "包类型",
-            kindHint = "请根据包内实际内容选择类型：口上包用于游戏口上脚本，字典包用于词条或文本字典，模板包用于模板工程，Mod 包用于图片和音频等扩展内容。类型与内容不符可能无法通过审核。",
+            kindHint = "口上包放口上脚本，字典包放词条或文本字典，模板包放模板工程，Mod 包放图片和音频等扩展内容。类型与内容不符可能无法通过审核。",
             kindKojoLabel = "口上包",
             defaultLicense = "参见原README",
             sectionFiles = "包内文件",
             sectionBasics = "基本信息",
             prefillNoteFormat = "已从「{0}」带入元数据，版本已 +1",
-            hintId = "使用小写字母、数字、点、下划线或连字符，例如 my.kojo.pack。",
-            hintVersion = "使用三段数字，例如 1.0.0。修改并重新发布内容时，请提高版本号。",
-            versionBumpedFormat = "上一版版本号为 {0}，这里已自动加 1。如果内容没有变化，可以改回原来的版本号。",
+            hintId = "使用小写字母、数字、点、下划线或连字符，例如 my.example.pack。",
+            hintVersion = "三段数字，例如 1.0.0。",
+            versionBumpedFormat = "上一版为 {0}，这里已自动加 1。",
             hintLicense = "请照录原作者提供的许可说明，例如「禁止无名转载」。",
             pickFiles = "选择文件",
             rescanFiles = "重新选择",
@@ -192,11 +193,11 @@ data class MarketPublishCopy(
             cancelling = "正在取消…",
             cancelUpload = "取消上传",
             cancelledTitle = "已取消",
-            cancelledBody = "尚未上传任何内容。修改完成后，可以重新点击上传。",
+            cancelledBody = "尚未上传任何内容。",
             doneTitle = "提交成功，等待审核",
-            doneBody = "已提交审核申请。审核通过后，这一版本就会显示在市场中。之后如需修改内容，请提高版本号再重新发布。",
-            doneReusedBody = "这个版本已有一条待审核的申请，本次内容已合并到原申请中。审核通过前如需再次修改，请提高版本号后重新发布。",
-            prPendingNote = "发布文件已暂存在服务器，有效期为 30 天。之后可以重新尝试提交，无需再次选择文件。",
+            doneBody = "审核通过后，这一版本会显示在市场中；之后修改内容请提高版本号重新发布。",
+            doneReusedBody = "这个版本已有待审核的申请，本次内容已合并到原申请中。",
+            prPendingNote = "发布文件已暂存在服务器，有效期 30 天。",
             openPr = "查看审核进度",
             failedTitle = "这次没传上去",
             closeButton = "关闭",
@@ -205,7 +206,7 @@ data class MarketPublishCopy(
             problemControlChars = "「{0}」不能包含换行或控制字符",
             problemTooLong = "「{0}」最多 {1} 个字符（现在 {2} 个）",
             problemKind = "包类型不在可选范围内",
-            problemId = "包编号只能用小写字母、数字、点、下划线、连字符（如 my.kojo.pack）",
+            problemId = "包编号只能用小写字母、数字、点、下划线、连字符（如 my.example.pack）",
             problemVersion = "版本号要写成 1.0.0 这样三段数字",
             problemSourceUrl = "来源链接必须使用 https:// 开头。",
             problemNoFiles = "还没有选择文件：至少要选一个文件",
@@ -215,6 +216,7 @@ data class MarketPublishCopy(
             problemZipTooBig = "发布文件超过单次上传大小限制。请拆分成多个包，或删除不必要的大文件。",
             problemBusy = "上一次上传尚未结束，请等待完成后再试。",
             problemEndpointInvalid = "发布服务器地址无效，无法上传。",
+            problemEndpointInsecure = "发布地址必须使用 HTTPS（本机测试地址除外），请更换安全地址。",
             problemNetwork = "上传过程中网络连接中断，请检查网络后重试。",
             problemServer = "发布服务器暂时无法使用，请稍后重试。",
             problemReceipt = "服务器没有返回完整的提交结果。请先到 GitHub 确认是否已经创建审核申请，避免重复提交。",
@@ -237,8 +239,7 @@ data class MarketPublishCopy(
         val EN = MarketPublishCopy(
             lang = SettingsLanguage.EN,
             title = "Publish to market",
-            intro = "Fill in and submit the information on this page to publish the content to the " +
-                "market. Submissions enter review; once approved, other players can find it in the " +
+            intro = "Submissions enter review; once approved, other players can find it in the " +
                 "market and download it.",
             fieldId = "Package id",
             fieldVersion = "Version",
@@ -250,19 +251,18 @@ data class MarketPublishCopy(
             summaryCountFormat = "{0} / {1} chars",
             fieldSourceUrl = "Source URL (optional)",
             kindLabel = "Pack type",
-            kindHint = "Choose the type that matches what is actually in the pack: a Kojo pack (kojo-pack) "
-                + "holds kojo scripts, a dictionary pack (dict-pack) holds entries or text dictionaries, "
-                + "a template pack (template-pack) holds a template project, a Mod pack (mod-pack) holds "
-                + "images, audio and other add-on content. A type that does not match the content may not "
-                + "pass review.",
+            kindHint = "A Kojo pack (kojo-pack) holds kojo scripts, a dictionary pack (dict-pack) holds "
+                + "entries or text dictionaries, a template pack (template-pack) holds a template project, "
+                + "a Mod pack (mod-pack) holds images, audio and other add-on content. A type that does "
+                + "not match the content may not pass review.",
             kindKojoLabel = "Kojo pack",
             defaultLicense = "See the original README",
             sectionFiles = "Files in this pack",
             sectionBasics = "Details",
             prefillNoteFormat = "Prefilled from \"{0}\"; version bumped by one",
-            hintId = "lowercase, digits, dot, underscore, hyphen — e.g. my.kojo.pack",
-            hintVersion = "Three numbers, e.g. 1.0.0; bump when content changes",
-            versionBumpedFormat = "Last published as {0}; bumped one step here — set it back if nothing changed",
+            hintId = "lowercase, digits, dot, underscore, hyphen — e.g. my.example.pack",
+            hintVersion = "Three numbers, e.g. 1.0.0",
+            versionBumpedFormat = "Last published as {0}; bumped one step here",
             hintLicense = "As written by the original author, e.g. no reposts without credit",
             pickFiles = "Choose files",
             rescanFiles = "Choose again",
@@ -278,16 +278,13 @@ data class MarketPublishCopy(
             cancelling = "Cancelling…",
             cancelUpload = "Cancel upload",
             cancelledTitle = "Cancelled",
-            cancelledBody = "Nothing was uploaded. Tap upload again when you are ready.",
+            cancelledBody = "Nothing was uploaded.",
             doneTitle = "Submitted, awaiting review",
-            doneBody = "The review request has been submitted. Once it is approved, this version will " +
-                "appear in the market. If you need to change the content afterwards, raise the version " +
-                "number and publish again.",
+            doneBody = "Once approved, this version will appear in the market; to change the content " +
+                "later, raise the version number and publish again.",
             doneReusedBody = "This version already had a review request pending; this upload was merged " +
-                "into that request. If you need to change the content again before it is approved, bump " +
-                "the version and publish once more.",
-            prPendingNote = "The publish files are staged on the server, valid for 30 days; you can retry "
-                + "the submission later without picking the files again.",
+                "into that request.",
+            prPendingNote = "The publish files are staged on the server, valid for 30 days.",
             openPr = "View review progress",
             failedTitle = "Upload failed",
             closeButton = "Close",
@@ -297,7 +294,8 @@ data class MarketPublishCopy(
             problemControlChars = "field {0} cannot contain line breaks or control characters",
             problemTooLong = "field {0} allows at most {1} characters (now {2})",
             problemKind = "Pack type is not one of the valid options",
-            problemId = "Package id only allows lowercase letters, digits, dot, underscore, hyphen (e.g. my.kojo.pack)",
+            problemId = "Package id only allows lowercase letters, digits, dot, underscore, hyphen " +
+                "(e.g. my.example.pack)",
             problemVersion = "Version must be three numbers, like 1.0.0",
             problemSourceUrl = "Source URL must start with https://",
             problemNoFiles = "No files selected: pick at least one file",
@@ -307,6 +305,8 @@ data class MarketPublishCopy(
             problemZipTooBig = "Packed size exceeds the upload limit: split into several packs or drop large assets",
             problemBusy = "The previous upload is still running; please wait",
             problemEndpointInvalid = "The server address is invalid; upload is not possible",
+            problemEndpointInsecure = "The publish address must use HTTPS (except local test " +
+                "addresses). Please use a secure address.",
             problemNetwork = "Upload interrupted: check the network and try again",
             problemServer = "The server is temporarily unavailable; try again later",
             problemReceipt = "The server did not return a complete submission result. Before retrying, check "
@@ -332,8 +332,7 @@ data class MarketPublishCopy(
         val JA = MarketPublishCopy(
             lang = SettingsLanguage.JA,
             title = "マーケットへ公開",
-            intro = "このページの情報を記入して送信すると、コンテンツをマーケットに公開できます。送信後は" +
-                "レビューに進み、承認されると他のプレイヤーがマーケットで見つけてダウンロードできます。",
+            intro = "送信後はレビューに進み、承認されると他のプレイヤーがマーケットで見つけてダウンロードできます。",
             fieldId = "パッケージ ID",
             fieldVersion = "バージョン",
             fieldName = "表示名",
@@ -344,18 +343,17 @@ data class MarketPublishCopy(
             summaryCountFormat = "{0} / {1} 文字",
             fieldSourceUrl = "ソース URL（任意）",
             kindLabel = "パック種別",
-            kindHint = "パックの中身に合わせて種別を選んでください：口上パック（kojo-pack）はゲームの口上" +
-                "スクリプト、辞書パック（dict-pack）は項目や文章の辞書、テンプレートパック（template-pack）は" +
-                "テンプレート用の工程、Mod パック（mod-pack）は画像や音声などの追加コンテンツ。種別と中身が" +
-                "一致しない場合、レビューを通過できないことがあります。",
+            kindHint = "口上パック（kojo-pack）はゲームの口上スクリプト、辞書パック（dict-pack）は項目や文章の辞書、" +
+                "テンプレートパック（template-pack）はテンプレート用の工程、Mod パック（mod-pack）は画像や音声などの" +
+                "追加コンテンツ。種別と中身が一致しない場合、レビューを通過できないことがあります。",
             kindKojoLabel = "口上パック",
             defaultLicense = "元の README を参照",
             sectionFiles = "パック内のファイル",
             sectionBasics = "基本情報",
             prefillNoteFormat = "「{0}」から引き継ぎ、バージョンを +1 しました",
-            hintId = "英小文字・数字・ドット・アンダースコア・ハイフン。例 my.kojo.pack",
-            hintVersion = "三桁の数字。例 1.0.0（内容を変えたら上げる）",
-            versionBumpedFormat = "前回は {0}。ここでは +1 済み（内容が同じなら戻してください）",
+            hintId = "英小文字・数字・ドット・アンダースコア・ハイフン。例 my.example.pack",
+            hintVersion = "三桁の数字。例 1.0.0",
+            versionBumpedFormat = "前回は {0}。ここでは +1 済み",
             hintLicense = "原文のまま。例「無断転載禁止」",
             pickFiles = "ファイルを選ぶ",
             rescanFiles = "選び直す",
@@ -371,14 +369,12 @@ data class MarketPublishCopy(
             cancelling = "中止中…",
             cancelUpload = "送信を中止",
             cancelledTitle = "中止しました",
-            cancelledBody = "何も送信していません。準備ができたらもう一度送信してください。",
+            cancelledBody = "何も送信していません。",
             doneTitle = "送信しました（レビュー待ち）",
-            doneBody = "レビュー申請を送信しました。承認されると、このバージョンがマーケットに表示されます。" +
+            doneBody = "承認されると、このバージョンがマーケットに表示されます。" +
                 "後で内容を変更する場合は、バージョンを上げてから再公開してください。",
-            doneReusedBody = "このバージョンには既にレビュー待ちの申請があり、今回の内容はそちらに統合されました。" +
-                "承認される前にさらに変更する場合は、バージョンを上げてから再公開してください。",
-            prPendingNote = "公開ファイルはサーバーに一時保存され、有効期間は 30 日間です。ファイルを選び直さずに、" +
-                "後で同じ内容を送信し直せます。",
+            doneReusedBody = "このバージョンには既にレビュー待ちの申請があり、今回の内容はそちらに統合されました。",
+            prPendingNote = "公開ファイルはサーバーに一時保存され、有効期間は 30 日間です。",
             openPr = "レビューの状況を見る",
             failedTitle = "送信できませんでした",
             closeButton = "閉じる",
@@ -387,7 +383,7 @@ data class MarketPublishCopy(
             problemControlChars = "「{0}」に改行や制御文字は使えません",
             problemTooLong = "「{0}」は最大 {1} 文字です（現在 {2} 文字）",
             problemKind = "パック種別が不正です",
-            problemId = "パッケージ ID は英小文字・数字・ドット・アンダースコア・ハイフンのみ（例 my.kojo.pack）",
+            problemId = "パッケージ ID は英小文字・数字・ドット・アンダースコア・ハイフンのみ（例 my.example.pack）",
             problemVersion = "バージョンは 1.0.0 のような三桁の数字で",
             problemSourceUrl = "ソース URL は https:// で始まる必要があります",
             problemNoFiles = "ファイルが未選択です：少なくとも 1 つ選んでください",
@@ -397,6 +393,7 @@ data class MarketPublishCopy(
             problemZipTooBig = "パック後のサイズがアップロード上限を超えました：分割するか大きな素材を外してください",
             problemBusy = "前の送信がまだ終わっていません。お待ちください",
             problemEndpointInvalid = "サーバーアドレスが不正なため送信できません",
+            problemEndpointInsecure = "送信先は HTTPS である必要があります（ローカルテスト用アドレスを除く）。安全なアドレスに変更してください。",
             problemNetwork = "送信が中断されました：ネットワークを確認して再試行してください",
             problemServer = "サーバーが一時的に利用できません。後でお試しください",
             problemReceipt = "サーバーから完全な送信結果が返されませんでした。二重に送信しないよう、再試行の前に " +

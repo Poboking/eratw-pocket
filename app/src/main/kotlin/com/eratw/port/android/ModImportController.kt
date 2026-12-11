@@ -415,9 +415,9 @@ class ModImportController(
 
         // ---- ⑤‴ 随包角色模板落盘（ERA-A2 收录面，A1 前移到四件套之前）----
         // `mods/rt2/<packageId>.chara/`：packageId 到编译产物定型后才存在（与资源面同源）。
-        // 同集合重导 = 同 packageId = 同名目录原地替换：先清旧目录，避免换包后旧模板冒充
-        // 本次产物（同 NO 先到先得由装配期 registerTemplate 的 putIfAbsent 兜底，这里只管
-        // 盘上不留残）。落盘失败复用既有的「产物落盘失败」文案口径，不新增玩家可见字面量。
+        // 同集合重导 = 同 packageId = 同名目录原地替换：旧目录先备份再整体替换（B-6，写失败回滚），
+        // 避免换包后旧模板冒充本次产物（同 NO 先到先得由装配期 registerTemplate 的 putIfAbsent
+        // 兜底，这里只管盘上不留残）。落盘失败复用既有的「产物落盘失败」文案口径，不新增玩家可见字面量。
         // A1：本相位与下方代码产物 commit 都在四件套提交**之前**做——它们是 fail-closed
         // （失败即整包拒导），放在提交前才能保证「失败 ⇒ 四件套仍是旧版」。四件套事务是本链
         // 最后一个 fail-closed 闸；它之后的侧车/资源/媒体/迁移相位一律 best-effort（只 WARN），
@@ -426,16 +426,15 @@ class ModImportController(
         if (charaTemplates.isNotEmpty()) {
             val charaDir = File(rt2Dir, built.packageId + CHARA_TEMPLATE_DIR_SUFFIX)
             try {
-                if (charaDir.isDirectory && !charaDir.deleteRecursively()) {
-                    throw IOException("无法清理旧角色模板目录：${charaDir.absolutePath}")
-                }
-                val seenCharaNames = HashSet<String>()
-                for (entry in charaTemplates) {
+                // B-6：旧 `<pkg>.chara/` 先整体 move 到同目录备份，再写新模板；任一件失败由
+                // replaceCharaDirAtomically 回滚旧目录（不再先 deleteRecursively 裸删，避免写一半
+                // 失败永久丢失角色数据）。多 zip 主名撞车的「先到者胜」去重收在 helper 内。
+                val charaEntries = charaTemplates.map { entry ->
                     val diskName = entry.name.substringAfterLast('/').substringAfterLast('\\')
-                    // 多个 zip 混合选择时主名撞车：与源面 deduped 的「先到者胜」同口径。
-                    if (!seenCharaNames.add(diskName)) continue
-                    ModArtifactIo.saveArtifact(charaDir, diskName, entry.bytes)
-                    charaTemplateEntryCount++
+                    diskName to entry.bytes
+                }
+                charaTemplateEntryCount = replaceCharaDirAtomically(charaDir, charaEntries) { dir, diskName, bytes ->
+                    ModArtifactIo.saveArtifact(dir, diskName, bytes)
                 }
             } catch (e: Exception) {
                 // 三个暂存面（.assets / 旁挂媒体 / 代码产物）都要随失败回收：媒体面 ④″ 已建出

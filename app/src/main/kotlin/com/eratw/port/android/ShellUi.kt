@@ -2,6 +2,7 @@ package com.eratw.port.android
 
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -346,6 +347,18 @@ class ShellState {
     internal var failureKind by mutableStateOf(FailureScreenKind.LOAD)
 
     /**
+     * 失败屏第三方处置（CONTRACT-THIRDPARTY-FAULT §4.4）：主按钮「卸载相关附加内容并重新启动」。
+     * 置位在 `MainActivity.renderFailureIfNeeded`（判据在 [thirdPartyFailureDisposition]）。
+     */
+    var failureCanUninstallThirdParty by mutableStateOf(false)
+
+    /** 失败屏第三方处置：次按钮「仅本次停用（保留数据）」（直接写 `.off`，不删数据）。 */
+    var failureCanDisableThirdParty by mutableStateOf(false)
+
+    /** 失败屏第三方处置：弱证据「停用全部附加内容并重启」（界面明示不删数据）。 */
+    var failureCanDisableAllThirdParty by mutableStateOf(false)
+
+    /**
      * 失败屏上「回到标题」是否可点（GOTOTITLE-CHANNEL）。
      *
      * 与原版菜单的两道拒绝同口径（`MainWindow.cs:1079-1104`）：装载/标题级硬失败没有
@@ -571,6 +584,20 @@ private val MODERN_BOOT_TITLE_LETTER_SPACING = 3.sp
 
 /** 现代屏副标题字距。 */
 private val MODERN_BOOT_LETTER_SPACING = 2.sp
+
+/** 现代屏进度条前缘呼吸的宽度（细带上的一小段亮点，不额外占轨道、不越过真实进度）。 */
+private val MODERN_BOOT_HEAD_WIDTH = 12.dp
+
+/**
+ * 装载覆盖层「正在填的那一段」的呼吸区间（像素屏的下一格 / 现代屏的前缘亮点，随
+ * [ShellMotion.Pulse] 长短变化）。
+ *
+ * 只用于已知总量的情形：装载链的单个阶段可能几十秒（会话装配的基准 CSV 总装），
+ * 静止的格子/细带读起来就是卡死。呼吸不改变「已点亮几格 / 填到哪」的读数，只表明还在往里填，
+ * 与未知总量时的游走格是同一条「还活着」的语言。
+ */
+private const val BOOT_HEAD_MIN_ALPHA = 0.18f
+private const val BOOT_HEAD_SPAN_ALPHA = 0.50f
 
 /**
  * 失败屏标题：比壳层标题大一档（20/26），与「这一屏不是普通弹窗」的分量相称。
@@ -1091,6 +1118,12 @@ internal class FailureActions(
     val canExitApp: Boolean,
     val exitIsRestart: Boolean,
     val note: String?,
+    /** 第三方族主按钮「卸载相关附加内容并重新启动」（强证据才亮）。 */
+    val canUninstallThirdParty: Boolean = false,
+    /** 第三方族次按钮「仅本次停用（保留数据）」（强证据才亮）。 */
+    val canDisableThirdParty: Boolean = false,
+    /** 弱证据「停用全部附加内容并重启」（归因 NONE 但本局确有附加内容在场）。 */
+    val canDisableAllThirdParty: Boolean = false,
 )
 
 /**
@@ -1129,6 +1162,9 @@ internal fun failureActions(
     canBackToTitle: Boolean,
     canRetryCompat: Boolean,
     staleSession: Boolean = false,
+    canUninstallThirdParty: Boolean = false,
+    canDisableThirdParty: Boolean = false,
+    canDisableAllThirdParty: Boolean = false,
 ): FailureActions = FailureActions(
     canRetry = true,
     canRetryCompat = canRetryCompat,
@@ -1139,6 +1175,9 @@ internal fun failureActions(
     // 「重启停止」虽然也要退，但它的成因是旧会话不肯让出堆（重试还有意义），保持「结束应用」。
     exitIsRestart = staleSession,
     note = if (repeated) REPEATED_FAILURE_NOTE else null,
+    canUninstallThirdParty = canUninstallThirdParty,
+    canDisableThirdParty = canDisableThirdParty,
+    canDisableAllThirdParty = canDisableAllThirdParty,
 )
 
 /**
@@ -1298,6 +1337,10 @@ fun EratwShell(
     onRetryCompat: () -> Unit = {},
     onBackToTitle: () -> Unit = {},
     onExitApp: () -> Unit = {},
+    /** 失败屏第三方处置：主按钮「卸载相关附加内容并重新启动」（写 `.pending-uninstall` 后重启）。 */
+    onThirdPartyUninstall: () -> Unit = {},
+    /** 失败屏第三方处置：次按钮「仅本次停用（保留数据）」（直接写 `.off`）。 */
+    onThirdPartyDisable: () -> Unit = {},
     onCopyReport: () -> Unit = {},
     onShareReport: () -> Unit = {},
     onCopyDirtyReport: () -> Unit = {},
@@ -1704,12 +1747,17 @@ fun EratwShell(
                 canRetryCompat = state.failureCanRetryCompat,
                 canExitApp = state.failureCanExitApp,
                 exitIsRestart = state.failureExitIsRestart,
+                canUninstallThirdParty = state.failureCanUninstallThirdParty,
+                canDisableThirdParty = state.failureCanDisableThirdParty,
+                canDisableAllThirdParty = state.failureCanDisableAllThirdParty,
                 note = state.failureNote,
                 reportReady = state.failureReportReady,
                 onRetry = onRetry,
                 onRetryCompat = onRetryCompat,
                 onBackToTitle = onBackToTitle,
                 onExitApp = onExitApp,
+                onThirdPartyUninstall = onThirdPartyUninstall,
+                onThirdPartyDisable = onThirdPartyDisable,
                 onCopyReport = onCopyReport,
                 onShareReport = onShareReport,
             )
@@ -2708,11 +2756,18 @@ private fun PixelLoadingOverlay(state: ShellState) {
                 fontFamily = pixelFont,
             )
             Spacer(Modifier.height(26.dp))
-            // 方块进度条：24 格，点亮的格数 = 进度；未知总量时留一格闪烁
+            // 方块进度条：24 格，点亮的格数 = 进度；未知总量时留一格闪烁；已知总量时让「下一格」
+            // 呼吸 —— 装载链的单个阶段可能几十秒（会话装配的二趟 CSV 总装），静止的格数条
+            // 读起来就是「卡死」（2026-12-08 玩家屏 `17/24` 格停两分钟）。
             val cells = 24
             val lit = when {
                 progress != null -> (progress * cells).toInt().coerceIn(0, cells)
                 else -> 0
+            }
+            val headGlow = if (progress != null && lit < cells) {
+                EratwInk.bootCellOn().copy(alpha = BOOT_HEAD_MIN_ALPHA + BOOT_HEAD_SPAN_ALPHA * pulse)
+            } else {
+                null
             }
             Row(
                 modifier = Modifier
@@ -2722,11 +2777,16 @@ private fun PixelLoadingOverlay(state: ShellState) {
             ) {
                 repeat(cells) { i ->
                     val on = i < lit || (progress == null && i == (pulse * cells).toInt().coerceIn(0, cells - 1))
+                    val cellColor = when {
+                        on -> EratwInk.bootCellOn()
+                        i == lit && headGlow != null -> headGlow
+                        else -> EratwInk.bootCellOff()
+                    }
                     Box(
                         modifier = Modifier
                             .width(10.dp)
                             .height(12.dp)
-                            .background(if (on) EratwInk.bootCellOn() else EratwInk.bootCellOff()),
+                            .background(cellColor),
                     )
                 }
             }
@@ -2769,6 +2829,13 @@ private fun ModernLoadingOverlay(state: ShellState) {
         targetValue = 1.30f,
         animationSpec = infiniteRepeatable(ShellMotion.Sweep),
         label = "sweep",
+    )
+    // 已知总量时「前缘」的呼吸（与像素屏的「下一格」同一条语言：不谎报进度，只表明还在填）。
+    val headPulse by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(ShellMotion.Pulse, RepeatMode.Reverse),
+        label = "head-pulse",
     )
     Box(
         modifier = Modifier
@@ -2817,6 +2884,18 @@ private fun ModernLoadingOverlay(state: ShellState) {
                                 listOf(EratwInk.modernBootFillStart(), EratwInk.modernBootFillEnd()),
                             ),
                             size = Size(filled, h),
+                        )
+                    }
+                    // 前缘呼吸：装载链的单个阶段可能几十秒（会话装配的基准 CSV 总装），
+                    // 静止的细渐变条读起来像卡死 —— 和像素屏「下一格」同一条语言。
+                    if (filled < w) {
+                        val headPx = MODERN_BOOT_HEAD_WIDTH.toPx()
+                        drawRect(
+                            color = EratwInk.modernBootFillEnd().copy(
+                                alpha = BOOT_HEAD_MIN_ALPHA + BOOT_HEAD_SPAN_ALPHA * headPulse,
+                            ),
+                            topLeft = Offset((filled - headPx).coerceAtLeast(0f), 0f),
+                            size = Size(minOf(headPx, filled), h),
                         )
                     }
                 } else {
@@ -2884,12 +2963,17 @@ private fun FailureOverlay(
     canRetryCompat: Boolean,
     canExitApp: Boolean,
     exitIsRestart: Boolean,
+    canUninstallThirdParty: Boolean,
+    canDisableThirdParty: Boolean,
+    canDisableAllThirdParty: Boolean,
     note: String?,
     reportReady: Boolean,
     onRetry: () -> Unit,
     onRetryCompat: () -> Unit,
     onBackToTitle: () -> Unit,
     onExitApp: () -> Unit,
+    onThirdPartyUninstall: () -> Unit,
+    onThirdPartyDisable: () -> Unit,
     onCopyReport: () -> Unit,
     onShareReport: () -> Unit,
 ) {
@@ -2941,10 +3025,61 @@ private fun FailureOverlay(
                     style = ShellType.Caption,
                 )
             }
+            // 弱证据场景的说明行（契约 §4.6）：只随「停用全部」那颗按钮出现，明示不删数据。
+            if (canDisableAllThirdParty) {
+                Text(
+                    failureCopy.thirdPartyWeakNote,
+                    color = EratwInk.textDim(),
+                    style = ShellType.Caption,
+                )
+            }
             note?.let {
                 Text(it, color = EratwInk.danger().copy(alpha = 0.72f), style = ShellType.Caption)
             }
             Spacer(Modifier.height(20.dp))
+            // 第三方族主 / 次按钮（CONTRACT-THIRDPARTY-FAULT §4.4）：主按钮只写
+            // `.pending-uninstall` 标记（失败屏不直接删盘，下次启动消费），次按钮直接写
+            // `.off`（可恢复、不删数据）；主/次都排在既有「回到标题 / 重试」之前。
+            if (canUninstallThirdParty) {
+                Button(
+                    onClick = onThirdPartyUninstall,
+                    shape = ShellShape.Chip,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = EratwInk.shareButton(),
+                        contentColor = EratwInk.text(),
+                    ),
+                ) {
+                    Text(failureCopy.thirdPartyUninstallButton, style = ShellType.Title)
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+            if (canDisableThirdParty) {
+                Button(
+                    onClick = onThirdPartyDisable,
+                    shape = ShellShape.Chip,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = EratwInk.raised(),
+                        contentColor = EratwInk.text(),
+                    ),
+                ) {
+                    Text(failureCopy.thirdPartyDisableButton, style = ShellType.Body)
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+            // 弱证据出口：全部写 `.off`（可恢复），不做真卸载（契约 §7 不做清单第 6 条）。
+            if (canDisableAllThirdParty) {
+                Button(
+                    onClick = onThirdPartyDisable,
+                    shape = ShellShape.Chip,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = EratwInk.shareButton(),
+                        contentColor = EratwInk.text(),
+                    ),
+                ) {
+                    Text(failureCopy.thirdPartyDisableAllButton, style = ShellType.Title)
+                }
+                Spacer(Modifier.height(10.dp))
+            }
             if (reportReady) {
                 // 方案① 报错收集：玩家手动把报告发给开发者（剪贴板直贴群聊 / 系统分享面板）。
                 // 次要按钮样式（小一号、暗底），不抢「重试 / 回到标题」的视觉主次。

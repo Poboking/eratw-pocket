@@ -58,6 +58,9 @@ enum class ShellGlyph {
     /** 五角星（描边）：收藏。 */
     STAR,
 
+    /** 五角星（实心）：已收藏。描边 / 实心是状态本身，不把状态只交给颜色。 */
+    STAR_FILLED,
+
     /** 开口圆 + 箭头：重新拉取。 */
     REFRESH,
 
@@ -66,6 +69,9 @@ enum class ShellGlyph {
 
     /** 四芒星：「新」的徽记（新包角标一类，只点一处）。 */
     SPARKLE,
+
+    /** 对勾：单选菜单里的当前项。 */
+    CHECK,
 }
 
 /** 图标体系的默认值：改这里 = 全壳层图标一起变，调用点不许各挑各的。 */
@@ -97,14 +103,18 @@ fun ShellIcon(
     }
 }
 
-/** 图标按钮：字形 + 48dp 热区 + 按压叠色 + 读屏语义名。`label` 必给（无文字按钮的语义全靠它）。 */
+/**
+ * 图标按钮：字形 + 48dp 热区 + 按压叠色 + 读屏语义名。`label` 必给（无文字按钮的语义全靠它）。
+ * 字形色由调用方给：需要禁用观感就传 `tint.copy(alpha = ShellIconDefaults.DISABLED_ALPHA)`。
+ */
 @Composable
 fun ShellIconButton(
     glyph: ShellGlyph,
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true,
+    /** 字形色：默认与行内次级文字同档；需要强调状态时由调用方给语义色。 */
+    tint: Color = EratwInk.textDim(),
 ) {
     val pressSource = remember { MutableInteractionSource() }
     Box(
@@ -115,20 +125,12 @@ fun ShellIconButton(
             .clickable(
                 interactionSource = pressSource,
                 indication = null,
-                enabled = enabled,
                 onClick = onClick,
             )
             .background(ShellPress.tint(pressSource, EratwInk.text())),
         contentAlignment = Alignment.Center,
     ) {
-        ShellIcon(
-            glyph = glyph,
-            tint = if (enabled) {
-                EratwInk.textDim()
-            } else {
-                EratwInk.textDim().copy(alpha = ShellIconDefaults.DISABLED_ALPHA)
-            },
-        )
+        ShellIcon(glyph = glyph, tint = tint)
     }
 }
 
@@ -151,9 +153,20 @@ private fun DrawScope.drawGlyph(glyph: ShellGlyph, tint: Color, strokePx: Float)
             tint,
             style = stroke,
         )
+        ShellGlyph.STAR_FILLED -> drawPath(starPath(k), tint)
         ShellGlyph.REFRESH -> drawRefresh(tint, stroke, k)
         ShellGlyph.TRASH -> drawTrash(tint, stroke, strokePx, k)
         ShellGlyph.SPARKLE -> drawSparkle(tint, stroke, k)
+        ShellGlyph.CHECK -> drawPath(
+            // 对勾：短臂下探到折点、长臂上扬，与描边字形同一副圆头笔画。
+            Path().apply {
+                moveTo(CHECK_X1 * k, CHECK_Y1 * k)
+                lineTo(CHECK_XM * k, CHECK_YM * k)
+                lineTo(CHECK_X2 * k, CHECK_Y2 * k)
+            },
+            tint,
+            style = stroke,
+        )
     }
 }
 
@@ -349,3 +362,10 @@ private const val SPARK_LEFT_X = 3.4f
 private const val SPARK_BOT_Y = 20.6f
 private const val SPARK_CTRL_A = 13.1f
 private const val SPARK_CTRL_B = 10.9f
+
+private const val CHECK_X1 = 5.6f
+private const val CHECK_Y1 = 12.6f
+private const val CHECK_XM = 10f
+private const val CHECK_YM = 17f
+private const val CHECK_X2 = 18.4f
+private const val CHECK_Y2 = 7.4f

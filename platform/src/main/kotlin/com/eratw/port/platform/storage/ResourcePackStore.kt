@@ -130,6 +130,13 @@ data class ResourcePackReport(
     val generatedIndex: String? = null,
     /** 本次因为文件名不是 `0-9` 而被自动编号的 BGM 文件数。 */
     val autoRenamed: Int = 0,
+    /**
+     * 本次导入**自动记进玩家资产清单**（[UserAssetOwnership]）的立绘文件数（ASSET-OWN-1 L4）。
+     *
+     * 不记的话，下一次冷启就会被资源自愈按「字节数不等」打回官方版 —— 那是本波要销账的
+     * 缺陷本身；为 0 = 本次导入没落到 [ResourcePackStore.PORTRAIT_DIRS]。
+     */
+    val ownedRegistered: Int = 0,
 )
 
 /** 游戏根里当前可用的资源面读数（设置页 Mod 档的现状行）。 */
@@ -142,9 +149,22 @@ data class ResourcePackStatus(
     val bgmTracks: Int,
     /** 上述音频分布在多少个地点子目录里。 */
     val bgmFolders: Int,
+    /**
+     * 立绘面（[ResourcePackStore.PORTRAIT_DIRS] 三个目录）的图片文件数 = 「工作表数」
+     * （ASSET-OWN-1 L4 读数三态之一）。立绘的真消费链是 `resources/**/*.xml` 的 `src`
+     * 属性，不是 CSV（契约 §0.1），所以这一面必须单列，不能混进 [backgroundImages]。
+     */
+    val portraitSheets: Int = 0,
+    /** 立绘 XML 里的 `src` 声明数（去重后的路径数）。 */
+    val portraitXmlEntries: Int = 0,
+    /** **有图无 XML 声明**的立绘张数：图放进去也不会显示，必须替玩家点出来（同背景图的「有图无索引」）。 */
+    val portraitImagesWithoutXml: Int = 0,
 ) {
     val backgroundReady: Boolean get() = backgroundImages > 0 && backgroundIndexRows > 0
     val bgmReady: Boolean get() = bgmTracks > 0
+
+    /** 立绘面可用 = 至少一张图被 XML 声明过（只有图没有声明 = 导了也不显示）。 */
+    val portraitReady: Boolean get() = portraitSheets > 0 && portraitXmlEntries > 0
 }
 
 /**
@@ -293,6 +313,10 @@ class ResourcePackStore(private val gameRoot: File) {
         var error: String? = null
         val notes = ArrayList<StructureNote>()
         var profile = PackProfile.UNRECOGNIZED
+        // ASSET-OWN-1 L4：成功落到立绘面的条目逐条记账，**整包结束后一次性**写清单
+        // （逐条写会把清单文件重写 N 次；见 `UserAssetOwnership.remember` 的原子改名）。
+        // 声明在 `pack.use` 之外：记账的落点是「本包跑完之后」，与解包器生命周期无关。
+        val ownedCandidates = ArrayList<String>()
 
         fun skip(entry: String, reason: String) {
             skipped++
@@ -392,6 +416,10 @@ class ResourcePackStore(private val gameRoot: File) {
                             ) {
                                 bgmOutside += name
                             }
+                            // L4：立绘面落盘成功即记账（下一步就是「下一次冷启别被自愈打回」）。
+                            if (isPortraitAsset(name) && extensionOf(name) in IMAGE_EXTENSIONS) {
+                                ownedCandidates += name
+                            }
                         }
                         true
                     }
@@ -442,6 +470,13 @@ class ResourcePackStore(private val gameRoot: File) {
                 notes += StructureNote(StructureNoteKind.MATERIAL_IGNORED_FILES, ignored.toString())
             }
         }
+        // L4：清单写入是 best-effort —— 素材已经落盘了，清单写不下去只能退化成本波之前的
+        // 「下次冷启被打回」，不该把一次成功的导入报成失败（报告里 [ResourcePackReport.ownedRegistered] 会少）。
+        val ownedRegistered = if (ownedCandidates.isEmpty()) {
+            0
+        } else {
+            runCatching { UserAssetOwnership.remember(gameRoot, ownedCandidates) }.getOrDefault(0)
+        }
         return ResourcePackReport(
             installedFiles = installed,
             installedBytes = bytes,
@@ -452,6 +487,7 @@ class ResourcePackStore(private val gameRoot: File) {
             error = error,
             profile = profile,
             structureNotes = notes,
+            ownedRegistered = ownedRegistered,
         )
     }
 
@@ -1056,6 +1092,23 @@ class ResourcePackStore(private val gameRoot: File) {
         /** 4.981 音乐补丁的曲库目录（`音乐播放.ERB:5-22` 的 `游戏bgm/`）。 */
         const val BGM_DIR = "游戏bgm"
 
+        /**
+         * 立绘面三目录（ASSET-OWN-1 L4）：玩家换立绘的落点，也是导入成功后自动进
+         * [UserAssetOwnership] 唯一的路径族。
+         *
+         * 依据：立绘由 `resources/**/*.xml` 的 `src` 按**路径**引用（契约 §0.1），这三个目录
+         * 就是语料里 `src` 指向的立绘根（`resources/初期立绘` / `差し替え画像` / `自定义角色`）。
+         */
+        val PORTRAIT_DIRS: List<String> = listOf(
+            "$RESOURCES_DIR/初期立绘",
+            "$RESOURCES_DIR/差し替え画像",
+            "$RESOURCES_DIR/自定义角色",
+        )
+
+        /** 这条相对路径是不是立绘面的文件（按目录前缀判，不看扩展名）。 */
+        fun isPortraitAsset(path: String): Boolean =
+            PORTRAIT_DIRS.any { path.startsWith("$it/") }
+
         /** 单文件落盘上限：背景图单张远小于它，挡住误选的视频/整盘压缩包。 */
         const val MAX_ENTRY_BYTES: Long = 256L * 1024 * 1024
 
@@ -1444,13 +1497,74 @@ class ResourcePackStore(private val gameRoot: File) {
                     }
                 }
             }
+            val portrait = scanPortraits(gameRoot)
             return ResourcePackStatus(
                 backgroundImages = backgroundImages,
                 backgroundIndexRows = backgroundRows,
                 bgmTracks = bgmTracks,
                 bgmFolders = folders.size,
+                portraitSheets = portrait.sheets,
+                portraitXmlEntries = portrait.declared.size,
+                portraitImagesWithoutXml = portrait.sheets - portrait.declared.size,
             )
         }
+
+        /**
+         * 立绘面读数（ASSET-OWN-1 L4）：工作表数 = 图片文件数；声明数 = `*.xml` 里 `src` 去重后
+         * **指向立绘面**的路径数。只读目录与文本，不解码图片（读数不该在设置页上花几百毫秒）。
+         */
+        private class PortraitScan(val sheets: Int, val declared: Set<String>)
+
+        private fun scanPortraits(gameRoot: File): PortraitScan {
+            val images = LinkedHashSet<String>()
+            val declaredPaths = HashSet<String>()
+            for (dir in PORTRAIT_DIRS) {
+                val root = File(gameRoot, dir)
+                if (!root.isDirectory) continue
+                runCatching {
+                    root.walkTopDown().forEach { file ->
+                        if (!file.isFile) return@forEach
+                        val rel = relative(gameRoot, file)
+                        when {
+                            extensionOf(file.name) in IMAGE_EXTENSIONS -> images += rel
+                            extensionOf(file.name) == "xml" -> declaredPaths += xmlSrcPaths(file, gameRoot)
+                        }
+                    }
+                }
+            }
+            return PortraitScan(images.size, declaredPaths.filterTo(HashSet()) { it in images })
+        }
+
+        /**
+         * 一个 XML 里的 `src` 声明（去重、归一成相对游戏根的路径）。
+         *
+         * `src` 在原版口径里是**相对 `resources/` 的路径**（`ResourceManager.ERB:46-66` +
+         * `GraphicsMethods.kt:1231-1239` 拼前缀），所以这里补回 `resources/` 再与图片相对路径比。
+         * 读不出 / 非图片扩展一律忽略（XML 里还有 BGM、音效声明）。
+         */
+        private fun xmlSrcPaths(xml: File, gameRoot: File): Set<String> {
+            val text = runCatching { xml.readText() }.getOrNull() ?: return emptySet()
+            return SRC_ATTR.findAll(text)
+                .map { normalizeSrc(it.groupValues[1], gameRoot) }
+                .filterNotNull()
+                .toHashSet()
+        }
+
+        /** 单条 `src` 归一成相对游戏根的图片路径；不是立绘可用的形态（越界/非图/盘上没有）即 null。 */
+        private fun normalizeSrc(raw: String, gameRoot: File): String? {
+            val key = raw.trim().replace('\\', '/')
+            val usable = key.isNotEmpty() && !key.startsWith("/") && !key.contains("..") &&
+                extensionOf(key) in IMAGE_EXTENSIONS
+            val rel = if (key.startsWith("$RESOURCES_DIR/")) key else "$RESOURCES_DIR/$key"
+            return rel.takeIf { usable && File(gameRoot, rel).isFile }
+        }
+
+        /** `src="..."` / `src='...'`；属性名前后允许空白与其它属性穿插。 */
+        private val SRC_ATTR = Regex("""src\s*=\s*["']([^"']+)["']""")
+
+        /** 相对游戏根的 `/` 分隔路径（读不出时退回文件名，只影响读数不影响判据）。 */
+        private fun relative(gameRoot: File, file: File): String =
+            runCatching { file.relativeTo(gameRoot).path.replace('\\', '/') }.getOrElse { file.name }
 
         /** CSV 的非空、非 `;` 注释行数；读取失败按 0 行（读数不该把设置页拖崩）。 */
         private fun countCsvRows(file: File): Int = runCatching {

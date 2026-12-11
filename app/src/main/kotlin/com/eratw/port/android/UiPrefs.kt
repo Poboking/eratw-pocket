@@ -390,9 +390,8 @@ object UiPrefs {
 
     /** 本机匿名编号（64 位小写 hex）：设备身份，不是设置，恢复默认时**不清**，否则会虚增玩家数。 */
     private const val KEY_PLAYER_STATS_ID = "player_stats_id"
-
-    /** 上一次心跳成功落下的 UTC 日：节流状态，不是设置。 */
-    private const val KEY_PLAYER_STATS_LAST_DAY = "player_stats_last_day"
+    /** 上一次心跳成功落下的毫秒时间戳：节流状态，不是设置。 */
+    private const val KEY_PLAYER_STATS_LAST_AT = "player_stats_last_at"
 
     /**
      * 首启教程（复古像素指南）是否已展示过：缺省 false = 首次安装首次进入时弹一次。
@@ -1218,9 +1217,9 @@ object UiPrefs {
     internal fun readPlayerStatsEnabled(sp: SharedPreferences): Boolean =
         sp.getBoolean(KEY_PLAYER_STATS_ENABLED, DEFAULT_PLAYER_STATS_ENABLED)
 
-    /** 上次成功心跳的 UTC 日；没发过 = null（接线层据此判「今天还没发」）。 */
-    internal fun readPlayerStatsLastDay(sp: SharedPreferences): String? =
-        sp.getString(KEY_PLAYER_STATS_LAST_DAY, null)
+    /** 上次成功心跳的时间戳（毫秒）；没发过 = null（接线层据此判「窗口已过」）。 */
+    internal fun readPlayerStatsLastAtMillis(sp: SharedPreferences): Long? =
+        sp.getLong(KEY_PLAYER_STATS_LAST_AT, 0L).takeIf { it > 0L }
 
     /**
      * 本机匿名编号；没生成过 = null。形状不在这里判：`PlayerStatsReporter.isValidId`
@@ -1233,9 +1232,9 @@ object UiPrefs {
         sp.edit().putString(KEY_PLAYER_STATS_ID, id).apply()
     }
 
-    /** 只在服务端 2xx 之后由接线层调用：写进去就等于「今天已数过」。 */
-    internal fun writePlayerStatsLastDay(sp: SharedPreferences, day: String) {
-        sp.edit().putString(KEY_PLAYER_STATS_LAST_DAY, day).apply()
+    /** 只在服务端 2xx 之后由接线层调用：写进去就等于「这一窗已数过」。 */
+    internal fun writePlayerStatsLastAt(sp: SharedPreferences, nowMillis: Long) {
+        sp.edit().putLong(KEY_PLAYER_STATS_LAST_AT, nowMillis).apply()
     }
 
     // ---- 首启教程（2026-11-09）--------------------------------------------
@@ -1791,7 +1790,7 @@ object UiPrefs {
         KEY_UPDATE_FAILED_KIND,
         KEY_UPDATE_FAILED_ASSETS_VERSION,
         KEY_PLAYER_STATS_ID,
-        KEY_PLAYER_STATS_LAST_DAY,
+        KEY_PLAYER_STATS_LAST_AT,
         KEY_TUTORIAL_SHOWN,
         // ModDX-4 A+：mod 变更标记同样不是设置（mod 的启停 / 导入落盘在 mods/rt2/，resetAll
         // 不碰盘面），「全部重置」抹掉它会让刚改过的 mod 面回到「静悄悄不生效」——正是本波

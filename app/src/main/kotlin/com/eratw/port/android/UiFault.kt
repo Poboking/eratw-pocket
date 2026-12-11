@@ -4,6 +4,7 @@ import com.eratw.port.core.code.LoopGuardCause
 import com.eratw.port.core.code.StepLimitExceeded
 import com.eratw.port.core.code.VmException
 import com.eratw.port.core.err.CodeEE
+import java.io.File
 
 /**
  * 启动流程抛出之后的处置判据（`MainActivity.onStartupFault` 的唯一分支来源，纯逻辑可 JVM 单测）。
@@ -90,6 +91,13 @@ internal enum class FailureScreenKind {
 
     /** 游戏已经跑起来之后中止的：不提产物、不提 adb，也不说「启动失败」。 */
     IN_GAME,
+
+    /**
+     * 归因命中第三方内容的：标题 / 说明 / 按钮面换族（CONTRACT-THIRDPARTY-FAULT §4.4）。
+     * 产物三行全不给（装好的包与它无关）；由 [thirdPartyFailureDisposition] 在壳层判出，
+     * GameHost 既有分类只认它自己的三族。
+     */
+    THIRD_PARTY,
 }
 
 /** 失败屏大标题 —— 措辞只由「这一局有没有真的开始过」决定。 */
@@ -97,7 +105,11 @@ internal fun failureScreenTitle(
     kind: FailureScreenKind,
     copy: ShellFailureCopy = ShellFailureCopy.ZH,
 ): String =
-    if (kind == FailureScreenKind.IN_GAME) copy.failureTitleInGame else copy.failureTitleStartup
+    when (kind) {
+        FailureScreenKind.IN_GAME -> copy.failureTitleInGame
+        FailureScreenKind.THIRD_PARTY -> copy.failureTitleThirdParty
+        else -> copy.failureTitleStartup
+    }
 
 /**
  * 失败屏控制台快照里「产物」那几行（标题与正文之外的可变部分）。
@@ -113,6 +125,8 @@ internal fun failureScreenArtifactLines(
 ): List<String> =
     when (kind) {
         FailureScreenKind.IN_GAME -> emptyList()
+        // 第三方族与产物毫无瓜葛：路径 / 成因清单 / adb 一行都不给（契约 §4.4）。
+        FailureScreenKind.THIRD_PARTY -> emptyList()
         FailureScreenKind.LOAD -> listOf(copy.fill(copy.artifactRootLineFormat, artifactDirPath))
         FailureScreenKind.ARTIFACT -> listOf(
             copy.fill(copy.artifactRootLineFormat, artifactDirPath),
@@ -135,7 +149,143 @@ internal fun failureScreenNote(
 ): String = when {
     canBackToTitle -> copy.noteBackToTitle
     kind == FailureScreenKind.IN_GAME -> copy.noteInGame
+    kind == FailureScreenKind.THIRD_PARTY -> copy.noteThirdParty
     else -> copy.noteLoad
+}
+
+/**
+ * 失败屏的第三方处置读数（CONTRACT-THIRDPARTY-FAULT §4.4 的壳层落点）。
+ *
+ * 判定输入只取**既有状态**：装配期活性快照（GameHost 已在装配期写盘登记）+ 失败原文，
+ * 经冻结的 [ThirdPartyFaultAttribution.attribute] 归因 —— 不新增任何对 mod 装配的探测。
+ *
+ * @property uninstallIds 归因坐实、可真卸载的包（主按钮：写 `.pending-uninstall`，下次启动消费）
+ * @property quarantineIds 内置载体（只写 `.off` 停用标记，不真删）
+ * @property weakDisableAll 归因 NONE 但壳层已知本局有附加内容在场：只给「停用全部」，
+ *   界面明示该动作不删除数据；此时前两项恒空
+ * @property disableAllIds 弱证据时「停用全部」要写 `.off` 的包 ID 面（本局全部激活包；
+ *   判定输出直接带上，点击处置不再二次读盘）
+ */
+internal data class ThirdPartyFailureDisposition(
+    val uninstallIds: List<String>,
+    val quarantineIds: List<String>,
+    val weakDisableAll: Boolean,
+    val disableAllIds: List<String> = emptyList(),
+) {
+    /** 归因坐实（强证据）：主 / 次按钮族点亮，失败屏换 [FailureScreenKind.THIRD_PARTY] 族。 */
+    val hasAttribution: Boolean get() = uninstallIds.isNotEmpty() || quarantineIds.isNotEmpty()
+
+    internal companion object {
+        /** 无归属：界面与按钮集逐字不变（反向证明的右轴）。 */
+        val NONE: ThirdPartyFailureDisposition = ThirdPartyFailureDisposition(emptyList(), emptyList(), false)
+    }
+}
+
+/**
+ * 失败屏第三方处置的**纯判定**：快照 + 故障原文 → 处置读数。
+ *
+ * 强证据（归因 [ThirdPartyAttribution.THIRD_PARTY] 且确实点名了包）才给卸载面；
+ * 弱证据（NONE 但快照非空 = 本局确有附加内容在场）只给「停用全部」；
+ * 快照为空（本局根本没装附加内容）给 [ThirdPartyFailureDisposition.NONE]，
+ * 宁可漏判，不把本项目缺陷标成第三方锅（契约 §4.1 的裁定在处置面的延伸）。
+ */
+internal fun thirdPartyFailureDisposition(
+    snapshot: ActivePackageSnapshot,
+    faultText: String,
+): ThirdPartyFailureDisposition {
+    val info = ThirdPartyFaultAttribution.attribute(snapshot, faultText)
+    return when {
+        info.attribution == ThirdPartyAttribution.THIRD_PARTY && info.namesPackages() ->
+            ThirdPartyFailureDisposition(info.packageIds, info.quarantinedIds, weakDisableAll = false)
+        snapshot.packageSources.isNotEmpty() ->
+            ThirdPartyFailureDisposition(
+                uninstallIds = emptyList(),
+                quarantineIds = emptyList(),
+                weakDisableAll = true,
+                disableAllIds = snapshot.packageSources.keys.distinct().sorted(),
+            )
+        else -> ThirdPartyFailureDisposition.NONE
+    }
+}
+
+private fun ThirdPartyFaultInfo.namesPackages(): Boolean =
+    packageIds.isNotEmpty() || quarantinedIds.isNotEmpty()
+
+/**
+ * 「待卸载」一次性标记（CONTRACT-THIRDPARTY-FAULT §2.3，B lane 定义并拥有）。
+ *
+ * 路径 = `<gameRoot>/mods/rt2/.pending-uninstall`，UTF-8 每行一个包 ID（末行可无换行）。
+ * 写入点只有失败屏的「卸载相关附加内容并重新启动」（失败屏不直接删盘：当前会话仍可能
+ * 持有装配产物）；消费点只有 `MainActivity.startGameOrDemo` 构造 GameHost **之前**。
+ *
+ * 语义纪律：存在即消费；**先卸载成功，再删标记**；重复执行幂等（包已不在盘上时
+ * [ModManageUninstall.uninstall] 返回 true 即视为成功）。本对象只碰 `java.io`，
+ * 不 import 任何 Android 类 ⇒ JVM 单测用临时目录直测（同 `CrashSummaryMarker` 先例）。
+ */
+internal object PendingUninstallMarker {
+
+    /** 标记文件名（点前缀躲开包成员清单的命名面；与 `.off` 同目录同层级）。 */
+    const val FILE_NAME: String = ".pending-uninstall"
+
+    /** 标记文件（目录不存在也返回路径；读写失败由调用方折成「不做」）。 */
+    fun file(rt2Dir: File): File = File(rt2Dir, FILE_NAME)
+
+    /** 包 ID 清单 → 标记正文（每行一个，末行带换行）。 */
+    fun encode(ids: List<String>): String =
+        ids.joinToString("") { it.trim() + "\n" }
+
+    /**
+     * 标记正文 → 包 ID 清单：空白行丢弃、非法形状的行丢弃（坏行容错）、重复行去重、
+     * 保持首次出现的次序。形状闸与 [ModEnablement.isValidPackageId] 同源 —— 非法 ID
+     * 一旦漏进卸载面会在 [ModManageUninstall.uninstall] 里抛 IllegalArgumentException。
+     */
+    fun decode(text: String): List<String> = text
+        .lineSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && ModEnablement.isValidPackageId(it) }
+        .distinct()
+        .toList()
+
+    /** 读标记；目录 / 文件不存在或读不出来 = 空清单（消费点视作无事可做）。 */
+    fun read(rt2Dir: File): List<String> = runCatching {
+        val file = file(rt2Dir)
+        if (!file.isFile) emptyList() else decode(file.readText(Charsets.UTF_8))
+    }.getOrDefault(emptyList())
+
+    /**
+     * 写标记（覆盖写：按钮每次按下都代表一份**新的**处置意图，旧内容不叠加）。
+     * 绝不抛：写不成最多是「这次卸载没排上」，失败屏照旧重启。
+     *
+     * @return true = 落盘成功
+     */
+    fun write(rt2Dir: File, ids: List<String>): Boolean = runCatching {
+        val valid = ids.filter { ModEnablement.isValidPackageId(it) }
+        if (valid.isEmpty()) return false
+        if (!rt2Dir.isDirectory && !rt2Dir.mkdirs()) return false
+        file(rt2Dir).writeText(encode(valid), Charsets.UTF_8)
+        true
+    }.getOrDefault(false)
+
+    /** 清标记（全部卸载成功之后才允许调）。绝不抛。 */
+    fun clear(rt2Dir: File): Boolean = runCatching { file(rt2Dir).delete() }.getOrDefault(false)
+
+    /**
+     * 消费：读标记 → 逐包卸载 → **全部成功才删标记**。
+     *
+     * @param uninstall 卸载动作（生产 = [ModManageUninstall.uninstall]；测试注入假动作，
+     *   返回 true = 该包已不在盘上或卸载完成）
+     * @return 成功卸载的包 ID 清单（次序 = 标记行次序）；`null` = 没有标记 / 读取失败 /
+     *   任一包卸载失败 / 标记删不掉 —— 标记保留，下次启动重试（幂等：已删净的包再卸一次
+     *   仍返回 true）。重复消费不重复卸载由「先卸载后删标记」保证。
+     */
+    fun consume(rt2Dir: File, uninstall: (File, String) -> Boolean): List<String>? {
+        val ids = read(rt2Dir)
+        // 先卸载全部；只有「有活干 + 全部成功 + 标记删掉」三步都过才返回清单。
+        val allUninstalled = ids.isNotEmpty() &&
+            ids.all { id -> runCatching { uninstall(rt2Dir, id) }.getOrDefault(false) }
+        val cleared = allUninstalled && clear(rt2Dir)
+        return if (cleared) ids else null
+    }
 }
 
 /**

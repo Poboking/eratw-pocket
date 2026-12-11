@@ -47,6 +47,8 @@ data class ShellFailureCopy(
     val failureTitleStartup: String,
     /** 中局终局（游戏跑起来之后中止）的失败屏大标题。 */
     val failureTitleInGame: String,
+    /** 第三方内容族（归因坐实）的失败屏大标题（CONTRACT-THIRDPARTY-FAULT §4.6）。 */
+    val failureTitleThirdParty: String,
     /** 装载/运行期失败的既有标题前缀（GameHost `FAILURE_PREFIX` 的同源位，含尾冒号）。 */
     val failurePrefix: String,
     /** 产物根行：{0} 产物目录路径。 */
@@ -61,6 +63,16 @@ data class ShellFailureCopy(
     val noteInGame: String,
     /** 装载两族且不能回标题的说明句。 */
     val noteLoad: String,
+    /** 第三方内容族且不能回标题的说明句（契约 §4.6「失败屏正文」定稿）。 */
+    val noteThirdParty: String,
+    /** 第三方内容族主按钮：写 `.pending-uninstall` 标记后走既有重启。 */
+    val thirdPartyUninstallButton: String,
+    /** 第三方内容族次按钮：直接写 `.off` 停用标记（不删数据，可在设置页恢复）。 */
+    val thirdPartyDisableButton: String,
+    /** 弱证据场景按钮：全部写 `.off`（可恢复），不做真卸载。 */
+    val thirdPartyDisableAllButton: String,
+    /** 弱证据场景的说明句（契约 §4.6 定稿，界面明示不删数据）。 */
+    val thirdPartyWeakNote: String,
 
     // ---------------------------------------------------------------- 「内存不够」两族（HeapFailureStage 甲/乙）
     /** 甲族（预检拒载）：{0} 上限、{1} 需求、{2} 还差、{3} 装载前已用。 */
@@ -253,6 +265,7 @@ data class ShellFailureCopy(
             lang = SettingsLanguage.ZH,
             failureTitleStartup = "启动失败",
             failureTitleInGame = "游戏出错",
+            failureTitleThirdParty = "第三方内容导致启动失败",
             failurePrefix = "启动失败：",
             artifactRootLineFormat = "文件所在目录：{0}",
             artifactCauseLine =
@@ -263,6 +276,14 @@ data class ShellFailureCopy(
                 "「回到标题」会在当前游戏会话中重置并返回标题画面，不会删除存档或重新装载游戏。「重试」会关闭当前会话，再重新装载游戏。",
             noteInGame = "点击「重试」会关闭当前游戏并重新装载。存档已保存在手机中，不会因此丢失。",
             noteLoad = "点击「重试」会关闭当前游戏并重新装载。如果反复失败，请检查游戏文件是否完整。",
+            noteThirdParty =
+                "检测到已安装的附加内容可能导致本次故障。卸载该内容不会删除您的游戏存档；" +
+                    "该内容的独立设置将被移除，原始文件仍保留在设备中，可随时重新导入。",
+            thirdPartyUninstallButton = "卸载相关附加内容并重新启动",
+            thirdPartyDisableButton = "仅本次停用（保留数据）",
+            thirdPartyDisableAllButton = "停用全部附加内容并重启",
+            thirdPartyWeakNote =
+                "未能确定具体附加内容。建议暂时停用全部附加内容后重新启动；此操作不会删除数据。",
             heapPreflightFormat =
                 "启动失败：手机可分配给游戏的内存不足，无法装入当前版本。设备最多可分配 {0} MB，当前版本需要 {1} MB，还差 {2} MB；本次装载前已使用 {3} MB。你可以尝试下方的「少占内存" +
                     "再试」，它会用更长时间换取较低的内存占用，但当前版本仍可能超过设备上限。建议使用可分配更多内存的设备。",
@@ -347,6 +368,7 @@ data class ShellFailureCopy(
             lang = SettingsLanguage.EN,
             failureTitleStartup = "Startup failed",
             failureTitleInGame = "Game error",
+            failureTitleThirdParty = "Startup failed due to installed add-on content",
             failurePrefix = "Startup failed: ",
             artifactRootLineFormat = "File location: {0}",
             artifactCauseLine =
@@ -361,6 +383,17 @@ data class ShellFailureCopy(
             noteInGame = "Retry closes the current session and loads again; saves are on disk and are not lost.",
             noteLoad = "Retry closes the current game and loads it again; if it keeps failing, " +
                 "check that the game files are complete.",
+            noteThirdParty =
+                "Installed add-on content may have caused this failure. Uninstalling it does not " +
+                    "delete your saved games; its own settings are removed, the original files stay " +
+                    "on this device and can be imported again at any time.",
+            thirdPartyUninstallButton = "Uninstall the related add-on content and restart",
+            thirdPartyDisableButton = "Disable this time only (data kept)",
+            thirdPartyDisableAllButton = "Disable all add-on content and restart",
+            thirdPartyWeakNote =
+                "The specific add-on content could not be identified. It is recommended to " +
+                    "temporarily disable all add-on content and restart; this action does not " +
+                    "delete any data.",
             heapPreflightFormat =
                 "Startup failed: not enough memory to load this version " +
                     "(this phone allows the game at most {0} MB, this version needs {1} MB, " +
@@ -471,6 +504,7 @@ data class ShellFailureCopy(
             lang = SettingsLanguage.JA,
             failureTitleStartup = "起動に失敗しました",
             failureTitleInGame = "ゲームエラー",
+            failureTitleThirdParty = "追加コンテンツが原因で起動に失敗しました",
             failurePrefix = "起動に失敗しました：",
             artifactRootLineFormat = "ファイルのあるディレクトリ: {0}",
             artifactCauseLine =
@@ -485,6 +519,16 @@ data class ShellFailureCopy(
             noteInGame = "再試行すると現在のセッションを閉じて再読み込みします；セーブはディスク上にあり、消えません。",
             noteLoad = "再試行すると現在のゲームを閉じて再読み込みします；繰り返し失敗する場合は" +
                 "ゲームのファイルが揃っているかを確認してください。",
+            noteThirdParty =
+                "インストール済みの追加コンテンツが今回の障害の原因である可能性があります。" +
+                    "アンインストールしてもセーブデータは消えません；そのコンテンツ固有の設定は" +
+                    "削除されますが、元のファイルは端末に残り、いつでも再インポートできます。",
+            thirdPartyUninstallButton = "関連する追加コンテンツをアンインストールして再起動",
+            thirdPartyDisableButton = "今回のみ無効化（データは保持）",
+            thirdPartyDisableAllButton = "すべての追加コンテンツを無効化して再起動",
+            thirdPartyWeakNote =
+                "具体的な追加コンテンツを特定できませんでした。すべての追加コンテンツを一時的に" +
+                    "無効化して再起動することをお勧めします；この操作はデータを削除しません。",
             heapPreflightFormat =
                 "起動に失敗しました：メモリが足りず、この版を読み込めません" +
                     "（この端末はゲームに最大 {0} MB、この版は {1} MB 必要で、あと {2} MB 足りません；" +

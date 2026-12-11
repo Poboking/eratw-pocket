@@ -28,6 +28,7 @@ import com.eratw.port.android.ui.EratwInk
 import com.eratw.port.android.ui.EratwText
 import com.eratw.port.android.ui.EratwTextTone
 import com.eratw.port.android.ui.design.ShellMotion
+import com.eratw.port.platform.net.HttpsRedirects
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
@@ -112,19 +113,24 @@ internal object MarketCoverFetch {
     fun fetch(url: String, timeoutMs: Int = COVER_TIMEOUT_MS): ByteArray? {
         if (!isFetchable(url)) return null
         return runCatching {
-            val connection = (URI(url.trim()).toURL().openConnection() as HttpURLConnection).apply {
-                connectTimeout = timeoutMs
-                readTimeout = timeoutMs
-                requestMethod = "GET"
-                instanceFollowRedirects = true
-                // 市场封面是公开图片，不带任何身份；UA 标明来源便于端点侧统计。
-                setRequestProperty("User-Agent", COVER_USER_AGENT)
-            }
+            // 逐跳重定向核复用 mod-runtime 唯一实现 HttpsRedirects（F-H-02）：每一跳发请求前过
+            // https 闸、跳数封顶，不再交给 HttpURLConnection 自动跟跳（中间明文跳不经过闸）。
+            val terminal = HttpsRedirects.follow(
+                startUrl = url.trim(),
+                open = { u -> u.openConnection() as HttpURLConnection },
+                configure = { conn ->
+                    conn.connectTimeout = timeoutMs
+                    conn.readTimeout = timeoutMs
+                    conn.requestMethod = "GET"
+                    // 市场封面是公开图片，不带任何身份；UA 标明来源便于端点侧统计。
+                    conn.setRequestProperty("User-Agent", COVER_USER_AGENT)
+                },
+            )
             try {
-                if (connection.responseCode != HttpURLConnection.HTTP_OK) return@runCatching null
-                connection.inputStream.use { readBounded(it) }
+                if (terminal.status != HttpURLConnection.HTTP_OK) return@runCatching null
+                terminal.conn.inputStream.use { readBounded(it) }
             } finally {
-                connection.disconnect()
+                terminal.conn.disconnect()
             }
         }.getOrNull()
     }

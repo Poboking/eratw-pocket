@@ -32,7 +32,7 @@ object DefaultAssetStagingSerializer : AssetStagingSerializer {
  *   [AtomicFile.write] 原子写 `<keyHash>` 暂存文件，返回稳定 token（同一 key 重复写覆盖旧暂存）；
  * - 正式根 [storeRoot]（生产 = `context.cacheDir/asset-store`）：`commit` 把暂存字节经
  *   [AtomicFile.write] 原子写到 `<keyHash>.asset`（内部 tmp→rename，复用其「目标为已存在目录」
- *   守卫），成功后删暂存；
+ *   守卫），成功后删暂存并清掉覆盖写留下的 `<hash>.asset.bak`；
  * - `discard` 只删暂存文件（含其 `.tmp`/`.bak` 残留），**绝不碰正式根**。
  *
  * ## 天然回滚
@@ -85,11 +85,14 @@ class AssetFileStaging(
         val target = storeFile(key)
         return try {
             // 复用 AtomicFile：目标为已存在目录时在守卫处抛 IOException（正式指针原样）；
-            // 成功则 tmp→rename 原子替换并留 .bak。
+            // 成功则 tmp→rename 原子替换。
             AtomicFile.write(target, staging.readBytes())
             staging.delete()
-            // 清理 AtomicFile 覆盖写时在暂存侧留下的 .bak（write 覆盖同一 token 时产生）。
-            File(stagingRoot, stagingToken + AtomicFile.BAK_SUFFIX).delete()
+            // 清理 AtomicFile 覆盖写时在**正式根**留下的旧档备份
+            // `<storeRoot>/<hash>.asset.bak`（AtomicFile.kt:63,78-85：旧目标复制成 .bak 后
+            // rename 新档，成功路径不删 .bak）。旧实现误删 stagingRoot/<token>.bak——目录与
+            // 名字都不对，恒 no-op，.bak 随每次覆盖在正式根堆积（F-L-05）。
+            File(storeRoot, target.name + AtomicFile.BAK_SUFFIX).delete()
             true
         } catch (t: Throwable) {
             diagnose("commit 失败（正式指针未动）：${key.keyId} ${t.javaClass.simpleName}: ${t.message}")

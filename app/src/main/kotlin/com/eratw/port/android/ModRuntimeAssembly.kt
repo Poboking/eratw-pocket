@@ -34,6 +34,8 @@ import com.eratw.port.core.mod.GameTickDriver
 import com.eratw.port.core.mod.ModAudioWiring
 import com.eratw.port.core.mod.ModContextImpl
 import com.eratw.port.core.mod.ModDx4WriteApplier
+import com.eratw.port.core.mod.ModScopedWriteApplier
+import com.eratw.port.core.mod.ModScopedWriteGate
 import com.eratw.port.core.mod.ModDx4WriteGate
 import com.eratw.port.core.mod.ModRuntimeHost
 import com.eratw.port.core.mod.ModRuntimeState
@@ -41,8 +43,12 @@ import com.eratw.port.core.mod.ModResourceStore
 import com.eratw.port.core.mod.ModStorageStore
 import com.eratw.port.core.mod.loadGlobal
 import com.eratw.port.core.mod.ModTimingLedger
+import com.eratw.port.core.mod.ProcessRuntimeEraCall
+import com.eratw.port.core.mod.StoreCharacterReadApi
 import com.eratw.port.core.mod.TimePhaseKey
 import com.eratw.port.core.mod.TurnPhaseClock
+import com.eratw.port.core.mod.canonicalScopedKey
+import com.eratw.port.core.mod.defForAuthorFace
 import com.eratw.port.core.proc.ProcessRuntime
 import com.eratw.port.core.proc.ProcessRuntimeSceneSignal
 import com.eratw.port.core.proc.SCENE_SIGNAL_RUNTIME_SLOT
@@ -72,6 +78,7 @@ import com.eratw.port.modapi.GameTime
 import com.eratw.port.modapi.RuntimeScheduler
 import com.eratw.port.platform.storage.ModStore
 import java.io.File
+import java.io.IOException
 /**
  * Mod 装配链的**总闸与装载相位**（RT2 车 B1：P0-1 宿主装配 + P0-3 单一时间源 + P2-3 诊断消费者；
  * era-arch-v61u.md §23.4 车 B）。根因层 = 装载/编译相位 + UI 壳：`ManifestLoader` 与
@@ -416,14 +423,34 @@ object ModRuntimeAssembly {
         // （ModDx4WriteGate.build 抛 IAE，与坏档 ManifestFormatException 同一 fail-closed 口径，
         // attach 中断、无半装配会话）。apply 闭包 = VariableStore 按名寻址写，只在转移边界
         // 兑现点执行（ModDx4GameStateWrite 经 RuntimeScheduler 排队，页边界 drain）。
+        // v35 追加两条作用域写：角色量（REQ-2）与数组显式下标（REQ-3），授权表来自 manifest
+        // 的 character-write-grants / array-write-grants（RT2MANIFEST/11），坏 grant 同样整链拒。
+        val grantTables = ModDx4WriteAssembly.grantsOf(manifestFilesIn(manifestDirFor(gameRoot)))
         val gameStateWriteApplier = ModDx4WriteApplier(
             gate = ModDx4WriteGate.build(
                 snapshot,
-                ModDx4WriteAssembly.grantsOf(manifestFilesIn(manifestDirFor(gameRoot))),
-                defOf = { name -> store.registry.def(name) },
+                grantTables.global,
+                // defOf 走 store.defForAuthorFace（= 用户变量表 ∪ 系统变量表）：语料里
+                // `#DIM SAVEDATA` 的数组/变量在 userVars 里，只查 registry 会把它们判成
+                // 「键不存在」—— REQ-3 的 SHAFFLE_ARRAY 正好是这一类。
+                defOf = { name -> store.defForAuthorFace(name) },
             ),
             applyInt = { name, value -> ModDx4WriteAssembly.applyInt(store, name, value) },
             applyStr = { name, value -> ModDx4WriteAssembly.applyStr(store, name, value) },
+            scoped = ModScopedWriteApplier(
+                gate = ModScopedWriteGate.build(
+                    grantTables.character,
+                    grantTables.array,
+                    defOf = { name -> store.defForAuthorFace(name) },
+                    // 授权键归一到数字形态（CFLAG:好感度 → CFLAG:12）：装载期与调用点共用
+                    // 同一个闭包，否则「声明关键字、写数字」会被误判成未授权。
+                    canonicalize = { key -> store.canonicalScopedKey(key) },
+                ),
+                store = store,
+                applyIntAt = { name, indices, value ->
+                    ModDx4WriteAssembly.applyIntAt(store, name, indices, value)
+                },
+            ),
         )
 
         val inputs = AssemblyInputs(
@@ -438,6 +465,7 @@ object ModRuntimeAssembly {
             // 位置实参：函数类型值的调用禁具名实参（Kotlin 语义），wantStr 位含义见 readHasVar。
             hasIntVarView = { name -> readHasVar(store, name, false) },
             hasStrVarView = { name -> readHasVar(store, name, true) },
+            knownGlobalsView = { readKnownGlobals(store) },
             storage = storage,
             projector = projector,
             decisionPipeline = decisionPipeline,
@@ -465,6 +493,12 @@ object ModRuntimeAssembly {
         // install 在每个 context 的 onLoad 之前按包扇出写 facade（作者在 onLoad 里就可能提交
         // 写）。登记为 null = 旧装配形态（写 setter 走缺省 fail-closed UOE，不静默吞写）。
         host.gameStateWriteApplier = gameStateWriteApplier
+
+        // ---- v32 / REQ-1：角色只读面（CharacterReadApi 的生产供给）----
+        // 语义全在 core-vm 的 StoreCharacterReadApi（键 → VariableStore 角色寻址），壳层只做装配
+        // 转发（铁律 11）。必须在 install 之前就位：作者的打分器在 onLoad/onEnable 里就要读角色状态。
+        // 同一会话同一个 store 引用 —— 不另建快照、不复制寻址口径。
+        host.characterRead = StoreCharacterReadApi(store)
 
         // ---- 阶段二点六：mod 资源注入第一刀（RT2 资源面）----
         // 根 = 与 `.manifest`/`.settings` 同目录的 mods/rt2/；逐包目录 <packageId>.assets/。
@@ -577,9 +611,12 @@ object ModRuntimeAssembly {
         // ASYNC-B2：Mod 显式切场景扳机（v31）；attach 只拿到 store，经会话 aux 槽取本会话
         // ProcessRuntime 包成 SceneSignal，install 前注入 host。槽缺失（台架/旧装配）⇒ null，
         // 各 context.sceneSignal 保持 fail-closed UOE。
-        host.sceneSignal = store.aux
-            .peek<ProcessRuntime>(SCENE_SIGNAL_RUNTIME_SLOT)
-            ?.let { ProcessRuntimeSceneSignal(it) }
+        val sessionRuntime = store.aux.peek<ProcessRuntime>(SCENE_SIGNAL_RUNTIME_SLOT)
+        host.sceneSignal = sessionRuntime?.let { ProcessRuntimeSceneSignal(it) }
+        // Kotlin → ERB 调用面（v34，REQ-4）：与场景信号共用同一个会话 runtime 槽（core 会话 →
+        // app 装配的 aux 弱结构通道），壳层只做「取实例 → 包 adapter → 注入 host」三步转发，
+        // 不做名字校验 / 不缓存键（都归 ProcessRuntime.callFromMod 的 fail-closed 闸）。
+        host.eraCall = sessionRuntime?.let { ProcessRuntimeEraCall(it) }
         host.configure(
             ModHostWiring(
                 timing = host.timing,
@@ -830,7 +867,7 @@ object ModRuntimeAssembly {
         context?.warnings?.forEach(logSink)
         val snapshot = context?.snapshot ?: ManifestLoader.load(
             manifests = manifestFilesIn(manifestDirFor(gameRoot)).map { file ->
-                ManifestSource(file.name, file.readBytes())
+                ManifestSource(file.name, readManifestBytesBounded(file))
             },
             // 内置变量名 = SystemLayout 总表并集（本层唯一的系统变量总表）：mod 全局维度撞
             // 引擎内置名当场整包拒绝，不给「mod 侧 DAY」留第二语义。
@@ -859,7 +896,7 @@ object ModRuntimeAssembly {
         // attach（收口在 attach 收尾）；同一份 manifest 在整趟装配内只真解析一次。
         ManifestCodec.openDecodeScope()
         val sources = manifestFilesIn(manifestDirFor(gameRoot)).map { file ->
-            ManifestSource(file.name, file.readBytes())
+            ManifestSource(file.name, readManifestBytesBounded(file))
         }
         return try {
             ModCsvPlanLoader.load(base, sources, builtinVariableNames())
@@ -993,6 +1030,23 @@ object ModRuntimeAssembly {
     }
 
     /**
+     * 装配期读 RT2 manifest 前的体积闸（F-G-06）：manifest 本应来自导入链（单条目不超过导入解压
+     * 总预算 [ModImportLimits.ARCHIVE_TOTAL_BYTES]），盘上产物被篡改 / 截断 / 异常放大时先按
+     * [File.length] 拒读，避免整份 `readBytes()` 进堆 OOM。超限抛 [IOException]（与 readBytes 的 IO
+     * 异常同型），由各调用点既有失败归因承接：csvLoadContext / declarationSnapshotFor 随装配 fail-closed
+     * 上抛，installStaticScreens 逐文件 runCatching 折叠跳过。
+     */
+    private fun readManifestBytesBounded(file: File): ByteArray {
+        val length = file.length()
+        if (length > ModImportLimits.ARCHIVE_TOTAL_BYTES) {
+            throw IOException(
+                "RT2 manifest 超过装配读上限 ${ModImportLimits.ARCHIVE_TOTAL_BYTES} 字节：${file.path}（实为 $length）",
+            )
+        }
+        return file.readBytes()
+    }
+
+    /**
      * 静态屏声明的装配段（HYBRID-OPEN-W4A）：把磁盘 manifest 的 screens 指针读成屏声明并登记进
      * [ModRenderSink]，返回会话收口用的撤销柄。
      *
@@ -1012,7 +1066,14 @@ object ModRuntimeAssembly {
         runCatching {
             val dir = manifestDirFor(gameRoot)
             val sources = manifestFilesIn(dir).mapNotNull { file ->
-                runCatching { ManifestCodec.decode(file.readBytes()) }.getOrNull()?.let { descriptor ->
+                // 单文件读取走装配期体积闸（F-G-06 / F-L-04 第四处）：超过导入解压总预算的
+                // manifest 一律不读进堆，跳过并留诊断（不静默截断）。
+                val raw = runCatching { readManifestBytesBounded(file) }.getOrNull()
+                if (raw == null) {
+                    logSink("mod.render warn 跳过超大/不可读 manifest src=${file.name}（上限 ${ModImportLimits.ARCHIVE_TOTAL_BYTES} 字节）")
+                    return@mapNotNull null
+                }
+                runCatching { ManifestCodec.decode(raw) }.getOrNull()?.let { descriptor ->
                     val ref = descriptor.screenManifest ?: return@let null
                     ScreenManifestSource(descriptor.packageId, ref)
                 }
@@ -1055,6 +1116,7 @@ object ModRuntimeAssembly {
         strVarView = inputs.strVarView,
         hasIntVarView = inputs.hasIntVarView,
         hasStrVarView = inputs.hasStrVarView,
+        knownGlobalsView = inputs.knownGlobalsView,
         storage = inputs.storage,
         projector = inputs.projector,
         decisionPipeline = inputs.decisionPipeline,
@@ -1160,6 +1222,25 @@ private fun backfillEntityRuntimeSeam(
  * 角色变量与 2 维以上同读数体的诚实边界（不可单值寻址）答 false；
  * 异常降级 false（与读数体的哨兵降级同构）。
  */
+/**
+ * `knownGlobals` 的生产读数体（v33 REQ-7）：与 [readHasVar] **同一条寻址判据**
+ * （0 维标量 / 1 维非角色数组，INT 或 STR），从 `VariableStore.registry.all()` 与
+ * `allUserVars()` 两侧现取声明表（用户变量不在 registry 里，只在 `userVars` 段），
+ * 按名字典序返回独立集合。真源是运行期声明表，故语料换代 / mod 自带 globalDims 都会自然跟上，
+ * 不存在静态名单漂移。取表失败按空集降级（与 [readHasVar] 的 `false` 同源，不抛进作者面）。
+ */
+internal val readKnownGlobals: (store: VariableStore) -> Set<String> = { store ->
+    try {
+        (store.registry.all().asSequence() + store.allUserVars().asSequence().map { it.def })
+            .filter { it.argCount == 0 || (it.argCount == 1 && !it.isCharacterData) }
+            .filter { it.type == VarType.INT || it.type == VarType.STR }
+            .map { it.name }
+            .toSortedSet()
+    } catch (expected: Throwable) {
+        emptySet()
+    }
+}
+
 private val readHasVar: (store: VariableStore, name: String, wantStr: Boolean) -> Boolean =
     { store, name, wantStr ->
     try {
@@ -1255,6 +1336,11 @@ data class AssemblyInputs(
      */
     val hasIntVarView: ((String) -> Boolean)? = null,
     val hasStrVarView: ((String) -> Boolean)? = null,
+    /**
+     * 可读全局变量全集供给（v33 REQ-7）：与 [hasIntVarView] 同源从 [VariableStore] 声明表
+     * 投影；null = 台架 / 旧装配 ⇒ `context.gameState.knownGlobals()` 空集不猜。
+     */
+    val knownGlobalsView: (() -> Set<String>)? = null,
     val storage: ModStorageStore,
     /** 本会话真投射桥（F 车；生产 `defaultHost` 必须原样传给 [ModRuntimeHost]）。 */
     val projector: ICharaSlotProjector,

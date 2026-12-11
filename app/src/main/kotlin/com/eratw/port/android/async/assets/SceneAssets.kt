@@ -197,6 +197,8 @@ object SceneAssets : SceneAssetReleaser {
             generation = currentGeneration,
             keyMapper = keyMapper,
             mountedLookup = sceneTarget?.let { target -> { key -> target.bitmap(key) } },
+            // 读取侧防御（F-L-02）：表内/挂载池位图若已被回收（旧 unmount 竞态），不得交给绘制。
+            isDead = { bitmap -> bitmap.isRecycled },
         ).also { provider ->
             // 挂载成功（位图池声明 threadSafeMount ⇒ 解码完成的 compute 线程直接回调，不再等 VM 泵）
             // → provider 反查原 resource 串 → imageReadySink（GameHost 接
@@ -254,6 +256,11 @@ object SceneAssets : SceneAssetReleaser {
     /**
      * 关停：注销收口、卸载挂载目标、清空引用。**不关闭 [EngineScope]**（scope 由 GameHost 统一
      * cancelGracefully / close，见第二轮 shutdownForExit）。
+     *
+     * 位图的确定性回收不依赖 trimTo 投递的异步 unmount 命令（换会话时它们会被邮箱代际丢弃或在
+     * target=null 后短路，A-5）：[PlatformAssetMountPort.unregister] 会在摘 target 引用后同步调用
+     * `BitmapSceneMountTarget.close()` → 身份池全量 recycle。这里的 trimTo(0) 只是表侧尽力清理
+     * （摘槽 / 丢暂存），其 post 失败也不影响随后的同步 close。
      */
     fun shutdown() {
         SceneAssetReleasers.current = null

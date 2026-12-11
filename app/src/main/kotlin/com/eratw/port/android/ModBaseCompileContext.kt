@@ -100,7 +100,7 @@ object ProductionBaseCompileContextSource : BaseCompileContextSource {
         val program = borrowed?.first ?: ProgramLoader.loadMapped(programFile.toPath())
         val counts = PatchCompiler.BaseCounts(
             instructionCount = program.instructionCount,
-            functionCount = program.functions.size,
+            functionCount = program.functionSlotCount,
             statementCount = program.statementCount,
             stringCount = program.stringCount,
             longCount = program.constantCount,

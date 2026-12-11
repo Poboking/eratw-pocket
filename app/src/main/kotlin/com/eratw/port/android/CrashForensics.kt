@@ -14,6 +14,7 @@ import com.eratw.port.core.snapshot.RuntimeSnapshot
 import com.eratw.port.core.snapshot.RuntimeSnapshotAutoDump
 import com.eratw.port.core.snapshot.RuntimeSnapshotSections
 import com.eratw.port.core.vars.VariableStore
+import com.eratw.port.platform.storage.GameStorage
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -48,6 +49,13 @@ internal object CrashForensics {
     /** 我们包出去的那一层；`Thread.getDefaultUncaughtExceptionHandler()` 等于它即已装好。 */
     @Volatile
     private var installedCrashHandler: Thread.UncaughtExceptionHandler? = null
+
+    /**
+     * 本次崩溃归因的进程内交接：取证算一次，拉崩溃屏时只读同一份，不重复归因。
+     * 崩溃路径串行（取证 → 拉屏 → 交回旧处理器），空值只出现在直接调拉屏函数的测试路径。
+     */
+    @Volatile
+    private var lastCrashAttribution: ThirdPartyFaultInfo? = null
 
     /**
      * 崩溃处理器读宿主的口子：每次 onCreate 刷新到最新 Activity 的 [MainActivity.host]。
@@ -199,14 +207,23 @@ internal object CrashForensics {
      */
     internal fun collectCrashForensics(context: Context, thread: Thread, e: Throwable): File? {
         writeCrashPrefix(context, thread, e)
+        lastCrashAttribution = null
         val reported = runCatching {
             val crashHost = crashHostProvider?.invoke()
+            val crashThreadLine = "崩溃线程：${thread.name}"
+            val active = loadActivePackageSnapshot(context.filesDir)
+            val info = ThirdPartyFaultAttribution.attribute(
+                active,
+                "$crashThreadLine\n${e.stackTraceToString()}",
+            )
+            lastCrashAttribution = info
+            val kind = reportKindOf(info, "应用崩溃")
             ErrorReportCollector.collect(
                 context,
                 crashHost,
-                "应用崩溃",
+                kind,
                 e,
-                listOf("崩溃线程：${thread.name}"),
+                listOf(crashThreadLine),
                 // 崩溃发生在装载前（或旧宿主已被换掉）时这里就是 null —— 那是真没有，
                 // 与「忘了传」不是一回事，所以由签名逼调用点把话说出来。
                 crashHost?.heartbeat,
@@ -312,19 +329,43 @@ internal object CrashForensics {
                 CrashSummaryMarker.write(ErrorReportCollector.reportDir(context), summary)
             }
         }.onFailure { Log.w(MainActivity.TAG, "上次崩溃摘要标记没写成（下次启动少一句提示）", it) }
+        val intent = Intent(context, CrashScreenActivity::class.java).addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TASK or
+                Intent.FLAG_ACTIVITY_NO_ANIMATION,
+        )
+            .putExtra(CrashScreenActivity.EXTRA_EXCEPTION_TYPE, summary.exceptionType)
+            .putExtra(CrashScreenActivity.EXTRA_AT_MILLIS, summary.atMillis)
+            .putExtra(CrashScreenActivity.EXTRA_THREAD_NAME, summary.threadName)
+            .putExtra(CrashScreenActivity.EXTRA_CENSUS_LINE, summary.censusLine)
+            .putExtra(CrashScreenActivity.EXTRA_REPORT_NAME, summary.reportName)
+        // 新增四枚 extra 单独兜住：写坏了也照旧把上面五个标量与这一屏送出去。
         runCatching {
-            context.startActivity(
-                Intent(context, CrashScreenActivity::class.java).addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_CLEAR_TASK or
-                        Intent.FLAG_ACTIVITY_NO_ANIMATION,
-                )
-                    .putExtra(CrashScreenActivity.EXTRA_EXCEPTION_TYPE, summary.exceptionType)
-                    .putExtra(CrashScreenActivity.EXTRA_AT_MILLIS, summary.atMillis)
-                    .putExtra(CrashScreenActivity.EXTRA_THREAD_NAME, summary.threadName)
-                    .putExtra(CrashScreenActivity.EXTRA_CENSUS_LINE, summary.censusLine)
-                    .putExtra(CrashScreenActivity.EXTRA_REPORT_NAME, summary.reportName),
+            val info = lastCrashAttribution ?: ThirdPartyFaultAttribution.attribute(
+                loadActivePackageSnapshot(context.filesDir),
+                "${thread.name}\n${e.stackTraceToString()}",
             )
+            intent.putExtra(
+                ThirdPartyFaultAttribution.EXTRA_HAS_ATTRIBUTION,
+                info.attribution == ThirdPartyAttribution.THIRD_PARTY,
+            )
+            intent.putExtra(
+                ThirdPartyFaultAttribution.EXTRA_PACKAGE_IDS,
+                info.packageIds.joinToString("\u001f"),
+            )
+            intent.putExtra(
+                ThirdPartyFaultAttribution.EXTRA_QUARANTINED_IDS,
+                info.quarantinedIds.joinToString("\u001f"),
+            )
+            val gameRootPath = runCatching {
+                // 会话里已有内存中的根，崩溃线程上零 IO；没有会话才回退到选根/建根。
+                crashHostProvider?.invoke()?.debugSession()?.gameRoot?.toFile()?.absolutePath
+                    ?: GameStorage(context).gameRoot().absolutePath
+            }.getOrDefault("")
+            intent.putExtra(ThirdPartyFaultAttribution.EXTRA_GAME_ROOT, gameRootPath)
+        }.onFailure { Log.w(MainActivity.TAG, "崩溃屏第三方 extra 没写成（原崩溃屏行为不变）", it) }
+        runCatching {
+            context.startActivity(intent)
         }.onFailure { Log.w(MainActivity.TAG, "崩溃屏没拉起来（标记已落盘，下次启动兜底）", it) }
     }
 

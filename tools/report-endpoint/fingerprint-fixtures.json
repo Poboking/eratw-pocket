@@ -1,0 +1,220 @@
+{
+  "note": "内容指纹对拍夹具。正文逐字取自 /nonexistent/work-root/.tmp/report-20261104/raw-500（只读语料，一个字节都没改）；带 -time-shifted / -crlf / -no-message 后缀的三份是在真实正文上只做说明内那一处编辑的变体，why 字段写清了改了哪一处。fp 等期望值由 devtools/triage_reports.py 算，tools/report-endpoint/worker.test.mjs 复算同一份 ⇒ 两侧口径一致才算绿。",
+  "time_line_prefix": "报告时间：",
+  "cases": [
+    {
+      "name": "step-limit-legacy",
+      "why": "真实一份（0.2.3 vivo V2156FA，StepLimitExceeded，有信息 + 脚本位置 ⇒ 有身份）",
+      "expect": {
+        "fp": "f37601a4beb1e478bf425f5ab446aa4bad589bcf1cb1a8c21df8315edea071bf",
+        "identity": true,
+        "kind": "启动失败",
+        "kind_code": "s",
+        "version": "0.2.3",
+        "version_slug": "0.2.3",
+        "device": "vivo V2156FA",
+        "device_code": "7c0e8085",
+        "sig_code": "a7750c54",
+        "degraded": false
+      },
+      "body": "================================================================\neraTW 安卓移植版 错误报告\n================================================================\n报告类型：启动失败\n报告时间：2026-10-31 10:20:57\n把本文件完整发给开发者（QQ 群 / Issue 附件）就是一次有效报错。\n口径：本报告不含存档数据与变量取值；「屏上最后的内容」是游戏画面\n文本，如涉隐私可自行删节后再发。\n----------------------------------------------------------------\n[版本与设备]\napp 版本：0.2.3 (versionCode 5)\n设备：vivo V2156FA\n系统：Android 11（API 30）\n----------------------------------------------------------------\n[构建与产物标识]\n构建标识：10ca2cb\n产物指纹：57753160f385\n----------------------------------------------------------------\n[错误]\n类型：com.eratw.port.core.code.StepLimitExceeded\n信息：执行时间超过上限(141685ms，已执行 65536 步)，疑似死循环 @ SYSTEM_TITLE → RM_リソース情報初期化 → PRINT_PROGRESS_BAR → HTML_RECT_BAR → COLOR_LERP_HSV → HSV_TO_RGB\n脚本位置：HSV_TO_RGB 行166\n----------------------------------------------------------------\n[ERB 调用栈与 VM 现场]（最内帧在前，最多 60 行）\n--- java ---\n  at VMStack.getThreadStackTrace:-2\n  at Thread.getStackTrace:1736\n  at ErrorReportCollector.vmStackLines:168\n  at ErrorReportCollector.collect:113\n  at GameHost.writeErrorReport:1581\n  at GameHost.loadAndRun:1105\n  at GameHost.start$lambda$6:443\n  at GameHost.$r8$lambda$wjd-oKxAfpyovFQ6IvekirS5taE:0\n----------------------------------------------------------------\n[补充现场]\nstart used=12MiB t=0ms dgc=0ms dgcN=0 dalloc=0MiB\ngc.preflight used=12MiB t=1ms dgc=0ms dgcN=0 dalloc=0MiB\npreflight used=12MiB t=38ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.读容器头 used=10MiB t=82ms dgc=40ms dgcN=1 dalloc=0MiB\nprogram.段偏移表校验 used=10MiB t=83ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.语句偏移侧车 used=10MiB t=84ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.段0 字符串池 used=13MiB t=166ms dgc=0ms dgcN=0 dalloc=2MiB\nprogram.段1 常量池 used=13MiB t=174ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.段2 局部串池 used=20MiB t=177ms dgc=0ms dgcN=0 dalloc=7MiB\ngc.decode used=20MiB t=177ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.段2 节点表 used=35MiB t=852ms dgc=166ms dgcN=3 dalloc=50MiB\nprogram.段2 池根表 used=40MiB t=865ms dgc=0ms dgcN=0 dalloc=4MiB\ngc.decode used=40MiB t=865ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.段3 局部串池 used=25MiB t=954ms dgc=31ms dgcN=1 dalloc=8MiB\ngc.decode used=25MiB t=954ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.段3 节点表 used=25MiB t=954ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.段3 语句记录 1/8 used=36MiB t=1403ms dgc=151ms dgcN=3 dalloc=75MiB\nprogram.段3 语句记录 2/8 used=36MiB t=1403ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.段3 语句记录 3/8 used=36MiB t=1403ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.段3 语句记录 4/8 used=36MiB t=1403ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.段3 语句记录 5/8 used=36MiB t=1404ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.段3 语句记录 6/8 used=36MiB t=1404ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.段3 语句记录 7/8 used=36MiB t=1404ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.段3 语句记录 8/8 used=36MiB t=1404ms dgc=0ms dgcN=0 dalloc=0MiB\n================================================================\n报告结束\n"
+    },
+    {
+      "name": "step-limit-time-shifted",
+      "why": "上一条只改报告时间这一行 ⇒ 有身份，时间被归一掉，必须并成一条",
+      "expect": {
+        "fp": "f37601a4beb1e478bf425f5ab446aa4bad589bcf1cb1a8c21df8315edea071bf",
+        "identity": true,
+        "kind": "启动失败",
+        "kind_code": "s",
+        "version": "0.2.3",
+        "version_slug": "0.2.3",
+        "device": "vivo V2156FA",
+        "device_code": "7c0e8085",
+        "sig_code": "a7750c54",
+        "degraded": false
+      },
+      "body": "================================================================\neraTW 安卓移植版 错误报告\n================================================================\n报告类型：启动失败\n报告时间：2026-10-31 10:47:12\n把本文件完整发给开发者（QQ 群 / Issue 附件）就是一次有效报错。\n口径：本报告不含存档数据与变量取值；「屏上最后的内容」是游戏画面\n文本，如涉隐私可自行删节后再发。\n----------------------------------------------------------------\n[版本与设备]\napp 版本：0.2.3 (versionCode 5)\n设备：vivo V2156FA\n系统：Android 11（API 30）\n----------------------------------------------------------------\n[构建与产物标识]\n构建标识：10ca2cb\n产物指纹：57753160f385\n----------------------------------------------------------------\n[错误]\n类型：com.eratw.port.core.code.StepLimitExceeded\n信息：执行时间超过上限(141685ms，已执行 65536 步)，疑似死循环 @ SYSTEM_TITLE → RM_リソース情報初期化 → PRINT_PROGRESS_BAR → HTML_RECT_BAR → COLOR_LERP_HSV → HSV_TO_RGB\n脚本位置：HSV_TO_RGB 行166\n----------------------------------------------------------------\n[ERB 调用栈与 VM 现场]（最内帧在前，最多 60 行）\n--- java ---\n  at VMStack.getThreadStackTrace:-2\n  at Thread.getStackTrace:1736\n  at ErrorReportCollector.vmStackLines:168\n  at ErrorReportCollector.collect:113\n  at GameHost.writeErrorReport:1581\n  at GameHost.loadAndRun:1105\n  at GameHost.start$lambda$6:443\n  at GameHost.$r8$lambda$wjd-oKxAfpyovFQ6IvekirS5taE:0\n----------------------------------------------------------------\n[补充现场]\nstart used=12MiB t=0ms dgc=0ms dgcN=0 dalloc=0MiB\ngc.preflight used=12MiB t=1ms dgc=0ms dgcN=0 dalloc=0MiB\npreflight used=12MiB t=38ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.读容器头 used=10MiB t=82ms dgc=40ms dgcN=1 dalloc=0MiB\nprogram.段偏移表校验 used=10MiB t=83ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.语句偏移侧车 used=10MiB t=84ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.段0 字符串池 used=13MiB t=166ms dgc=0ms dgcN=0 dalloc=2MiB\nprogram.段1 常量池 used=13MiB t=174ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.段2 局部串池 used=20MiB t=177ms dgc=0ms dgcN=0 dalloc=7MiB\ngc.decode used=20MiB t=177ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.段2 节点表 used=35MiB t=852ms dgc=166ms dgcN=3 dalloc=50MiB\nprogram.段2 池根表 used=40MiB t=865ms dgc=0ms dgcN=0 dalloc=4MiB\ngc.decode used=40MiB t=865ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.段3 局部串池 used=25MiB t=954ms dgc=31ms dgcN=1 dalloc=8MiB\ngc.decode used=25MiB t=954ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.段3 节点表 used=25MiB t=954ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.段3 语句记录 1/8 used=36MiB t=1403ms dgc=151ms dgcN=3 dalloc=75MiB\nprogram.段3 语句记录 2/8 used=36MiB t=1403ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.段3 语句记录 3/8 used=36MiB t=1403ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.段3 语句记录 4/8 used=36MiB t=1403ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.段3 语句记录 5/8 used=36MiB t=1404ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.段3 语句记录 6/8 used=36MiB t=1404ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.段3 语句记录 7/8 used=36MiB t=1404ms dgc=0ms dgcN=0 dalloc=0MiB\nprogram.段3 语句记录 8/8 used=36MiB t=1404ms dgc=0ms dgcN=0 dalloc=0MiB\n================================================================\n报告结束\n\n"
+    },
+    {
+      "name": "step-limit-crlf",
+      "why": "上一条正文换成 CRLF 折行 ⇒ 折行不进哈希，必须并成一条",
+      "expect": {
+        "fp": "f37601a4beb1e478bf425f5ab446aa4bad589bcf1cb1a8c21df8315edea071bf",
+        "identity": true,
+        "kind": "启动失败",
+        "kind_code": "s",
+        "version": "0.2.3",
+        "version_slug": "0.2.3",
+        "device": "vivo V2156FA",
+        "device_code": "7c0e8085",
+        "sig_code": "a7750c54",
+        "degraded": false
+      },
+      "body": "================================================================\r\neraTW 安卓移植版 错误报告\r\n================================================================\r\n报告类型：启动失败\r\n报告时间：2026-10-31 10:20:57\r\n把本文件完整发给开发者（QQ 群 / Issue 附件）就是一次有效报错。\r\n口径：本报告不含存档数据与变量取值；「屏上最后的内容」是游戏画面\r\n文本，如涉隐私可自行删节后再发。\r\n----------------------------------------------------------------\r\n[版本与设备]\r\napp 版本：0.2.3 (versionCode 5)\r\n设备：vivo V2156FA\r\n系统：Android 11（API 30）\r\n----------------------------------------------------------------\r\n[构建与产物标识]\r\n构建标识：10ca2cb\r\n产物指纹：57753160f385\r\n----------------------------------------------------------------\r\n[错误]\r\n类型：com.eratw.port.core.code.StepLimitExceeded\r\n信息：执行时间超过上限(141685ms，已执行 65536 步)，疑似死循环 @ SYSTEM_TITLE → RM_リソース情報初期化 → PRINT_PROGRESS_BAR → HTML_RECT_BAR → COLOR_LERP_HSV → HSV_TO_RGB\r\n脚本位置：HSV_TO_RGB 行166\r\n----------------------------------------------------------------\r\n[ERB 调用栈与 VM 现场]（最内帧在前，最多 60 行）\r\n--- java ---\r\n  at VMStack.getThreadStackTrace:-2\r\n  at Thread.getStackTrace:1736\r\n  at ErrorReportCollector.vmStackLines:168\r\n  at ErrorReportCollector.collect:113\r\n  at GameHost.writeErrorReport:1581\r\n  at GameHost.loadAndRun:1105\r\n  at GameHost.start$lambda$6:443\r\n  at GameHost.$r8$lambda$wjd-oKxAfpyovFQ6IvekirS5taE:0\r\n----------------------------------------------------------------\r\n[补充现场]\r\nstart used=12MiB t=0ms dgc=0ms dgcN=0 dalloc=0MiB\r\ngc.preflight used=12MiB t=1ms dgc=0ms dgcN=0 dalloc=0MiB\r\npreflight used=12MiB t=38ms dgc=0ms dgcN=0 dalloc=0MiB\r\nprogram.读容器头 used=10MiB t=82ms dgc=40ms dgcN=1 dalloc=0MiB\r\nprogram.段偏移表校验 used=10MiB t=83ms dgc=0ms dgcN=0 dalloc=0MiB\r\nprogram.语句偏移侧车 used=10MiB t=84ms dgc=0ms dgcN=0 dalloc=0MiB\r\nprogram.段0 字符串池 used=13MiB t=166ms dgc=0ms dgcN=0 dalloc=2MiB\r\nprogram.段1 常量池 used=13MiB t=174ms dgc=0ms dgcN=0 dalloc=0MiB\r\nprogram.段2 局部串池 used=20MiB t=177ms dgc=0ms dgcN=0 dalloc=7MiB\r\ngc.decode used=20MiB t=177ms dgc=0ms dgcN=0 dalloc=0MiB\r\nprogram.段2 节点表 used=35MiB t=852ms dgc=166ms dgcN=3 dalloc=50MiB\r\nprogram.段2 池根表 used=40MiB t=865ms dgc=0ms dgcN=0 dalloc=4MiB\r\ngc.decode used=40MiB t=865ms dgc=0ms dgcN=0 dalloc=0MiB\r\nprogram.段3 局部串池 used=25MiB t=954ms dgc=31ms dgcN=1 dalloc=8MiB\r\ngc.decode used=25MiB t=954ms dgc=0ms dgcN=0 dalloc=0MiB\r\nprogram.段3 节点表 used=25MiB t=954ms dgc=0ms dgcN=0 dalloc=0MiB\r\nprogram.段3 语句记录 1/8 used=36MiB t=1403ms dgc=151ms dgcN=3 dalloc=75MiB\r\nprogram.段3 语句记录 2/8 used=36MiB t=1403ms dgc=0ms dgcN=0 dalloc=0MiB\r\nprogram.段3 语句记录 3/8 used=36MiB t=1403ms dgc=0ms dgcN=0 dalloc=0MiB\r\nprogram.段3 语句记录 4/8 used=36MiB t=1403ms dgc=0ms dgcN=0 dalloc=0MiB\r\nprogram.段3 语句记录 5/8 used=36MiB t=1404ms dgc=0ms dgcN=0 dalloc=0MiB\r\nprogram.段3 语句记录 6/8 used=36MiB t=1404ms dgc=0ms dgcN=0 dalloc=0MiB\r\nprogram.段3 语句记录 7/8 used=36MiB t=1404ms dgc=0ms dgcN=0 dalloc=0MiB\r\nprogram.段3 语句记录 8/8 used=36MiB t=1404ms dgc=0ms dgcN=0 dalloc=0MiB\r\n================================================================\r\n报告结束\r\n"
+    },
+    {
+      "name": "native-method-modern",
+      "why": "真实一份当前版本（0.2.39）的 CodeEE 报告，验新版字段形状也能解析",
+      "expect": {
+        "fp": "cd1e7cce2ae54df4effd28fdbdeeb704a813e6a57aad494e3c663f974944faf3",
+        "identity": true,
+        "kind": "脚本运行报错",
+        "kind_code": "r",
+        "version": "0.2.39",
+        "version_slug": "0.2.39",
+        "device": "OPPO PHJ110",
+        "device_code": "4cfa93d3",
+        "sig_code": "9bcc9efd",
+        "degraded": false
+      },
+      "body": "================================================================\neraTW 安卓移植版 错误报告\n================================================================\n报告类型：脚本运行报错\n报告时间：2026-11-04 07:57:05\n把本文件完整发给开发者（QQ 群 / Issue 附件）就是一次有效报错。\n口径：本报告不含存档数据与变量取值；「屏上最后的内容」是游戏画面\n文本，如涉隐私可自行删节后再发。\n----------------------------------------------------------------\n[版本与设备]\napp 版本：0.2.39 (versionCode 15)\n设备：OPPO PHJ110\n系统：Android 12（API 31）\n内存档位=放开（API 31、Java 堆上限 512 MiB） 像素预算=170MiB 工作表缓存=384MiB GC阈值=65% 预检系数=70%\n----------------------------------------------------------------\n[构建与产物标识]\n构建标识：4899130-dirty\n产物指纹：b9914ebc6de0\n----------------------------------------------------------------\n[系统取证：足迹与上次退出]（最多 12 行；退出原因码是内核/系统的判词）\n本轮足迹：PSS=629MiB RSS=736MiB（Java 堆三列见装载埋点/运行轨迹，不在此重复）\n退出#0 2026-11-04 07:28:28（28分钟前） pid=4187 原因=OTHER(13) 状态=code=0 重要度=FOREGROUND_SERVICE(125) 当时PSS=447MiB 当时RSS=542MiB 备注=stop com.eratw.port.android due to from pid 1454|40|F|J:50\n判读：系统标为「其它」，未给细分；只能按原始读数记录。\n----------------------------------------------------------------\n[错误]\n类型：com.eratw.port.core.err.CodeEE\n信息：No native method ModelSet found\n脚本位置：CHAT_ACTION 行34\n----------------------------------------------------------------\n[异常栈（含因果链）]（最多 160 行，超限保尾部——最深层是根因）\n--- 异常：com.eratw.port.core.err.CodeEE：No native method ModelSet found ---\n  at com.eratw.port.core.proc.ProcessRuntime.stampPosition(ProcessRuntime.kt:3127)\n  at com.eratw.port.core.proc.ProcessRuntime.executeStatementRaw(ProcessRuntime.kt:4375)\n  at com.eratw.port.core.proc.ProcessRuntime.executeStatement(ProcessRuntime.kt:1129)\n  at com.eratw.port.core.code.VirtualMachine.execute(Vm.kt:1614)\n  at com.eratw.port.core.code.VirtualMachine.run(Vm.kt:897)\n  at com.eratw.port.core.proc.ProcessRuntime.runEntry(ProcessRuntime.kt:2908)\n  at com.eratw.port.core.proc.ProcessRuntime.executeEvent(ProcessRuntime.kt:3505)\n  at com.eratw.port.core.proc.ProcessRuntime.callScriptFunction(ProcessRuntime.kt:4181)\n  at com.eratw.port.core.proc.ProcessRuntime.access$callScriptFunction(ProcessRuntime.kt:161)\n  at com.eratw.port.core.proc.ProcessRuntime$beginFlow$1.callFunction(ProcessRuntime.kt:3700)\n  at com.eratw.port.core.proc.BeginFlow.stepTrainCallSourceCheck(BeginFlow.kt:1267)\n  at com.eratw.port.core.proc.BeginFlow.step(BeginFlow.kt:680)\n  at com.eratw.port.core.proc.ProcessRuntime.resumeSystem(ProcessRuntime.kt:3943)\n  at com.eratw.port.core.proc.GameSession.resumeSystem(GameSession.kt:1004)\n  at com.eratw.port.android.GameHost.pumpUntilTerminal(GameHost.kt:3007)\n  at com.eratw.port.android.GameHost.drive(GameHost.kt:2913)\n  at com.eratw.port.android.GameHost.loadAndRun(GameHost.kt:2466)\n  at com.eratw.port.android.GameHost.start$lambda$7(GameHost.kt:700)\n  at com.eratw.port.android.GameHost.$r8$lambda$RtOJRb9W-xS_6DDo50dZsg4H-NM(Unknown Source:0)\n  at com.eratw.port.android.GameHost$$ExternalSyntheticLambda36.run(D8$$SyntheticClass:0)\n  at java.lang.Thread.run(Thread.java:920)\n----------------------------------------------------------------\n[ERB 调用栈与 VM 现场]（最内帧在前，最多 60 行）\n（以下帧链取自抛点镜像：实时帧表已随异常离栈回卷）\n#0 CHAT_ACTION\n#1 EVENTCOMEND\n--- java ---\n  at VMStack.getThreadStackTrace:-2\n  at Thread.getStackTrace:1724\n  at ErrorReportCollector.vmStackLines:595\n  at ErrorReportCollector.collectFull:336\n  at ErrorReportCollector.collect:253\n  at GameHost.writeErrorReport:3442\n  at GameHost.scriptErrorTerminal:2961\n  at GameHost.pumpUntilTerminal:3018\n----------------------------------------------------------------\n[屏上最后的内容（原样）]（最多 80 行）\n●●●●●●｜　■━━━━■　　　　　　　　　　　　　　　　　■\n●●●●●●｜　┃　 69 　┃　　　　■　　　　　　　■　　　　　　　　　■　　　　　　　２→\n●●●●●● ﾉ　┃　先代　┃　　　　　　　　　　　　　　　　　　　　　　　　　　■\n●●●●●●ノ　┃　　　　┃　　■■■■■■■■■■■■■■■■田田田田田■■■■■■■■■\n●●●●●ノ　　■━―━━■　　■┌―――┐　┃　 14 　┃　　　┃炎炎炎┃　　　｜　　　４→\n●●●●ノ　　　　　　　　　　　■｜■■■｜　┃　　　　┃　　　┗━━━┛　　　┃　７　　■\n●●●●ノ　　　■　　　　　　　■｜■■■｜　■━━━―┫　　　　　　　　　┏━┫┌――┐■\n●ノ～ノ　　　　　　　　　　　　■└―――┘　┃≡≡≡≡｜　　　　　　８　　┃■┃└――┘■\nノ　　　　　　　　　　　　　　　田　　　　　13┃≡≡≡≡■━━━━―━━━━┻━■━━━━■\n　　　　　　　　　　　　■　　　田　13　■━━■≡≡≡≡┃　　　　　　　　　　　　　　　　■\n　　　┌――――――┐　　　　　田　　　┃12　｜≡≡≡≡┃　　　　　　　　　　　　　　　　■\n　■　｜ψψψψψψ｜　　　　　■■■━■━━■≡≡≡≡┃　　　　　　　　　　　　　　　　■\n　　　｜ψψψψψψ｜　　　　　　　■　 17 　┃≡≡≡≡┃　　　　　　　　　　　　　┌―┐■\n　　　｜ψψψψψψ｜　　　　　■　■　　　　｜≡≡≡≡┃　　　　　　　　　　　　　｜　｜■\n　　　｜ψψψψψψ｜　■　　　　　■━━━━■≡≡≡≡┃　　　　　　□　　□　　　｜　｜■\n　　　｜ψψψψψψ｜　　　　　　　≡≡≡≡≡≡≡≡≡≡┃　　　　　┏━━━━┓　　｜　｜■\n　　　└――――――┘　　　　　　　≡≡≡≡≡≡≡≡≡≡┃　　　　□┃　　　　┃□　｜　｜■\n　　　　　　　　　　　　　　　　　　≡≡≡≡≡10≡≡≡≡｜　　９　　┃　　　　┃　　｜　｜■\n　　■　　　　　　　　　　　　　　　≡≡≡≡≡≡≡≡≡≡｜　　　　□┃　　　　┃□　└―┘■\n　　　　　　　　■　　　11　　■　　≡≡≡≡≡≡≡≡≡≡┃　　　　　┗━━━━┛　　　　　■\n　　　　森森　　　　　　　　　　　　■━━━━■≡≡≡≡┃　　　　　　□　　□　　　┏━┓■\n　　　森森森森　　　　　　　　　　　■　　　　｜≡≡≡≡┃　　　　　　　　　　　　　┃54┃■\n　　森森森森森森　　　　■　　　　　■　 53 　┃≡≡≡≡┃　　　　　　　　　　　　　┗━┛■\n　　森森森森森森　　　　　　　　　　■　　　　┃≡≡≡≡┃　　　　　　　　　　　　　　　　■\n　　　森森森森　　　■　　　　　　　■━━━━■≡≡≡≡┃　　　　　　　　　　　　　　　　■\n　　　　森森　　　　　　　　　　■　■　　　　｜≡≡≡≡■━━―■━━━━―━━━━■━━■\n　　　　　　　　　　　　　　　　　　■　　　　┃≡≡≡≡┃　　　┃　　　　　　　　　┃　　■\n　■　　　　　　■　　　　■　　　　■　　　　■━―━━■　55　┃　　　 15 　　　　┃ 18 ■\n　　　　　　　　　　　　　　　　　　■　 19 　┃　　　　┃　心　┃　　　灵梦　　　　┃卡娜■\n　　　　　■━━━━―━■　　　　　■　萃香　┃　 70 　┃　　　┃　　　　　　　　　┃　　■\n森森林　　┣┬―――══―┫　　　　　■　　　　┃　贝子　┃　　　┃　　　　　　　　　｜　　■\n森森森森森┃｜　　　　　┃　　　■　■■■■■■■■■■■■■■■■■■■■■■■■■■■■\n森森森森森┃∥　　 52 　┃\n森森森森森┃｜　　魅魔　┃　　　　　　　　　　　■　　　■　　　　　　■　　　　　■\n森森森森森┃｜　　　　　┃森森林　　　　　■　　　　　　　　　　　　　　　　　　　　　　２→\n森森森森森■■■■■　　┃森森森森林　　　　　　　　　　　　■　　林　　　　■\n森森森森森森森森森■■■■森森森森森森林　　　　　林林　　　　　林森林　　　　　林森林\n森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森\n森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森森\n \n[ 7] - 土间         [ 8] - 厨房         [ 9] - 起居室       [10] - 走廊         [11] - 庭院         [12] - 更衣间       \n[13] - 澡堂         [14] - 厕所         [15] - 灵梦私室     [17] - 小的仓库     [18] - 壁橱间       [19] - 大的仓库     \n[52] - 别馆         [53] - 安的仓库     [54] - 小人的虫笼   [55] - 和室         [69] - 先代巫女的小屋                   [70] - 贝子的暂居处 \n当前位置→[10]走廊\n[  0] - 返回私室\n[ 22] - 参道\n[ 72] - 返回　　　＜]地图切换(2)[＞　　[C] - 切换目的地显示\n谁也不在\n经过境内时遇上了阿吽\n[0] 打声招呼后继续移动\n[1] 无视\n[2] 停下来\n---------------------------------------------------------------------------------------------------------------------------------------------------\n---------------------------------------------------------------------------------------------------------------------------------------------------\n \n　\n \n \n---------------------------------------------------------------------------------------------------------------------------------------------------\nNo native method ModelSet found（CHAT_ACTION 行34）\n----------------------------------------------------------------\n[补充现场]\n中止点：系统状态机 Train_CallEventComEnd（语句级脚本错误，原版由 DoScript 顶层 catch 收口）\n证据：Process.cs:438-478 / Process.cs:571-661\n本轮 Java 堆：已用 298 MiB / 上限 512 MiB\n本轮 native 堆：已分配 90 MiB\n本轮 PSS 分项：dalvik 285 MiB / native 83 MiB / 总 629 MiB\n图形池：14 项 / 13 张已创建 / 像素驻留 17 MiB（Java 堆）/ 负号段 CSV 父图像素驻留 73 MiB（Java 堆，与图形池记账互不重叠）/ 位图缓存 23 MiB（native 堆，不计入 Java 堆上限；预算 240 MiB） / 本屏位图 13 MiB（native：整屏保留面 + 背景烘焙面 + 行缓存 24 MiB + 行池 6 MiB）/ 进程 native 驻留 90 MiB（Debug.getNativeHeapAllocatedSize）\nJava 堆结构账面（估算口径，非 dominator tree；对象头/对齐不计=低估，串按 UTF-16=高估串本体） ｜装载：函数 118534 指令 5462998 全局槽 0 表达式 356871 语句 1933186 物化语句 19066 物化函数 3283 扁平片驻/建 0/0 ｜指令流常驻 0MiB 行表 2MiB 实参索引 1MiB 串池 18271 条/约 0MiB ｜运行：全局整数(声明) 15MiB 全局整数(实占) 15MiB 全局串格 0MiB 角色 168/容 193 整数(容量行) 40MiB CSTR 0MiB 每角色整数 220080B 容量冗余(已含上两列) 5MiB 驻留串表 11296 条 ｜行缓冲：显示 1150 逻辑 1141 段 2818 待发缓冲 空 ｜图形 Java：正号段像素 17MiB 负号段 CSV 73MiB\n约会现场：MAIN_MAP=0 约会中≠MAIN_MAP=0/168 约会的对象=0 MASTER约会中=0 路人号=167 路人天赋=1 忘记位=0\n[线程心跳（末次动作距今）]\nui age=7ms count=125018 last=[四段全成] 未超期(阈值1000ms)\npublish age=1573ms count=588 last=[rev=177 frames=18407] 未超期(阈值5000ms)\nvm age=181ms count=917 last=[midpage] 未超期(阈值5000ms)\nhealthy 三路都在动，未见冻结\n================================================================\n报告结束\n"
+    },
+    {
+      "name": "minimal-degraded",
+      "why": "真实最小退化报告（2026-11-03 内存见底那份，带信息行 ⇒ 仍算有身份）",
+      "expect": {
+        "fp": "deab5abd779dc51f1539af6e0045bac11cae99c811476683eeec8edc901f1081",
+        "identity": false,
+        "kind": "应用崩溃",
+        "kind_code": "c",
+        "version": "",
+        "version_slug": "q",
+        "device": "",
+        "device_code": "00000000",
+        "sig_code": "nosig",
+        "degraded": true
+      },
+      "body": "eraTW 安卓移植版 错误报告\n报告类型：应用崩溃\n报告时间：2026-11-03 13:05:12\n（完整报告生成失败——多为内存已见底——本文件是最小退化报告，只保留定位所需的最少信息。）\n类型：java.lang.OutOfMemoryError\n信息：Failed to allocate a 224 byte allocation with 1504 free bytes and 1504B until OOM, target footprint 536870912, growth limit 536870912; giving up on allocation because <1% of heap free after GC.\n报告结束\n"
+    },
+    {
+      "name": "minimal-degraded-no-message",
+      "why": "退化报告且信息没写出来（真实形状：只剩类型行）⇒ 无身份",
+      "expect": {
+        "fp": "8861f945acc7464fb8f48f14fad2a13b3beaac8c064b516478fecf682af9049c",
+        "identity": false,
+        "kind": "应用崩溃",
+        "kind_code": "c",
+        "version": "",
+        "version_slug": "q",
+        "device": "",
+        "device_code": "00000000",
+        "sig_code": "nosig",
+        "degraded": true
+      },
+      "body": "eraTW 安卓移植版 错误报告\n报告类型：应用崩溃\n报告时间：2026-11-03 13:05:12\n（完整报告生成失败——多为内存已见底——本文件是最小退化报告，只保留定位所需的最少信息。）\n类型：java.lang.OutOfMemoryError\n报告结束\n\n"
+    },
+    {
+      "name": "minimal-no-message-time-shifted",
+      "why": "上一条只改报告时间 ⇒ 无身份时时间是盐 ⇒ 必须算两条（宁可留双份）",
+      "expect": {
+        "fp": "a536765adb83fd9bbcffc13a2b780eaf404836dbd267fa42590a3ad1956c2c34",
+        "identity": false,
+        "kind": "应用崩溃",
+        "kind_code": "c",
+        "version": "",
+        "version_slug": "q",
+        "device": "",
+        "device_code": "00000000",
+        "sig_code": "nosig",
+        "degraded": true
+      },
+      "body": "eraTW 安卓移植版 错误报告\n报告类型：应用崩溃\n报告时间：2026-11-03 13:05:13\n（完整报告生成失败——多为内存已见底——本文件是最小退化报告，只保留定位所需的最少信息。）\n类型：java.lang.OutOfMemoryError\n报告结束\n\n\n"
+    },
+    {
+      "name": "silent-exit-trail",
+      "why": "真实静默退出报告（无异常对象，带 t= 轨迹行 ⇒ 身份来自轨迹）",
+      "expect": {
+        "fp": "8163bf1cc00d393bbf76f346f8598a00fe2b0fec720985b621cb07670f3d7f43",
+        "identity": true,
+        "kind": "上次异常退出",
+        "kind_code": "x",
+        "version": "0.2.39",
+        "version_slug": "0.2.39",
+        "device": "Xiaomi 24117RK2CC",
+        "device_code": "f2661793",
+        "sig_code": "nosig",
+        "degraded": false
+      },
+      "body": "================================================================\neraTW 安卓移植版 错误报告\n================================================================\n报告类型：上次异常退出\n报告时间：2026-11-04 19:37:05\n把本文件完整发给开发者（QQ 群 / Issue 附件）就是一次有效报错。\n口径：本报告不含存档数据与变量取值；「屏上最后的内容」是游戏画面\n文本，如涉隐私可自行删节后再发。\n----------------------------------------------------------------\n[版本与设备]\napp 版本：0.2.39 (versionCode 15)\n设备：Xiaomi 24117RK2CC\n系统：Android 15（API 35）\n内存档位=放开（API 35、Java 堆上限 512 MiB） 像素预算=170MiB 工作表缓存=384MiB GC阈值=65% 预检系数=70%\n----------------------------------------------------------------\n[构建与产物标识]\n构建标识：4899130-dirty\n产物指纹：b9914ebc6de0\n----------------------------------------------------------------\n[系统取证：足迹与上次退出]（最多 12 行；退出原因码是内核/系统的判词）\n本轮足迹：PSS=708MiB RSS=790MiB（Java 堆三列见装载埋点/运行轨迹，不在此重复）\n上次退出记录：系统没给出本包条目（多为 ROM 阉割该接口，或上一轮走到了正常收尾）\n----------------------------------------------------------------\n[错误]\n类型：（无异常对象，见补充现场）\n----------------------------------------------------------------\n[补充现场]\n上一轮的收尾标记没被写下 ⇒ 进程死在没有兜底的点上（系统杀 / native 崩 / 兜底自身分配失败）。\n状态文件原文：running build=4899130-dirty\n运行轨迹（旧在前，最多 64 行；前三列口径同装载埋点，sys/lmk 是系统读数）：\nt=1ms used=12MiB max=512MiB native=19MiB boot sys=4217MiB lmk=216MiB\nt=3266ms used=10MiB max=512MiB native=34MiB trim=uiHidden freed=0MiB hb=ui:2994/publish:-/vm:- sys=3661MiB lmk=216MiB\nt=3271ms used=10MiB max=512MiB native=33MiB pause hb=ui:2999/publish:-/vm:- sys=3661MiB lmk=216MiB\nt=26262ms used=117MiB max=512MiB native=42MiB pause hb=ui:4/publish:5917/vm:6079 sys=4376MiB lmk=216MiB\nt=1538369ms used=170MiB max=512MiB native=270MiB pause hb=ui:4/publish:1518024/vm:1518186 sys=3861MiB lmk=216MiB\n本轮 Java 堆：已用 171 MiB / 上限 512 MiB\n本轮 native 堆：已分配 278 MiB\n本轮 PSS 分项：dalvik 163 MiB / native 270 MiB / 总 707 MiB\n[线程心跳（末次动作距今）]\nui 未采到（没有心跳实例）\npublish 未采到（没有心跳实例）\nvm 未采到（没有心跳实例）\nno-data 三路都没有读数（本进程还没跑到打点，或心跳没接上）\n================================================================\n报告结束\n"
+    },
+    {
+      "name": "silent-exit-time-shifted",
+      "why": "上一条只改报告时间 ⇒ 有身份 ⇒ 并成一条",
+      "expect": {
+        "fp": "8163bf1cc00d393bbf76f346f8598a00fe2b0fec720985b621cb07670f3d7f43",
+        "identity": true,
+        "kind": "上次异常退出",
+        "kind_code": "x",
+        "version": "0.2.39",
+        "version_slug": "0.2.39",
+        "device": "Xiaomi 24117RK2CC",
+        "device_code": "f2661793",
+        "sig_code": "nosig",
+        "degraded": false
+      },
+      "body": "================================================================\neraTW 安卓移植版 错误报告\n================================================================\n报告类型：上次异常退出\n报告时间：2026-11-04 19:52:00\n把本文件完整发给开发者（QQ 群 / Issue 附件）就是一次有效报错。\n口径：本报告不含存档数据与变量取值；「屏上最后的内容」是游戏画面\n文本，如涉隐私可自行删节后再发。\n----------------------------------------------------------------\n[版本与设备]\napp 版本：0.2.39 (versionCode 15)\n设备：Xiaomi 24117RK2CC\n系统：Android 15（API 35）\n内存档位=放开（API 35、Java 堆上限 512 MiB） 像素预算=170MiB 工作表缓存=384MiB GC阈值=65% 预检系数=70%\n----------------------------------------------------------------\n[构建与产物标识]\n构建标识：4899130-dirty\n产物指纹：b9914ebc6de0\n----------------------------------------------------------------\n[系统取证：足迹与上次退出]（最多 12 行；退出原因码是内核/系统的判词）\n本轮足迹：PSS=708MiB RSS=790MiB（Java 堆三列见装载埋点/运行轨迹，不在此重复）\n上次退出记录：系统没给出本包条目（多为 ROM 阉割该接口，或上一轮走到了正常收尾）\n----------------------------------------------------------------\n[错误]\n类型：（无异常对象，见补充现场）\n----------------------------------------------------------------\n[补充现场]\n上一轮的收尾标记没被写下 ⇒ 进程死在没有兜底的点上（系统杀 / native 崩 / 兜底自身分配失败）。\n状态文件原文：running build=4899130-dirty\n运行轨迹（旧在前，最多 64 行；前三列口径同装载埋点，sys/lmk 是系统读数）：\nt=1ms used=12MiB max=512MiB native=19MiB boot sys=4217MiB lmk=216MiB\nt=3266ms used=10MiB max=512MiB native=34MiB trim=uiHidden freed=0MiB hb=ui:2994/publish:-/vm:- sys=3661MiB lmk=216MiB\nt=3271ms used=10MiB max=512MiB native=33MiB pause hb=ui:2999/publish:-/vm:- sys=3661MiB lmk=216MiB\nt=26262ms used=117MiB max=512MiB native=42MiB pause hb=ui:4/publish:5917/vm:6079 sys=4376MiB lmk=216MiB\nt=1538369ms used=170MiB max=512MiB native=270MiB pause hb=ui:4/publish:1518024/vm:1518186 sys=3861MiB lmk=216MiB\n本轮 Java 堆：已用 171 MiB / 上限 512 MiB\n本轮 native 堆：已分配 278 MiB\n本轮 PSS 分项：dalvik 163 MiB / native 270 MiB / 总 707 MiB\n[线程心跳（末次动作距今）]\nui 未采到（没有心跳实例）\npublish 未采到（没有心跳实例）\nvm 未采到（没有心跳实例）\nno-data 三路都没有读数（本进程还没跑到打点，或心跳没接上）\n================================================================\n报告结束\n\n"
+    },
+    {
+      "name": "probe",
+      "why": "端点探针真实一份（29 字节，只有标记行）⇒ 无身份、无版本、无机型",
+      "expect": {
+        "fp": "e874a63aa04be679573c50caff24595c357be241d4212616b2a9ca312367302d",
+        "identity": false,
+        "kind": "",
+        "kind_code": "n",
+        "version": "",
+        "version_slug": "q",
+        "device": "",
+        "device_code": "00000000",
+        "sig_code": "nosig",
+        "degraded": false
+      },
+      "body": "eraTW 安卓移植版 错误报告\nprobe-line-1"
+    }
+  ],
+  "pairs": [
+    {
+      "a": "step-limit-legacy",
+      "b": "step-limit-time-shifted",
+      "expect_same_fp": true,
+      "why": "有身份 + 只差报告时间 ⇒ 并一条"
+    },
+    {
+      "a": "step-limit-legacy",
+      "b": "step-limit-crlf",
+      "expect_same_fp": true,
+      "why": "折行不同不算不同内容"
+    },
+    {
+      "a": "minimal-degraded-no-message",
+      "b": "minimal-no-message-time-shifted",
+      "expect_same_fp": false,
+      "why": "无身份 ⇒ 报告时间进哈希 ⇒ 不同时刻各留一条（宁可留双份）"
+    },
+    {
+      "a": "silent-exit-trail",
+      "b": "silent-exit-time-shifted",
+      "expect_same_fp": true,
+      "why": "有轨迹行就有身份 ⇒ 并一条"
+    },
+    {
+      "a": "minimal-degraded",
+      "b": "minimal-degraded-no-message",
+      "expect_same_fp": false,
+      "why": "信息行在不在就是两条不同内容"
+    },
+    {
+      "a": "probe",
+      "b": "minimal-degraded",
+      "expect_same_fp": false,
+      "why": "探针与退化报告不互并"
+    },
+    {
+      "a": "step-limit-legacy",
+      "b": "native-method-modern",
+      "expect_same_fp": false,
+      "why": "不同事故不许并"
+    }
+  ]
+}

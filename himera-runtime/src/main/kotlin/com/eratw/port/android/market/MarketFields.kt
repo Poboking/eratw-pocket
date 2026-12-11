@@ -12,7 +12,7 @@ package com.eratw.port.android.market
 /**
  * 包 id：小写、首字符字母数字、可含点下划线连字符，总长不超过 64（market.ts:161-162）。
  *
- * 公开面：下沉 :himera-runtime 后 :app 侧（ModImportVersion 的包元数据 shape 闸）跨模块共用这份正则，
+ * 公开面：下沉 :mod-runtime 后 :app 侧（ModImportVersion 的包元数据 shape 闸）跨模块共用这份正则，
  * 不许在 app 另抄一套形态规则。
  */
 val PACK_ID_RE: Regex = Regex("^[a-z0-9][a-z0-9._-]{0,63}$")

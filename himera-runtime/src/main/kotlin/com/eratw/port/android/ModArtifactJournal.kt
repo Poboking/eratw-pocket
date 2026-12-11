@@ -158,11 +158,17 @@ object ModArtifactJournal {
             .sortedBy { it.name }
         var resolved = 0
         for (journal in journals) {
-            val record = runCatching { decodeJournal(journal.readBytes()) }.getOrNull()
+            // 有界读取（F-M-06c）：超限 / IO 失败与解码失败都归 null，走同一条「按未开始提交
+            // 冷启动」口径；但读盘失败的原话要进诊断，不许静默当成普通坏行。
+            val readResult = runCatching {
+                readBoundedSidecarBytes(journal, ModZipGuard.MAX_ENTRY_BYTES, "事务日志")
+            }
+            val record = readResult.mapCatching { decodeJournal(it) }.getOrNull()
             if (record == null) {
-                // journal 恒在任何 rename 之前写出 ⇒ 不可解析等价于「从未开始提交」，盘面零改动。
+                val detail = readResult.exceptionOrNull()?.message ?: "事务日志不可解析"
+                // journal 恒在任何 rename 之前写出 ⇒ 不可解析 / 超限等价于「从未开始提交」，盘面零改动。
                 // 直接删掉而不是隔离：留着会让本目录的残留 GC 永久保守保留（hasPending 恒真）。
-                SaveDiagnostics.note(DIAG_TAG, journal.name, "事务日志不可解析，按「未开始提交」处置（盘面零改动）")
+                SaveDiagnostics.note(DIAG_TAG, journal.name, "${detail}，按「未开始提交」处置（盘面零改动）")
                 delete(journal)
                 continue
             }

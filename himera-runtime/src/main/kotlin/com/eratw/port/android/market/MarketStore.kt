@@ -1,5 +1,6 @@
 package com.eratw.port.android.market
 
+import com.eratw.port.modhost.ModHostLog
 import com.eratw.port.platform.storage.AtomicFiles
 import java.io.File
 import java.io.IOException
@@ -45,7 +46,32 @@ class MarketStore(private val marketRoot: File) {
         } catch (e: IOException) {
             throw IOException("已装记账读不出来：${ledgerFile.path}（${e.message}）", e)
         }
-        return text.lineSequence().filter { it.isNotBlank() }.mapNotNull { LedgerCodec.parseLine(it) }.toList()
+        // B-8：字段数/数字段形坏由 LedgerCodec 整行跳过；这里再做路径段形状闸——kind/id/version
+        // 都会被 dirOf 拼成 packsRoot 下的单段路径，篡改台账塞 `../x` 必须在读入时丢弃 + 诊断，
+        // 绝不让它流到 deleteRecursively（口径照 ModResourceStore.resolveSafePackageAsset：
+        // 禁穿越 / 反斜杠 / 盘符冒号 / 控制字符）。
+        val accepted = ArrayList<InstalledPack>()
+        for (record in text.lineSequence().filter { it.isNotBlank() }.mapNotNull { LedgerCodec.parseLine(it) }) {
+            if (isSafeLedgerRecord(record)) {
+                accepted += record
+            } else {
+                ModHostLog.w(
+                    "MarketStore",
+                    "已装台账条目路径段形状非法，已丢弃：kind=${record.kind} id=${record.id} version=${record.version}",
+                )
+            }
+        }
+        return accepted
+    }
+
+    /** 台账路径三元组（kind/id/version）是否都是安全单段路径。 */
+    private fun isSafeLedgerRecord(record: InstalledPack): Boolean =
+        safeLedgerSegment(record.kind) && safeLedgerSegment(record.id) && safeLedgerSegment(record.version)
+
+    /** 安全路径段：非空、非 `.`/`..`，不含 `/`、`\`、盘符冒号与控制字符。 */
+    private fun safeLedgerSegment(value: String): Boolean {
+        if (value.isEmpty() || value == "." || value == "..") return false
+        return value.none { it == '/' || it == '\\' || it == ':' || it < ' ' }
     }
 
     /** 原子写回整份账（同目录临时文件 + 原子挪，照 market.rs:364-408 的原子写形态）。 */
@@ -148,13 +174,30 @@ class MarketStore(private val marketRoot: File) {
 
     /** 硬错面：目录删除与账写回（清理副作用不在这里，永远不该盖住主错误）。 */
     private fun removeTree(dir: File, rest: List<InstalledPack>, hadDir: Boolean): String? {
-        if (hadDir && !dir.deleteRecursively()) return "目录删除失败：${dir.path}"
+        if (hadDir) {
+            // B-8 删除前 canonical containment：dir 必须仍在 packsRoot 内，防台账篡改的 ../ 穿越
+            // （读入形状闸已挡一道，这里是删除前的最后一道 fail-closed）。
+            val deleteProblem = when {
+                !isInsidePacksRoot(dir) -> "拒绝删除越出 packs 根的目录：${dir.path}"
+                !dir.deleteRecursively() -> "目录删除失败：${dir.path}"
+                else -> null
+            }
+            if (deleteProblem != null) return deleteProblem
+        }
         return try {
             writeRecords(rest)
             null
         } catch (e: IOException) {
             "记账写回失败：${e.message}"
         }
+    }
+
+    /** 归一后的目录是否仍落在 packsRoot 之内（canonical 前缀，防符号链接 / 异常路径）。 */
+    private fun isInsidePacksRoot(target: File): Boolean {
+        val root = runCatching { packsRoot.canonicalFile }.getOrElse { packsRoot.absoluteFile }
+        val file = runCatching { target.canonicalFile }.getOrElse { target.absoluteFile }
+        val rootPath = root.path.trimEnd(File.separatorChar) + File.separatorChar
+        return file.path.startsWith(rootPath)
     }
 
     /** 清理面（清理永远不该盖住主错误——照 service.ts `quietRemove` :309-316 的口径）。 */

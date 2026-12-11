@@ -55,6 +55,9 @@ import java.util.concurrent.atomic.AtomicLong
  * @param generation 当前会话代际提供者（生产接 GameHost.asyncGeneration::get，禁第二计数器）。
  * @param keyMapper 裸名 → 键策略（生产 GameRootResourceKeyMapper；null 时不装载）。
  * @param mountedLookup 可选的正式挂载池只读查询（app 侧 BitmapSceneMountTarget.bitmap）。
+ * @param isDead 可选的产物失效判定（生产传 `Bitmap.isRecycled`）：表内 READY 产物或挂载池值
+ *   若已被回收（旧 unmount 竞态 / 外部 recycle），[bitmap] 一律返回 null 并触发重取，
+ *   绝不把死位图交给绘制（F-L-02 读取侧防御）。null = 不做失效判定（纯 JVM 假产物测试）。
  */
 class AssetTableImageProvider<B : Any>(
     private val table: AssetTable,
@@ -62,6 +65,7 @@ class AssetTableImageProvider<B : Any>(
     private val generation: () -> Long,
     private val keyMapper: ResourceKeyMapper? = null,
     private val mountedLookup: ((AssetKey) -> B?)? = null,
+    private val isDead: ((B) -> Boolean)? = null,
 ) : SceneImageProvider<B> {
 
     private val requestCount = AtomicLong(0L)
@@ -117,7 +121,12 @@ class AssetTableImageProvider<B : Any>(
     override fun bitmap(resource: String): B? {
         val key = keyMapper?.keyFor(resource)
         val ready = key?.let {
-            (table.get(it)?.peek() as? B) ?: mountedLookup?.invoke(it)
+            val tableValue = table.get(it)?.peek() as? B
+            when {
+                // 表内 READY 产物存活：直接用；已死（如被旧 unmount 回收）则落到挂载池再判一次。
+                tableValue != null && isDead?.invoke(tableValue) != true -> tableValue
+                else -> mountedLookup?.invoke(it)?.takeIf { candidate -> isDead?.invoke(candidate) != true }
+            }
         }
         return when {
             ready != null -> {
@@ -165,9 +174,10 @@ class AssetTableImageProvider<B : Any>(
             key = key,
             priority = LoadPriority.NEAR,
             generation = generation(),
-            // 显式 request 无视表内失败冷却：绘制期轮询才该等冷却（respectFailureBackoff）。
-            forceRetry = !respectFailureBackoff,
             decoder = decoder,
+            // 显式请求（respectFailureBackoff=false）必须绕过表内失败冷却：否则 [request] 在冷却窗口内
+            // 拿回的还是那个 FAILED 句柄，「失败可重试」契约被冷却吞掉（SceneImagePipelineTest 钉着）。
+            forceRetry = !respectFailureBackoff,
         )
         handle.release()
     }

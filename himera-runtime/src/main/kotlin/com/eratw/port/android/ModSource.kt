@@ -4,7 +4,7 @@ package com.eratw.port.android
  * 已装 Mod 的来源（只影响设置页那行小字，不参与装配裁决）。
  *
  * Wave 2A-Part2 从 app 的 `ModManageModel.kt` 下沉：管理模型面与导入/重编链都要按来源分流，
- * 故归属 :himera-runtime；同包名 + 同简单名 ⇒ app 侧调用点（裸名 `ModSource`）零改动。
+ * 故归属 :mod-runtime；同包名 + 同简单名 ⇒ app 侧调用点（裸名 `ModSource`）零改动。
  */
 enum class ModSource {
     /** 随包内置的 Kotlin 载体（只有 manifest，没有 .erbm）。 */

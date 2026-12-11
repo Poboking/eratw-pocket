@@ -37,6 +37,11 @@ data class ResourcePackImportSummary(
     val warningLines: List<String>,
     /** 汇总句（已按 [ResourcePackCopy] 拼好，成功态与部分成功态共用这条展示）。 */
     val message: String,
+    /**
+     * 本次导入落到立绘面、已自动记进玩家资产清单（`update/user-assets.txt`）的文件数
+     * （ASSET-OWN-1 L4）。不显示的话玩家不知道「这次导入的东西下次更新不会被还原」。
+     */
+    val ownedRegistered: Int = 0,
 ) {
     /** 真有文件落盘：重启按钮只在这一档出现。 */
     val hasLandedFiles: Boolean get() = files > 0

@@ -70,8 +70,13 @@ sealed interface MarketRefreshOutcome {
     /** TTL 内/非 force 直接回缓存（cached；不是失败，也不该装作拉过）。 */
     data class Cached(val index: MarketIndex) : MarketRefreshOutcome
 
-    /** 回源失败，盘上旧列表原样保留（indexState() 仍 Ok 旧值）。 */
-    data class Stale(val problem: String) : MarketRefreshOutcome
+    /**
+     * 回源失败，盘上旧列表原样保留（indexState() 仍 Ok 旧值）。
+     *
+     * [problem] = 玩家面短句（封闭原因映射，例：「镜像域名解析失败，官方源返回 404」）；
+     * [detail] = 逐端点原话（端点 URL + 异常原文），只进日志与取证，不上屏。
+     */
+    data class Stale(val problem: String, val detail: String = problem) : MarketRefreshOutcome
 }
 
 /** 安装容器内 `pack.json` 的逐文件锚（path 为 posix 相对、恒以 `files/` 开头）。 */
@@ -236,25 +241,55 @@ object MarketContract {
     /** 当前（也是唯一在用的）清单/索引 schema 版本。 */
     const val SCHEMA_VERSION = 1
 
+    /** 注册表仓的短名（Pages 站点路径即它的小写；全链只此一处拼仓库名）。 */
+    const val MARKET_REPO_NAME = "eratw-market"
+
     /**
-     * 权威索引端点（eratw 自己的注册表仓 gh-pages）。
+     * 注册表仓名（`owner/repo`）。
+     *
+     * gh-pages 索引与 Releases 取数面都从 [MARKET_REPO_NAME] 派生：这两处曾经各写一份字面量，
+     * 改仓名/挪 owner 时漏改一处就是一个静默 404（而且 404 与"被墙"在客户端措辞里长得一样）。
+     * 名字此后只住这里。
+     */
+    const val MARKET_REPO_SLUG = "Poboking/$MARKET_REPO_NAME"
+
+    /**
+     * 权威索引端点（注册表仓 gh-pages）。
      *
      * 2026-12 起从 kojo 的 `kojo-market` 切到本仓：两边同一套容器与清单契约，但上架审核、
      * 作者面发布与 kind 面（mod-pack）都归 eratw 自己管。kojo 仓里现存的是 demo/测试包，
      * 不存在真实口上包需要迁移的待办。
+     *
+     * 地址由 [MARKET_REPO_NAME] 派生——拼错仓名不再可能只错一处。
      */
-    const val DEFAULT_INDEX_URL = "https://poboking.github.io/eratw-market/index.json"
+    const val AUTHORITY_INDEX_URL = "https://poboking.github.io/$MARKET_REPO_NAME/index.json"
 
     /**
-     * 镜像回退端点：eratw 自己的 Worker（代理 gh-pages，带边缘缓存）。
+     * 镜像端点：eratw 自己的 Worker（代理 gh-pages，带边缘缓存）。
      *
-     * 大陆直连 `github.io` 不稳，这条是程序的第二侯选；两路内容同源，
-     * 健康度排序见 `MarketServiceImpl.endpointOrderWithHealth`。
+     * 大陆直连 `github.io` 被墙是常态（`Failed to connect poboking.github.io:443`），
+     * 所以这条是**默认第一候选**；两路内容同源，健康度排序见
+     * `MarketServiceImpl.endpointOrderWithHealth`。
      */
     const val MIRROR_INDEX_URL = "https://eratw-android.asia/market/index.json"
 
+    /**
+     * 默认端点：用户面的「默认地址」与 `setEndpoint("")` 的复位目标都指它。
+     *
+     * 取镜像：大陆玩家点开市场，第一次请求就该落在能通的链上，而不是先撞一次必失的
+     * `github.io` 再把连接超时白等掉。权威端点仍是候选之一（见 [DEFAULT_ENDPOINT_ORDER]）。
+     */
+    const val PREFERRED_INDEX_URL = MIRROR_INDEX_URL
+
+    /**
+     * 无健康度记录时的候选序（可达性优先：镜像 → 权威）。
+     *
+     * 有记录时仍按 `lastSuccessMs` 降序排（CONTRACT-MKM-W7-HEALTH），本序只是垫后的默认序。
+     */
+    val DEFAULT_ENDPOINT_ORDER: List<String> = listOf(MIRROR_INDEX_URL, AUTHORITY_INDEX_URL)
+
     /** GitHub Releases API（下载量统计取数面，CONTRACT-MKM-STATS-UI §1 D1；zip.url 的宿主仓同源）。 */
-    const val RELEASES_API_URL = "https://api.github.com/repos/Poboking/eratw-market/releases?per_page=100"
+    const val RELEASES_API_URL = "https://api.github.com/repos/$MARKET_REPO_SLUG/releases?per_page=100"
 
     // 取数候选序现由 MarketServiceImpl.endpointOrderWithHealth 按健康度现算
     // （CONTRACT-MKM-W7-HEALTH：覆盖端点恒第一 → lastSuccess 降序 → 无记录默认序垫后），

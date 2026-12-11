@@ -43,9 +43,16 @@ internal data class ModDiagnosticReportInput(
      * 身份的信任口径 / 盘面裁决 / 缺失的运行期装载结论」，纯取证，不参与任何裁决。
      */
     val codeFace: ModCodeFace? = null,
-    /** 总闸缺省值，跟着 [UiPrefs] 常量走，报告里显式标「（默认开/关）」。 */
+    /**
+     * 取图分桶读数的一行（[com.eratw.port.core.fn.ImageLoadTrace.summaryLine]，ASSET-OWN-1 L5）。
+     *
+     * null = 未取数（测试构造点不传就不出这节）。它是**进程级累计**：跨重开不清零，用来回答
+     * 「一局里上千次取图到底卡在哪一相」——单条 `ImageLoadTrace.reason` 只说最后一次。
+     */
+    val imageTrace: String? = null,
+    /** 总闸缺省值，跟着 [UiPrefs] 常量走，报告里显式标「（缺省值：开/关）」。 */
     val runtimeGateDefault: Boolean = UiPrefs.DEFAULT_MOD_RUNTIME,
-    /** 代码包装载总闸缺省值（ADR-013 D5：默认关）。 */
+    /** 代码包装载总闸缺省值（ADR-013 S8：缺省开，2026-12-01 翻闸）。 */
     val dexLoaderGateDefault: Boolean = UiPrefs.DEFAULT_MOD_DEX_LOADER,
     /** 内核 Mod API 版本（[ModApi.VERSION]）。 */
     val modApiVersion: Int = ModApi.VERSION,
@@ -73,6 +80,11 @@ internal fun buildModDiagnosticReport(input: ModDiagnosticReportInput): String {
     input.codeFace?.let { face ->
         lines += ""
         lines += ModCodeFaceReadout.sectionLines(face, input.dexLoaderGateDefault)
+    }
+    input.imageTrace?.let { trace ->
+        lines += ""
+        lines += IMAGE_TRACE_TITLE
+        lines += "$INDENT$trace"
     }
     lines += ""
     lines += tailLines(input)
@@ -123,10 +135,19 @@ private fun tailLines(input: ModDiagnosticReportInput): List<String> {
     return lines
 }
 
-/** 两态总闸读数：`开（默认开）` / `未开启（默认关）`——实际值与缺省值必须同时可见。 */
+/**
+ * 两态总闸读数：`开（缺省值：开）` / `未开启（缺省值：开）`。
+ *
+ * 括号内是**缺省值**，不是实态：实态在括号外，二者并列（如「未开启（缺省值：开）」），
+ * 避免把实态与缺省值读成同一回事；实际值与缺省值必须同时可见。
+ *
+ * 口径：本读数是取证面错误报告正文（AGENTS §6.1 例外：取证面不算 UI 文案），标签固定中文，
+ * 不进 [SettingsStrings] 三语表；壳层按钮 / 弹窗标题 / 说明 / 复制等才走三语表（封账裁定见
+ * `docs/agent/CONTRACT-GREENSUITE-1.md` §6.4 在册不做第 4 条）。
+ */
 private fun gateText(actual: Boolean, default: Boolean, offText: String): String {
     val defaultText = if (default) "开" else "关"
-    return "${if (actual) "开" else offText}（默认$defaultText）"
+    return "${if (actual) "开" else offText}（缺省值：$defaultText）"
 }
 
 /** 存储段读数：`1.5 KB / 3 键`；没有存储段照「—」（不写 `0 B / 0 键`）。 */
@@ -401,6 +422,9 @@ private object ModCodeFaceReadout {
 
 /** 小节标题（取证面文本，不进 UI 文案表）。 */
 private const val CODE_FACE_TITLE: String = "代码包装载面（只读取证）"
+
+/** 取图分桶小节标题（取证面文本，不进 UI 文案表）。 */
+private const val IMAGE_TRACE_TITLE: String = "取图分桶（只读取证，进程级累计）"
 
 /** 小节尾注：把「盘面现状 + 本会话事实」与「未来装载判据」的边界写死，防止玩家误读。 */
 private const val CODE_FACE_NOTE: String =

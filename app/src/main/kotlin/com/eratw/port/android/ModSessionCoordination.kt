@@ -209,7 +209,7 @@ internal class ModArbitrationRound(
      * 装配期装载成功包与晚期回滚态重装成功分支共用：重装换了新实例（载体注册表每次
      * `newMod()` 现造），实例级 driver 必须跟着补注入，否则重装包的嵌套轮永远走「未注入 =
      * 跳过」的降级口径（Lane LA 判据 2）。能力面取自 mod-api 的窄契约，宿主不认具体业务类
-     * （W2-2D：app 生产源集对业务实现 0 import，另由 :himera-runtime 的 implementation 编译期兜底）。
+     * （W2-2D：app 生产源集对业务实现 0 import，另由 :mod-runtime 的 implementation 编译期兜底）。
      *
      * 幂等：同一实例重复调用 = 覆写成绑定同一 round 的等价 driver（无状态、不累积、不失效）；
      * 未声明该能力 = no-op。调用方只在装载**成功**分支调用（失败实例不持有运行期缝）。

@@ -146,6 +146,11 @@ open class MarketPublisher(
                 // 体积闸在本地：几十 MB 传完再吃 413 是最坏的体验，而且弱网下能拖几分钟。
                 tooBig != null -> tooBig
                 url == null -> Outcome.Unreachable("服务器地址不合法（$endpoint），无法上传", PublishCodes.ENDPOINT_INVALID)
+                // B-7：发布是写通道（带共享口令），非 https 且非本机回环一律拒发，不把凭据明文送上网。
+                !isSecurePublishEndpoint(url) -> Outcome.Unreachable(
+                    "发布端点必须使用 HTTPS（本机回环测试地址除外）：$endpoint",
+                    PublishCodes.ENDPOINT_INSECURE,
+                )
                 else -> send(url, token, playerId, pack, onProgress)
             }
         } finally {
@@ -183,6 +188,22 @@ open class MarketPublisher(
         if (url.port != -1) origin.append(':').append(url.port)
         origin.append(MarketContract.PUBLISH_PATH).toString()
     }.getOrNull()
+
+    /**
+     * 发布端点安全闸（B-7）：生产端点必须 `https`；`http` 仅放行本机回环（本地假栈 / 调试），
+     * 其余明文端点一律拒绝——发布请求带共享口令，明文通道等于把凭据与包体裸送。解析失败按不安全处理。
+     */
+    internal fun isSecurePublishEndpoint(endpoint: String): Boolean = runCatching {
+        val url = URL(endpoint)
+        when {
+            url.protocol.equals("https", ignoreCase = true) -> true
+            url.protocol.equals("http", ignoreCase = true) -> {
+                val host = url.host.lowercase()
+                host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]"
+            }
+            else -> false
+        }
+    }.getOrDefault(false)
 
     private fun send(
         url: String,
@@ -240,9 +261,14 @@ open class MarketPublisher(
             }
         }
         val code = conn.responseCode
-        val body = (if (code in HTTP_OK_MIN..HTTP_OK_MAX) conn.inputStream else conn.errorStream)
-            ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-            .orEmpty()
+        val responseStream = if (code in HTTP_OK_MIN..HTTP_OK_MAX) conn.inputStream else conn.errorStream
+        // B-7：回执体有界读（复用 INDEX_MAX_BYTES 额度），超限抛 IOException 由 send 折可重试失败，
+        // 不静默截断成半截 JSON。
+        val body = if (responseStream == null) {
+            ""
+        } else {
+            String(readBoundedMarketBody(responseStream, MarketContract.INDEX_MAX_BYTES, "发布回执"), Charsets.UTF_8)
+        }
         return interpret(code, body)
     }
 
@@ -297,11 +323,12 @@ object PublishCodes {
     const val SERVER_UNAVAILABLE = "server-unavailable"
     const val RECEIPT_INCOMPLETE = "receipt-incomplete"
     const val HTTP_ERROR = "http-error"
+    const val ENDPOINT_INSECURE = "endpoint-insecure"
 
     /** 封闭集全表（UI 穷尽映射与测试断言用）。 */
     val ALL: List<String> = listOf(
         CHANNEL_DISABLED, CREDENTIAL_MISSING, BUSY, ZIP_TOO_BIG,
-        ENDPOINT_INVALID, NETWORK, SERVER_UNAVAILABLE, RECEIPT_INCOMPLETE, HTTP_ERROR,
+        ENDPOINT_INVALID, ENDPOINT_INSECURE, NETWORK, SERVER_UNAVAILABLE, RECEIPT_INCOMPLETE, HTTP_ERROR,
     )
 }
 

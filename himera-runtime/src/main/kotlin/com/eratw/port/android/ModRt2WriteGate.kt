@@ -34,6 +34,12 @@ class ModRt2WriteGate {
 
         /** 设置页「重新编译」原位替换（`ModRecompiler.recompile` → `replaceArtifacts`）。 */
         RECOMPILE,
+
+        /** 显式卸载（`ModManageUninstall.uninstall`：删 rt2 成员 + 回收台账；Mod 列表与口上卡同链）。 */
+        UNINSTALL,
+
+        /** 官方补丁自动应用（`PatchModsApplier.apply`：下载线程落成品包三件套 + 热换装）。 */
+        PATCH_APPLY,
     }
 
     private val holder = AtomicReference<Writer?>(null)
@@ -126,7 +132,7 @@ class ModRt2WriteGate {
 internal const val MOD_RT2_WRITE_GATE_TAG: String = "ModRt2WriteGate"
 
 /**
- * 生产用的进程级单例：`:app` 与 `:himera-runtime` 在同一个 Android 进程、同一个
+ * 生产用的进程级单例：`:app` 与 `:mod-runtime` 在同一个 Android 进程、同一个
  * ClassLoader 里，两条入口拿到的是同一个对象。
  *
  * 测试里不要用这个单例（用例之间会串），直接 `ModRt2WriteGate()` 新建。

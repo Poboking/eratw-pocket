@@ -212,12 +212,15 @@ internal object RunWatch {
                     )
                 } else {
                     runCatching {
+                        val details = RunTrail.dirtyReportLines(state, priorTrail, priorStage)
+                        val active = loadActivePackageSnapshot(context.filesDir)
+                        val kind = reportKind("上次异常退出", active, details.joinToString("\n"))
                         ErrorReportCollector.collect(
                             context,
                             null,
-                            "上次异常退出",
+                            kind,
                             null,
-                            RunTrail.dirtyReportLines(state, priorTrail, priorStage),
+                            details,
                             // 显式 null：这一份报的是**上一个进程**的死，本进程刚起、心跳还没跑开，
                             // 拿它去解释上一轮的死是假证 —— 小节会照实写「未采到」。
                             null,

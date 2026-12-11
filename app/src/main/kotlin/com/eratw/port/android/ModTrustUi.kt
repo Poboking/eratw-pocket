@@ -18,12 +18,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.eratw.port.android.ui.EratwInk
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.eratw.port.android.ui.design.ShellAlertDialog
 import com.eratw.port.android.ui.design.ShellButton
 import com.eratw.port.android.ui.design.ShellDialogActions
@@ -79,23 +83,28 @@ internal fun ModTrustCard(text: SettingsStrings, onTrustChanged: () -> Unit) {
             board.cancelTrust()
             pending = board.pendingTrustPackageId
         },
-    ) { packageId ->
-        val written = board.confirmTrust()
-        rows = board.rows
-        pending = board.pendingTrustPackageId
-        if (written) onTrustChanged()
-        modTrustFailureCopy(text, written, board.lastBlockedReason)
-    }
+        onConfirm = { packageId ->
+            // 信任落盘要枚举 code 产物摘要并原子写 .trusted（F-G-05）：盘操作放 IO 线程，
+            // 回主线程后再写 Compose 状态（rows/pending/回调），避免大包摘要枚举卡 UI。
+            val written = withContext(Dispatchers.IO) { board.confirmTrust() }
+            rows = board.rows
+            pending = board.pendingTrustPackageId
+            if (written) onTrustChanged()
+            modTrustFailureCopy(text, written, board.lastBlockedReason)
+        },
+    )
     ModTrustRevokeConfirmHost(
         text = text,
         target = revokeTarget,
         onDismiss = { revokeTarget = null },
-    ) { packageId2 ->
-        val removed = board.revoke(packageId2)
-        rows = board.rows
-        if (removed) onTrustChanged()
-        modTrustFailureCopy(text, removed, board.lastBlockedReason)
-    }
+        onRevoke = { packageId2 ->
+            // 撤销同样要删 .trusted 并扫盘（F-G-05）：后台线程执行，回主线程刷行。
+            val removed = withContext(Dispatchers.IO) { board.revoke(packageId2) }
+            rows = board.rows
+            if (removed) onTrustChanged()
+            modTrustFailureCopy(text, removed, board.lastBlockedReason)
+        },
+    )
 }
 
 
@@ -111,13 +120,32 @@ internal fun ModTrustConfirmHost(
     text: SettingsStrings,
     target: String?,
     onCancel: () -> Unit,
-    onConfirm: (String) -> String?,
+    onConfirm: suspend (String) -> String?,
 ) {
     val packageId = target ?: return
     val context = LocalContext.current
-    ModTrustConfirmDialog(text = text, packageId = packageId, onCancel = onCancel) {
-        showModTrustToast(context, text.modTrustGranted(packageId), onConfirm(packageId))
-    }
+    val scope = rememberCoroutineScope()
+    // 落盘在后台线程，执行期间禁用确认钮防重复点击（F-G-05）；弹窗随 pending 清空而消失。
+    var confirming by remember { mutableStateOf(false) }
+    ModTrustConfirmDialog(
+        text = text,
+        packageId = packageId,
+        onCancel = onCancel,
+        confirmEnabled = !confirming,
+        onConfirm = {
+            if (confirming) return@ModTrustConfirmDialog
+            confirming = true
+            scope.launch {
+                val failure = try {
+                    onConfirm(packageId)
+                } catch (e: Exception) {
+                    text.modTrustWriteFailed
+                }
+                confirming = false
+                showModTrustToast(context, text.modTrustGranted(packageId), failure)
+            }
+        },
+    )
 }
 
 
@@ -164,6 +192,7 @@ internal fun ModTrustConfirmDialog(
     packageId: String,
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
+    confirmEnabled: Boolean = true,
 ) {
     ShellAlertDialog(
         title = text.modTrustConfirmTitle,
@@ -171,6 +200,7 @@ internal fun ModTrustConfirmDialog(
         actions = ShellDialogActions(
             confirmLabel = text.modTrustConfirmOk,
             onConfirm = onConfirm,
+            confirmEnabled = confirmEnabled,
             confirmTone = EratwInk.warn(),
             dismissLabel = text.cancelText,
             onDismiss = onCancel,
@@ -193,18 +223,31 @@ internal fun ModTrustRevokeConfirmHost(
     text: SettingsStrings,
     target: String?,
     onDismiss: () -> Unit,
-    onRevoke: (String) -> String?,
+    onRevoke: suspend (String) -> String?,
 ) {
     val packageId = target ?: return
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    // 撤销落盘同样在后台线程（F-G-05），执行期间禁用确认钮防重复点击。
+    var revoking by remember { mutableStateOf(false) }
     ModTrustRevokeConfirmDialog(
         text = text,
         packageId = packageId,
         onCancel = onDismiss,
+        confirmEnabled = !revoking,
         onConfirm = {
-            val failure = onRevoke(packageId)
-            onDismiss()
-            showModTrustToast(context, text.modTrustRevoked(packageId), failure)
+            if (revoking) return@ModTrustRevokeConfirmDialog
+            revoking = true
+            scope.launch {
+                val failure = try {
+                    onRevoke(packageId)
+                } catch (e: Exception) {
+                    text.modTrustWriteFailed
+                }
+                revoking = false
+                onDismiss()
+                showModTrustToast(context, text.modTrustRevoked(packageId), failure)
+            }
         },
     )
 }
@@ -217,6 +260,7 @@ internal fun ModTrustRevokeConfirmDialog(
     packageId: String,
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
+    confirmEnabled: Boolean = true,
 ) {
     ShellAlertDialog(
         title = text.modTrustRevokeConfirmTitle,
@@ -224,6 +268,7 @@ internal fun ModTrustRevokeConfirmDialog(
         actions = ShellDialogActions(
             confirmLabel = text.modTrustRevokeConfirmOk,
             onConfirm = onConfirm,
+            confirmEnabled = confirmEnabled,
             confirmTone = EratwInk.warn(),
             dismissLabel = text.cancelText,
             onDismiss = onCancel,

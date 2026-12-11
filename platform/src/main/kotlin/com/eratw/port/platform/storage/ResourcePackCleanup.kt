@@ -82,72 +82,124 @@ data class ResourcePackCleanupReport(
 object ResourcePackCleanup {
 
     /** 一次清理的入口：跑完就回读数，任何失败都折进 [ResourcePackCleanupReport]。 */
-    fun clear(gameRoot: File, target: MaterialTarget, base: GameAssetTree?): ResourcePackCleanupReport {
-        val scope = scopeOf(gameRoot, target) ?: return emptyReport()
+    fun clear(gameRoot: File, target: MaterialTarget, base: GameAssetTree?): ResourcePackCleanupReport =
+        clearScopes(gameRoot, listOfNotNull(scopeOf(gameRoot, target)), base, forgetOwned = false)
 
-        val digestPaths = GameAssetInstaller.readDataDigest(gameRoot)?.entries?.keys
-        if (digestPaths == null && !baseIsAlive(base)) {
-            return emptyReport(BASE_UNREADABLE)
+    /**
+     * 立绘面清理（ASSET-OWN-1 L4）：[ResourcePackStore.PORTRAIT_DIRS] 三个目录整面清。
+     *
+     * 与 [clear] 同一套「基准 vs 玩家导入」判据（摘要 ∪ APK assets），另外**顺手划掉
+     * [UserAssetOwnership] 里对应的行** —— 否则玩家点完「清理素材」，白名单还记着那些路径，
+     * 下一次冷启会把刚还原的官方图当成「玩家所有」而不做自愈（清单与盘上事实必须同拍）。
+     *
+     * 本机实测判据（契约 §0.5 没给的那条）：立绘**随包进 APK assets**（`app/build.gradle.kts:73`
+     * 的随包口径 + `stageGameAssets`），解包器同时把整棵 assets 写进文件级摘要 ⇒ 清理时
+     * 官方立绘走「按 assets 还原」而不是「删除」。删掉的只是导入新增、随包没有的图。
+     */
+    fun clearPortraits(gameRoot: File, base: GameAssetTree?): ResourcePackCleanupReport {
+        val scopes = ResourcePackStore.PORTRAIT_DIRS.mapNotNull { dir ->
+            val root = File(gameRoot, dir)
+            if (!runCatching { root.isDirectory }.getOrDefault(false)) return@mapNotNull null
+            Scope(
+                root,
+                dir,
+                canonicalPath(root).trimEnd(File.separatorChar) + File.separatorChar,
+            )
         }
+        return clearScopes(gameRoot, scopes, base, forgetOwned = true)
+    }
 
-        var deletedFiles = 0
-        var deletedBytes = 0L
-        var restoredBaseFiles = 0
-        var keptBaseFiles = 0
-        val failures = ArrayList<String>()
-
-        val candidates = ArrayList<Pair<File, String>>()
-        val visited = HashSet<String>()
-        runCatching {
-            scope.root.walkTopDown()
-                .onEnter { dir -> visited.add(canonicalPath(dir)) }
-                .forEach { file ->
-                    if (file.isFile) candidates += file to relOf(scope, file)
-                }
-        }
-
-        for ((file, rel) in candidates.sortedBy { it.second }) {
-            if (!isWithinScope(scope, file)) {
-                failures += "$rel —— $OUT_OF_SCOPE"
-                continue
-            }
-            if (!isBase(rel, digestPaths, base)) {
-                val size = file.length()
-                val outcome = runCatching { file.delete() }
-                if (outcome.getOrDefault(false)) {
-                    deletedFiles++
-                    deletedBytes += size
-                } else {
-                    failures += "$rel —— " + deleteFailureReason(outcome.exceptionOrNull())
-                }
-                continue
-            }
-            if (base == null) {
-                // 有摘要没 assets：知道它是随包的，但拿不到原字节 ⇒ 不猜、不删。
-                keptBaseFiles++
-                continue
-            }
-            // 先比字节数（assets 给得出 STORED 长度时），再逐块比内容；两步都相等才算「没被覆盖」。
-            val declared = runCatching { base.fileSize(rel) }.getOrNull()
-            val sameLength = declared == null || declared == file.length()
-            val unchanged = sameLength && runCatching { assetEqualsDisk(base, rel, file) }.getOrDefault(false)
-            if (unchanged) {
-                keptBaseFiles++
-                continue
-            }
-            val restore = runCatching { restoreFromAsset(base, rel, file) }
-            if (restore.getOrDefault(false)) {
-                restoredBaseFiles++
-            } else {
-                keptBaseFiles++
-                val reason = restore.exceptionOrNull()?.let { restoreFailureReason(it) } ?: ASSET_BYTES_MISSING
-                failures += "$rel —— $reason"
-            }
-        }
-
-        val prunedDirs = pruneEmptyDirs(scope)
-
+    /**
+     * 设置页「清除已导入的素材」的**单按钮语义**：背景图档位顺带清立绘面（ASSET-OWN-1 L4）。
+     *
+     * 为什么合成一次调用而不是让壳层调两次：读数必须是一份（`ClearSucceeded` 只带一份
+     * [ResourcePackCleanupReport]）；分两次拼会在「第一次成功、第二次基准读不到」时把成功
+     * 报成失败，或者反过来。两段各自跑完，读数按字段相加、失败取证拼接，`error` 只在
+     * **两段都没跑成**时保留（一段跑成了就不是「一个字节都没动」）。
+     */
+    fun clearMaterialsAndPortraits(
+        gameRoot: File,
+        target: MaterialTarget,
+        base: GameAssetTree?,
+    ): ResourcePackCleanupReport {
+        val material = clear(gameRoot, target, base)
+        if (target != MaterialTarget.BACKGROUND) return material
+        val portraits = clearPortraits(gameRoot, base)
+        val anyRan = material.error == null || portraits.error == null
         return ResourcePackCleanupReport(
+            deletedFiles = material.deletedFiles + portraits.deletedFiles,
+            deletedBytes = material.deletedBytes + portraits.deletedBytes,
+            restoredBaseFiles = material.restoredBaseFiles + portraits.restoredBaseFiles,
+            keptBaseFiles = material.keptBaseFiles + portraits.keptBaseFiles,
+            prunedDirs = material.prunedDirs + portraits.prunedDirs,
+            failures = material.failures + portraits.failures,
+            error = if (anyRan) null else material.error ?: portraits.error,
+        )
+    }
+
+    /** [clear] / [clearPortraits] 的共同本体：范围可以是多棵子树，判据与安全闸完全相同。 */
+    private fun clearScopes(
+        gameRoot: File,
+        scopes: List<Scope>,
+        base: GameAssetTree?,
+        forgetOwned: Boolean,
+    ): ResourcePackCleanupReport {
+        val digestPaths = GameAssetInstaller.readDataDigest(gameRoot)?.entries?.keys
+        val unusable = scopes.isEmpty() || (digestPaths == null && !baseIsAlive(base))
+        if (unusable) return emptyReport(if (scopes.isEmpty()) null else BASE_UNREADABLE)
+
+        val candidates = collectCandidates(scopes)
+        val tally = Tally()
+        for ((file, rel) in candidates.sortedBy { it.second }) {
+            val scope = scopes.firstOrNull { rel == it.relPrefix || rel.startsWith("${it.relPrefix}/") }
+            val result = if (scope == null || !isWithinScope(scope, file)) {
+                CandidateResult(CandidateAction.KEPT, OUT_OF_SCOPE)
+            } else {
+                clearOne(file, rel, digestPaths, base)
+            }
+            tally.record(rel, result)
+        }
+
+        // 清理过的路径一律从所有权清单里划掉：删掉的没了、还原的回到官方，两种都不该再
+        // 被当成「玩家所有」而挡下一轮自愈（清单与盘上事实同拍）。
+        if (forgetOwned && candidates.isNotEmpty()) {
+            runCatching { UserAssetOwnership.forget(gameRoot, candidates.map { it.second }) }
+        }
+
+        return tally.report(scopes.sumOf { pruneEmptyDirs(it) })
+    }
+
+    /** 单条候选的结局（[clearScopes] 只做计数与取证，判据全在 [clearOne]）。 */
+    private enum class CandidateAction { DELETED, RESTORED, KEPT }
+
+    private class CandidateResult(
+        val action: CandidateAction,
+        val failure: String? = null,
+        /** 删除动作的字节数：必须**删之前**取（删完 `length()` 恒为 0）。 */
+        val bytes: Long = 0L,
+    )
+
+    /** 逐文件计数与失败取证（把 `var` 计数从主流程里挪出来，主流程只剩「分类 + 记账」）。 */
+    private class Tally {
+        private var deletedFiles = 0
+        private var deletedBytes = 0L
+        private var restoredBaseFiles = 0
+        private var keptBaseFiles = 0
+        private val failures = ArrayList<String>()
+
+        fun record(rel: String, result: CandidateResult) {
+            when (result.action) {
+                CandidateAction.DELETED -> {
+                    deletedFiles++
+                    deletedBytes += result.bytes
+                }
+                CandidateAction.RESTORED -> restoredBaseFiles++
+                CandidateAction.KEPT -> keptBaseFiles++
+            }
+            result.failure?.let { failures += "$rel —— $it" }
+        }
+
+        fun report(prunedDirs: Int): ResourcePackCleanupReport = ResourcePackCleanupReport(
             deletedFiles = deletedFiles,
             deletedBytes = deletedBytes,
             restoredBaseFiles = restoredBaseFiles,
@@ -157,6 +209,73 @@ object ResourcePackCleanup {
         )
     }
 
+    /**
+     * 收集候选（canonical 去重，防链接成环把一次清理拖成死循环）。
+     *
+     * [visited] 显式读取：同一 canonical 目录重复进入（符号链接指回祖先成环）时 onEnter 返回
+     * false，walkTopDown 据此跳过该目录；首次进入返回 true。
+     */
+    private fun collectCandidates(scopes: List<Scope>): List<Pair<File, String>> {
+        val candidates = ArrayList<Pair<File, String>>()
+        val visited = HashSet<String>()
+        for (scope in scopes) {
+            runCatching {
+                scope.root.walkTopDown()
+                    .onEnter { dir ->
+                        val canonical = canonicalPath(dir)
+                        if (visited.contains(canonical)) {
+                            false // 重复 canonical（链接成环）：跳过该目录，不无限下钻
+                        } else {
+                            visited.add(canonical)
+                            true
+                        }
+                    }
+                    .forEach { file ->
+                        if (file.isFile) candidates += file to relOf(scope, file)
+                    }
+            }
+        }
+        return candidates
+    }
+
+    /**
+     * 单条候选的裁决：不是基准 ⇒ 删；是基准但拿不到原字节 ⇒ 留；
+     * 是基准且被覆盖 ⇒ 按 assets 还原（还原失败只记取证，不删文件）。
+     */
+    private fun clearOne(
+        file: File,
+        rel: String,
+        digestPaths: Set<String>?,
+        base: GameAssetTree?,
+    ): CandidateResult = when {
+        !isBase(rel, digestPaths, base) -> {
+            val size = file.length()
+            val outcome = runCatching { file.delete() }
+            if (outcome.getOrDefault(false)) {
+                CandidateResult(CandidateAction.DELETED, bytes = size)
+            } else {
+                CandidateResult(CandidateAction.KEPT, deleteFailureReason(outcome.exceptionOrNull()))
+            }
+        }
+        // 有摘要没 assets：知道它是随包的，但拿不到原字节 ⇒ 不猜、不删。
+        base == null -> CandidateResult(CandidateAction.KEPT)
+        else -> restoreOrKeep(base, rel, file)
+    }
+
+    /** 基准文件：先比字节数（assets 给得出 STORED 长度时）再逐块比内容，两步都等才算「没被覆盖」。 */
+    private fun restoreOrKeep(base: GameAssetTree, rel: String, file: File): CandidateResult {
+        val declared = runCatching { base.fileSize(rel) }.getOrNull()
+        val sameLength = declared == null || declared == file.length()
+        val unchanged = sameLength && runCatching { assetEqualsDisk(base, rel, file) }.getOrDefault(false)
+        if (unchanged) return CandidateResult(CandidateAction.KEPT)
+        val restore = runCatching { restoreFromAsset(base, rel, file) }
+        return if (restore.getOrDefault(false)) {
+            CandidateResult(CandidateAction.RESTORED)
+        } else {
+            val reason = restore.exceptionOrNull()?.let { restoreFailureReason(it) } ?: ASSET_BYTES_MISSING
+            CandidateResult(CandidateAction.KEPT, reason)
+        }
+    }
     // ------------------------------------------------------------------
     // 范围根：逐段大小写不敏感定位
     // ------------------------------------------------------------------
@@ -300,7 +419,15 @@ object ResourcePackCleanup {
         val visited = HashSet<String>()
         runCatching {
             scope.root.walkTopDown()
-                .onEnter { dir -> visited.add(canonicalPath(dir)) }
+                .onEnter { dir ->
+                    val canonical = canonicalPath(dir)
+                    if (visited.contains(canonical)) {
+                        false // 重复 canonical（链接成环）：跳过该目录
+                    } else {
+                        visited.add(canonical)
+                        true
+                    }
+                }
                 .forEach { file ->
                     if (file.isDirectory && file.path != scope.root.path) dirs += file
                 }

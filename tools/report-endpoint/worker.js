@@ -175,9 +175,13 @@ const SITE_HISTORY_DAYS = 14;
 const SITE_PLAYER_LIST_PAGES = 10;
 // 站点去重键最多数 5000 条（5 页）；这个量级足够本介绍页，超出同样标 truncated。
 const SITE_KEY_LIST_PAGES = 5;
+// 今日活跃单独翻 5 页（5000 键）：它是首页最显眼的 KPI，单页 1000 会把玩家看到的读数
+// 钉在 1000。历史日只翻一页 —— 那些读数已经固化在曲线里，多翻只会挤占同一只 Worker 的
+// 50 发子请求预算（今日 5 + 其余 13 天各 1 + 玩家 10 + 访客 5 + 下载 5 + 日前缀 5 ≈ 43）。
+const SITE_ACTIVE_TODAY_PAGES = 5;
 // /site/stats 的浏览器 / 边缘缓存秒数：页面只在滚动到统计区时才取一次，避免无谓请求。
-// 2026-12-03 起从 300 秒调到 1800 秒：统计本身是日粒度，聚合一次约 20 次 R2 list，
-// 半小时一次足够实时，Class A（list/写）用量直接降到 1/6。
+// 2026-12-03 起从 300 秒调到 1800 秒：统计本身是日粒度，单次聚合最多约 43 次 R2 list
+// （今天活跃 5 页最吃预算，见上方），半小时一次足够实时，Class A（list/写）用量降到 1/6。
 const SITE_STATS_CACHE_SECONDS = 1800;
 
 const RAW_PREFIX = "eratw/";
@@ -707,7 +711,11 @@ async function buildSiteStats(bucket) {
   for (const day of days) {
     if (!retainedDays.has(day)) continue;
     const prefix = `${ACTIVE_PREFIX}${day}/`;
-    const list = await bucket.list({ prefix, limit: 1000 });
+    // 今天翻满上限（首页 KPI 要准）；历史日只取第一页：它们已是曲线上的历史读数，
+    // 每多翻一页都挤占同一只 Worker 的 50 发子请求预算。
+    const list = day === today
+      ? await listPrefixObjects(bucket, prefix, SITE_ACTIVE_TODAY_PAGES)
+      : await bucket.list({ prefix, limit: 1000 });
     const ids = new Set();
     for (const obj of list.objects) ids.add(obj.key.slice(prefix.length));
     activeByDay.set(day, { ids, truncated: list.truncated });
@@ -784,9 +792,14 @@ async function buildSiteStats(bucket) {
       peak_day: peak ? peak.day : null,
       retained_from: retainedDays.size ? [...retainedDays].sort()[0] : null,
       days: playerDays,
+      // 总旗标：累计玩家列表或任一日的活跃列表被翻页上限截断即为 true；
+      // 站点页据此给「累计玩家」KPI 加 ≥（既有行为，今日活跃截断也会让它为 true）。
       truncated:
         players.truncated ||
         [...activeByDay.values()].some((entry) => entry.truncated),
+      // 今日活跃单独再报一份：它与累计玩家不是同一只上限，供 API 消费者
+      // 判断「今日日活是下限」；站点页当前只显示数值，未消费该字段（前端标记已取消）。
+      active_truncated: (activeByDay.get(today) || { truncated: false }).truncated,
     },
   };
 }
@@ -842,6 +855,15 @@ async function handleSiteStats(request, env, url, ctx) {
 /**
  * 更新面：GET /updates/<path>，从 R2 取对象返回。
  * 支持 Range 断点续传，CORS 全开，不要求令牌。
+ *
+ * 键名必须先解码再取：`url.pathname` 给的是**未解码**的百分号形式，而 R2 的键是解码后的
+ * 字面串。产物名里带 `+`（`eraTW4.981-…-0.2.490+34-…-full-…apk`），浏览器地址栏、下载工具、
+ * 网盘转存都会把它规范成 `%2B` —— 不解码就必然 404（2026-12-09 实测：字面 `+` 回 206，
+ * `%2B` 回 404，玩家据此报「镜像下不动」）。同型写法 `/vault/` 与 `/report/` 一直是解码后
+ * 再匹配的，这一支是漏的那个。
+ * 两道拒收闸一律开在解码**之后**：`%2e%2e`、`%70layer/` 在编码面上看着是干净的名字。
+ * 畸形百分号序列（`%ZZ`）会让 decodeURIComponent 抛 URIError，按 400 收 —— 客户端的坏 URL
+ * 不该变成 Worker 500，否则它把同一个地址当服务端故障一直重试。
  */
 async function handleUpdates(request, env, url) {
   // CORS 预检
@@ -864,7 +886,12 @@ async function handleUpdates(request, env, url) {
   }
 
   const prefix = "/updates/";
-  const key = url.pathname.slice(prefix.length);
+  let key;
+  try {
+    key = decodeURIComponent(url.pathname.slice(prefix.length));
+  } catch {
+    return json({ error: "路径不合法" }, 400);
+  }
   if (!key || key.includes("..")) {
     return json({ error: "路径不合法" }, 400);
   }
@@ -1025,9 +1052,12 @@ async function fingerprintOf(lines) {
  * 2026-11-17 覆盖补齐波给三类新报告独立码：u/w/d —— 老报告类型的码保持不变，历史 occ 键
  * 的 tail[1] 不受影响；新增类型无历史包袱。顺序：先认精确的新类型，再走旧的关键字匹配
  * （「启动流程异常」含「启动」，不先认就会被旧规则吞进 s）。
+ * 2026-12-11 TP-FAULT 波新增 m = 第三方内容故障：与 A lane 的 REPORT_KIND 逐字一致，
+ * 精确识别必须排在所有宽泛关键词之前，否则这一桶会与本项目自有错误混在一起。
  */
-function kindCodeOf(kind) {
+export function kindCodeOf(kind) {
   if (!kind) return "n";
+  if (kind === "第三方内容故障") return "m";
   if (kind.includes("UI线程异常")) return "u";
   if (kind.includes("装载警告")) return "w";
   if (kind.includes("诊断汇总")) return "d";
@@ -1040,7 +1070,7 @@ function kindCodeOf(kind) {
 }
 
 /** 类型码 → 判读标签（/stats 的 kinds 段用）。 */
-const KIND_LABELS = {
+export const KIND_LABELS = {
   c: "应用崩溃",
   s: "启动失败",
   t: "启动流程异常（壳层）",
@@ -1049,6 +1079,7 @@ const KIND_LABELS = {
   u: "UI线程异常",
   w: "装载警告",
   d: "诊断汇总",
+  m: "第三方内容故障",
   o: "其余",
   n: "无类型",
 };
@@ -1082,13 +1113,16 @@ async function readUploadReport(body) {
   const device = fieldOf(lines, "设备：");
   const version = versionOf(lines);
   const fingerprint = await fingerprintOf(lines);
+  // 先取 kind 再算签名码：m 类前置 thirdparty\u001f 盐，其它类型哈希输入逐字节沿用历史口径。
+  const kind = fieldOf(lines, "报告类型：");
+  const sigInput = `${normalizeMessage(message)}\u001f${script}`;
   const sigCode = message || script
-    ? (await sha256Hex(`${normalizeMessage(message)}\u001f${script}`)).slice(0, CODE_CHARS)
+    ? (await sha256Hex(kindCodeOf(kind) === "m" ? `thirdparty\u001f${sigInput}` : sigInput)).slice(0, CODE_CHARS)
     : NO_SIGNATURE_CODE;
   return {
     fp: fingerprint.fp,
     identity: fingerprint.identity,
-    kind: fieldOf(lines, "报告类型："),
+    kind,
     version,
     versionSlug: versionSlugOf(version),
     device,

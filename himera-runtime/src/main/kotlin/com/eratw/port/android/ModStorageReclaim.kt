@@ -1,6 +1,8 @@
 package com.eratw.port.android
 
+import com.eratw.port.core.save.SaveDiagnostics
 import java.io.File
+import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
@@ -59,12 +61,27 @@ object ModStorageReclaim {
      * 盘上已释放包集（读失败 / 文件缺失 / 坏行 = 空或跳过该行）。
      *
      * fail-open 是刻意的：清单读不出来就当没有回收台账，退回「全表透传」的旧行为——
-     * 绝不因为一个坏文件把玩家的正常数据段误跳掉。
+     * 绝不因为一个坏文件把玩家的正常数据段误跳掉。读取走有界原语
+     * [readBoundedSidecarBytes]（上限 [ModZipGuard.MAX_ENTRY_BYTES]）；超限 / IO 失败同样
+     * fail-open 回空集，但留 `MOD_PKG_GC` 诊断，不静默吞掉超限。
      */
     fun releasedPackageIds(rt2Dir: File): Set<String> {
         val file = listFile(rt2Dir)
-        val text = runCatching { if (file.isFile) file.readText(StandardCharsets.UTF_8) else "" }
-            .getOrElse { return emptySet() }
+        val text = if (!file.isFile) {
+            ""
+        } else try {
+            String(
+                readBoundedSidecarBytes(file, ModZipGuard.MAX_ENTRY_BYTES, "已释放包台账"),
+                StandardCharsets.UTF_8,
+            )
+        } catch (e: IOException) {
+            SaveDiagnostics.note(
+                "MOD_PKG_GC",
+                file.name,
+                "已释放包台账读取失败（${e.message}），本次按空台账 fail-open（不跳过任何数据段）",
+            )
+            return emptySet()
+        }
         return text.lineSequence()
             .map { it.trim() }
             .filter { it.isNotEmpty() && !it.startsWith("#") }

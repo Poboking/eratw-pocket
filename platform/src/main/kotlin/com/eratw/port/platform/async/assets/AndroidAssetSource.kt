@@ -4,7 +4,10 @@ import android.content.res.AssetManager
 import com.eratw.port.core.async.resource.AssetKey
 import com.eratw.port.core.async.resource.AssetSource
 import com.eratw.port.core.host.SoundResourcePaths
+import com.eratw.port.core.mod.ModResourceStore
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 
 /**
  * 双源 [AssetSource] 平台实现（ASYNC-C2 四端口之一：Source）。
@@ -26,12 +29,14 @@ import java.io.File
  *
  * @param assetReader assets mount 的字节读取缝；生产用 [AssetManagerBytesReader]，测试注入假实现。
  * @param fileRoots mount → 文件系统根目录（构造后只读）。
- * @param diagnosticSink 诊断出口（未知 mount / IO 异常）；null = 静默。
+ * @param diagnosticSink 诊断出口（未知 mount / IO 异常 / 超限）；null = 静默。
+ * @param maxFileBytes 单文件字节上限（缺省 [ModResourceStore.MAX_OVERRIDE_ASSET_BYTES] = 16 MiB）。
  */
 class AndroidAssetSource(
     private val assetReader: AssetBytesReader?,
     private val fileRoots: Map<String, File>,
     private val diagnosticSink: ((String) -> Unit)? = null,
+    private val maxFileBytes: Long = ModResourceStore.MAX_OVERRIDE_ASSET_BYTES,
 ) : AssetSource {
 
     /** 生产构造：直接吃 [AssetManager]（内部包一层 [AssetManagerBytesReader]）。 */
@@ -39,10 +44,14 @@ class AndroidAssetSource(
         assetManager: AssetManager?,
         fileRoots: Map<String, File>,
         diagnosticSink: ((String) -> Unit)? = null,
+        maxFileBytes: Long = ModResourceStore.MAX_OVERRIDE_ASSET_BYTES,
     ) : this(
-        assetReader = assetManager?.let { AssetManagerBytesReader(it) },
+        assetReader = assetManager?.let {
+            AssetManagerBytesReader(it, maxFileBytes) { message -> diagnosticSink?.invoke(message) }
+        },
         fileRoots = fileRoots,
         diagnosticSink = diagnosticSink,
+        maxFileBytes = maxFileBytes,
     )
 
     /** core-async 端口：非空字节；缺失抛 [AssetSourceNotFoundException]（AssetTable 转 FAILED）。 */
@@ -57,11 +66,19 @@ class AndroidAssetSource(
                 diagnose("assets 源未装配 AssetManager：${key.keyId}")
                 return null
             }
-            try {
+            val bytes = try {
                 reader.read(key.path)
             } catch (t: Throwable) {
                 diagnose("assets 读取异常 ${key.keyId}: ${t.javaClass.simpleName}: ${t.message}")
                 null
+            }
+            // 注入式 reader（测试假实现 / 未来其它实现）的出口复核：生产 reader 已在流式拷贝内
+            // 封顶，这里兜住「先分配后返回」的 reader，超限同样 fail-closed 不返回整份字节。
+            if (bytes != null && bytes.size.toLong() > maxFileBytes) {
+                diagnose("assets 资源超过单文件字节上限：${key.keyId} size=${bytes.size} limit=$maxFileBytes")
+                null
+            } else {
+                bytes
             }
         } else {
             val root = AssetSourceRouting.fileRootFor(key.mount, fileRoots)
@@ -69,31 +86,76 @@ class AndroidAssetSource(
                 diagnose("未知 mount=${key.mount}（未配置文件根）：${key.keyId}")
                 return null
             }
-            readFileRoot(root, key.path)
+            readFileRoot(root, key.path, key)
         }
     }
 
-    private fun readFileRoot(root: File, relativePath: String): ByteArray? {
+    private fun readFileRoot(root: File, relativePath: String, key: AssetKey): ByteArray? {
         // 复用 core-vm 安全相对解析：逃出根 / 绝对路径 / 盘符 / 冒号 / 目录形态一律 null。
         val file = SoundResourcePaths.resolve(root, relativePath) ?: return null
         if (!file.isFile) return null
+        // 先按文件长度 fail-closed：超限不进流式拷贝、不分配整份字节（F-L-03）。
+        val length = file.length()
+        if (length > maxFileBytes) {
+            diagnose("资源超过单文件字节上限：${file.absolutePath} size=$length limit=$maxFileBytes（${key.keyId}）")
+            return null
+        }
         return try {
-            file.readBytes()
+            file.inputStream().use { input -> readBoundedStream(input, maxFileBytes, file.absolutePath) }
         } catch (t: Throwable) {
             diagnose("文件读取异常 ${file.absolutePath}: ${t.javaClass.simpleName}: ${t.message}")
             null
         }
     }
 
+    /**
+     * 带硬上限的流式拷贝：64 KiB 缓冲循环，累加超过 [limit] 立即放弃整份返回 null（不截断）。
+     * 与 [com.eratw.port.android.UriNames.readBoundedBytes] 同形（app 侧 ContentResolver 口），
+     * 本口在 platform 纯 JVM 面，不引 android.net.Uri。
+     */
+    private fun readBoundedStream(input: InputStream, limit: Long, pathForDiagnostic: String): ByteArray? {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > limit) {
+                diagnose("资源读取超过单文件字节上限：$pathForDiagnostic limit=$limit")
+                return null
+            }
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
+    }
+
     private fun diagnose(message: String) {
         runCatching { diagnosticSink?.invoke(message) }
     }
 
-    /** AssetManager → [AssetBytesReader]：`open` 失败（FileNotFoundException 等）折成 null。 */
-    private class AssetManagerBytesReader(private val assets: AssetManager) : AssetBytesReader {
+    /** AssetManager → [AssetBytesReader]：`open` 失败（FileNotFoundException 等）折成 null；流式拷贝带上限。 */
+    private class AssetManagerBytesReader(
+        private val assets: AssetManager,
+        private val maxBytes: Long,
+        private val diagnose: (String) -> Unit,
+    ) : AssetBytesReader {
         override fun read(path: String): ByteArray? = try {
             assets.open(path, AssetManager.ACCESS_STREAMING).use { input ->
-                input.readBytes()
+                val out = ByteArrayOutputStream()
+                val buffer = ByteArray(64 * 1024)
+                var total = 0L
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    if (total > maxBytes) {
+                        diagnose("assets 资源超过单文件字节上限：$path limit=$maxBytes")
+                        return null
+                    }
+                    out.write(buffer, 0, read)
+                }
+                out.toByteArray()
             }
         } catch (_: Throwable) {
             null

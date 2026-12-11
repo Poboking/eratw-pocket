@@ -7,7 +7,7 @@ import java.io.File
 /**
  * RT2 盘面布局的唯一单源（Wave 2A-Part2 下沉）。
  *
- * 这些常量与方法原先挂在 app 的 `ModRuntimeAssembly` 上；下沉到 :himera-runtime 后由本对象拥有，
+ * 这些常量与方法原先挂在 app 的 `ModRuntimeAssembly` 上；下沉到 :mod-runtime 后由本对象拥有，
  * app 侧同名成员保留为**委托**（源码/二进制兼容，调用点零改动）。
  *
  * 现状：manifest 目录 = `mods/rt2/`（与 R7 补丁 mods 面分域）；注册表 bin 落游戏根，

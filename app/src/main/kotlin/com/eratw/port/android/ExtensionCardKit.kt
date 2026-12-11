@@ -132,18 +132,22 @@ internal fun ExtensionActionRow(content: @Composable RowScope.() -> Unit) {
  */
 @Composable
 internal fun GenericExtensionPanel(plugin: NativePluginDescriptor, lang: SettingsLanguage) {
+    // lang 由设置页骨架单路传入（SettingsActivity.kt:6295 = text.lang），这里只做纯取词，
+    // 不自行读 SharedPreferences / 判 Locale（AGENTS.md §6.3）。
+    val text = SettingsStrings.of(lang)
     val fields = NativePluginAssembly.configFieldsOf(plugin)
     ExtensionSection(
         title = plugin.id,
-        hint = "该扩展暂未提供专属配置界面；以下字段由扩展自己声明。",
+        hint = text.extensionGenericHint,
     )
     if (fields.isEmpty()) {
-        ExtensionStatusLine(ExtensionStatus.NEEDS_SETUP, "没有需要填写的配置项。")
+        ExtensionStatusLine(ExtensionStatus.NEEDS_SETUP, text.extensionGenericEmpty)
     } else {
         fields.forEach { field ->
+            val secretTag = if (field.secret) text.extensionFieldSecretTag else ""
             ExtensionStatusLine(
                 ExtensionStatus.NEEDS_SETUP,
-                "· ${field.id}" + if (field.secret) "（密钥）" else "",
+                "· ${field.id}$secretTag",
             )
         }
     }

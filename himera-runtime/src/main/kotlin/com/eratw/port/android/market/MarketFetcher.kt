@@ -112,14 +112,52 @@ open class MarketFetcher(
      * 响应体必须 UTF-8（market.rs:209-212），超限/非 2xx/白名单外一律 [RejectException]。
      */
     open fun fetchText(url: String, timeoutMs: Long, maxBytes: Long): FetchTextResult {
-        val sent = send(url, timeoutMs, maxBytes, MarketRejectCodes.DOWNLOAD_FAILED)
+        val sent = send(
+            url,
+            timeoutMs,
+            maxBytes,
+            MarketRejectCodes.DOWNLOAD_FAILED,
+            connectTimeoutMs = indexConnectTimeoutMs(timeoutMs),
+        )
         try {
             val body = readCapped(sent.conn.inputStream, maxBytes)
-            return FetchTextResult(strictUtf8(body), body.size.toLong(), sent.status, sent.finalUrl)
+            val text = strictUtf8(body)
+            rejectIfNotIndex(text)
+            return FetchTextResult(text, body.size.toLong(), sent.status, sent.finalUrl)
         } finally {
             sent.conn.disconnect()
         }
     }
+
+    /**
+     * 索引取数的连接超时：从「整次超时」里单独切出来，封顶 [INDEX_CONNECT_TIMEOUT_MS]。
+     *
+     * 为什么值得单独一条：整次超时（15 s）是给**慢而通**的链路留的，可它同时也成了**黑洞**
+     * 链路的下限——SYN 打过去没有回音的机器（被墙的 github.io、拔了路由的上游）要坐满 15 s
+     * 才轮到下一个候选，两个候选就是半分钟空转。TCP 建连在全球任何正常链路上都远快于 4 s，
+     * 拿 4 s 判死不会误杀可用端点；下载面（容器 zip）不受此限，仍吃调用方给的整次超时。
+     */
+    internal fun indexConnectTimeoutMs(timeoutMs: Long): Int =
+        clampTimeout(minOf(timeoutMs, INDEX_CONNECT_TIMEOUT_MS))
+
+    /**
+     * 劫持页/门户页快检：移动网络里最阴的一种失败是「200 + 一页 HTML」——状态码正常、
+     * 体积正常、编码也正常，只在解析层露出「格式不对」，玩家看到的是解析报错，
+     * 而真相是流量被换成了运营商拦截页或认证门户。
+     *
+     * 这里只做最保守的一刀：首个有效字符是 `<`（HTML/XML 开头）就拒，并说清是什么。
+     * 不猜内容、不校验索引 schema（那是解析层的活），也不碰二进制下载面。
+     */
+    private fun rejectIfNotIndex(text: String) {
+        val head = text.firstOrNull { !it.isWhitespace() && it != '\uFEFF' } ?: return
+        if (head == '<') {
+            reject(MarketRejectCodes.DOWNLOAD_FAILED, NOT_INDEX_PROBLEM)
+        }
+    }
+
+    /** 毫秒超时 → `HttpURLConnection` 要的 Int（1 起、封顶 Int.MAX_VALUE）。 */
+    private fun clampTimeout(ms: Long): Int =
+        ms.coerceAtLeast(1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
     /**
      * 按 [order] 顺序逐端点取文本，**首个成功即收口**（CONTRACT-MKM-W7：取数器只接受
@@ -233,15 +271,20 @@ open class MarketFetcher(
      * 终态 URL = 跳表里实际服务响应的那一跳（跟跳由 [HttpsRedirects] 手动做，返回的
      * 连接 `url()` 与它同源）。
      */
-    private fun send(url: String, timeoutMs: Long, maxBytes: Long, capCode: String): Sent {
+    private fun send(
+        url: String,
+        timeoutMs: Long,
+        maxBytes: Long,
+        capCode: String,
+        connectTimeoutMs: Int = clampTimeout(timeoutMs),
+    ): Sent {
         val terminal = try {
             HttpsRedirects.follow(
                 startUrl = url,
                 open = openConnection,
                 configure = { conn ->
-                    conn.connectTimeout =
-                        timeoutMs.coerceAtLeast(1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                    conn.readTimeout = conn.connectTimeout
+                    conn.connectTimeout = connectTimeoutMs
+                    conn.readTimeout = clampTimeout(timeoutMs)
                     conn.setRequestProperty("User-Agent", USER_AGENT)
                 },
                 policy = ::urlProblem,
@@ -343,6 +386,12 @@ open class MarketFetcher(
 
         /** 进度节流的时间段阈值：距上次 ≥100ms 也发（market.rs:220）。 */
         private const val PROGRESS_MIN_INTERVAL_MS = 100L
+
+        /** 索引取数的连接超时上限：4 s 判死黑洞端点，整次超时仍按调用方给的值。 */
+        private const val INDEX_CONNECT_TIMEOUT_MS = 4_000L
+
+        /** 「200 + HTML」拒因原话（解析层不做这道判定，词汇由失败面按子串「不是索引」认领）。 */
+        private const val NOT_INDEX_PROBLEM = "响应体不是索引（开头是 «<»，疑似被劫持或门户页）"
     }
 
     /** 临时文件序号（同进程内自增；照 market.rs tmp_unique_id 隔开并发同名互踩）。 */

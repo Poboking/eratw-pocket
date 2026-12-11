@@ -37,8 +37,6 @@ data class MarketCopy(
     val cardTitle: String,
     /** 入口卡的打开按钮。 */
     val cardOpenButton: String,
-    /** 入口卡说明行（覆盖层副题同用这一条）。 */
-    val subtitle: String,
     /** 覆盖层右下角的关闭按钮。 */
     val closeButton: String,
     /** 工具条上的回源按钮（照 market-view.ts「拉取列表」那条既有说法）。 */
@@ -239,8 +237,6 @@ data class MarketCopy(
     val installedCountFormat: String,
     /** 已装区空态主句（market-view.ts INSTALLED_EMPTY :546-549）。 */
     val installedEmptyTitle: String,
-    /** 已装区空态副句。 */
-    val installedEmptyHint: String,
     /** 已装来源（有容器摘要 = 压缩包；market-view.ts :660）。 */
     val installedSourceContainer: String,
     /** 已装来源（目录源 = 本机文件夹）。 */
@@ -351,8 +347,6 @@ data class MarketCopy(
     val filterDownloaded: String,
     /** 搜索无命中：{0} 当前搜索词。 */
     val workshopEmptySearchFormat: String,
-    /** 入口条概览：{0} 索引包数、{1} 已装数、{2} 占用读数。 */
-    val workshopEntrySummaryFormat: String,
     /** 已装区副读数：{0} 待启用条数（库里有、游戏里还没生效）。 */
     val workshopPendingFormat: String,
     /** 已装行状态：库内有这份、游戏侧尚未启用（不是「未生效」那种台账有旧版的情况）。 */
@@ -401,7 +395,6 @@ data class MarketCopy(
             lang = SettingsLanguage.ZH,
             cardTitle = "市场",
             cardOpenButton = "打开市场",
-            subtitle = "浏览口上包、字典包、模板包、Mod 包和官方素材包。普通内容会下载到本机市场库，素材包可以直接导入游戏。",
             closeButton = "关闭",
             pullButton = "拉取列表",
             publishButton = "发布",
@@ -474,7 +467,7 @@ data class MarketCopy(
             rejectUnknownFormat = "发生了无法识别的错误（{0}），本机内容没有改变。",
             rejectNoteFormat = "「{0}」安装失败：{1}",
             uninstallConfirmTitleFormat = "要卸掉「{0}」吗？",
-            uninstallConfirmBody = "卸载后，此内容会从本机市场库中删除。确认之前不会删除任何文件。",
+            uninstallConfirmBody = "卸载后，此内容会从本机市场库中删除。",
             uninstallConfirmOk = "卸载",
             uninstallConfirmCancel = "取消",
             uninstallRunningFormat = "正在卸载「{0}」…",
@@ -485,17 +478,16 @@ data class MarketCopy(
             sweepButton = "清理旧版本",
             sweepBusy = "正在清理本机保存的旧版本…",
             sweepDoneFormat = "已清理 {0} 个旧版本。",
-            sweepNothing = "没有需要清理的旧版本。每个包都只保留了最新版本。",
+            sweepNothing = "没有需要清理的旧版本。",
             sweepFailedFormat = "清理失败：{0}",
             installedTitle = "已安装",
             installedCountFormat = "{0} 个 · 占用空间 {1}",
             installedEmptyTitle = "本机还没有安装任何内容。",
-            installedEmptyHint = "在上方选择内容并点击「下载」，完成后会显示在这里。",
             installedSourceContainer = "压缩包",
             installedSourceFolder = "本机文件夹",
             installedDigestFormat = "内容校验码前 8 位：{0}",
-            installedGameEffective = "已在游戏中生效",
-            installedGameNotEffective = "尚未在游戏中生效",
+            installedGameEffective = "已启用",
+            installedGameNotEffective = "未启用",
             indexLoading = "正在读取本机列表…",
             statusAbsent = "本机还没有市场列表。点击上方「拉取列表」获取最新内容。",
             statusInvalidFormat = "本机市场列表无法读取（{0}）。点击「拉取列表」重新获取并替换当前列表。",
@@ -503,13 +495,13 @@ data class MarketCopy(
             pullOkFormat = "已获取市场列表，共 {0} 个包。",
             pullCachedNote = "当前显示的是本机上次获取的列表，仍在有效期内，因此本次没有重新联网。",
             pullInvalidNote = "无法读取最新市场列表，本机保存的列表也已损坏。点击「拉取列表」重新获取。",
-            droppedNoticeFormat = "市场列表中有 {0} 项内容损坏或相互冲突，已隐藏且无法安装。这是市场列表的问题，不代表你的本机文件有问题。",
-            coverIgnoredFormat = "有 {0} 个包的封面地址无效，已按无封面显示；不影响包内容。",
+            droppedNoticeFormat = "市场列表中有 {0} 项内容损坏或相互冲突，已隐藏且无法安装。",
+            coverIgnoredFormat = "有 {0} 个包的封面地址无效，已按无封面显示。",
             syncTimeFormat = "上次同步 {0}",
             noDataTime = "暂无同步记录",
             readFailedFormat = "读取市场列表失败：{0}",
             endpointTitle = "市场列表来源",
-            endpointIntro = "默认使用官方列表地址，也可以改用自己的列表地址（仅支持 GitHub 相关网站）。清空地址并保存，即可恢复默认设置。",
+            endpointIntro = "默认使用官方列表地址，也可以改用自己的列表地址（仅支持 GitHub 相关网站）。",
             endpointSave = "保存",
             endpointReset = "恢复默认",
             endpointStatusDefault = "当前使用官方默认地址",
@@ -523,14 +515,14 @@ data class MarketCopy(
             bridgeInstallButton = "启用",
             bridgeBusyFormat = "正在将「{0}」导入游戏…",
             bridgeRejectedRt2BusyFormat = "另一项导入正在写入游戏，本次没有导入「{0}」。请稍后重试。",
-            bridgeOkFormat = "「{0}」已导入游戏，文件已保存到 mods/rt2。重新启动游戏后生效。",
+            bridgeOkFormat = "「{0}」已导入游戏（mods/rt2），重新启动游戏后生效。",
             bridgeHotOkFormat = "「{0}」已启用，将在下一个回合生效，无需重启。",
             bridgeEmptyPack =
-                "此包中没有可导入的口上源文件，游戏内容没有改变。口上源文件需要放在包的 files/ 目录中；图片、音频等素材请使用素材导入功能。",
+                "此包中没有可导入的口上源文件，游戏内容没有改变。口上源文件放在包的 files/ 目录中；图片、音频等素材请用素材导入。",
             bridgeNotFound = "本机市场库中已找不到此内容，可能刚刚已被卸载。本次没有进行任何操作。",
             bridgeFailedFormat = "「{0}」导入游戏失败：{1}",
             bridgeLedgerFailed =
-                "内容已导入游戏，但导入记录保存失败。文件已放入 mods/rt2，重新启动游戏后生效。下次再次导入时，应用会将它视为首次导入。",
+                "内容已导入游戏（mods/rt2），但导入记录保存失败。重新启动游戏后生效；下次再次导入时，应用会将它视为首次导入。",
             workshopTitle = "创意工坊",
             workshopBrowseTab = "浏览",
             workshopLibraryTab = "我的库",
@@ -542,9 +534,8 @@ data class MarketCopy(
             workshopSortSize = "体积",
             filterDownloaded = "已下载",
             workshopEmptySearchFormat = "没有找到与「{0}」匹配的内容。",
-            workshopEntrySummaryFormat = "共 {0} 个包 · 已安装 {1} 个 · 占用空间 {2}",
             workshopPendingFormat = "有 {0} 个包等待启用",
-            workshopGamePending = "已下载到本机，但尚未在游戏中启用",
+            workshopGamePending = "待启用",
             workshopGameActive = "已启用",
             workshopClearSearch = "清空搜索",
             workshopClearFilters = "清空筛选",
@@ -556,7 +547,6 @@ data class MarketCopy(
             lang = SettingsLanguage.EN,
             cardTitle = "Market",
             cardOpenButton = "Open market",
-            subtitle = "Browse kojo / dict / template / mod packs and official asset packs from the registry: regular packs go into the local library, asset packs are imported into the game",
             closeButton = "Close",
             pullButton = "Fetch list",
             publishButton = "Publish",
@@ -642,9 +632,7 @@ data class MarketCopy(
             rejectUnknownFormat = "An unrecognized error occurred ({0}): nothing was touched",
             rejectNoteFormat = "\"{0}\" was not installed: {1}",
             uninstallConfirmTitleFormat = "Uninstall \"{0}\"?",
-            uninstallConfirmBody =
-                "This removes the pack from the local market library. " +
-                "Nothing changes until you tap Uninstall.",
+            uninstallConfirmBody = "This removes the pack from the local market library.",
             uninstallConfirmOk = "Uninstall",
             uninstallConfirmCancel = "Cancel",
             uninstallRunningFormat = "Uninstalling \"{0}\"...",
@@ -657,17 +645,16 @@ data class MarketCopy(
             sweepButton = "Clean up old versions",
             sweepBusy = "Cleaning up old versions in the library...",
             sweepDoneFormat = "Cleaned up {0} old versions",
-            sweepNothing = "No old versions to clean up (every pack is already at its newest version)",
+            sweepNothing = "No old versions to clean up",
             sweepFailedFormat = "Cleanup failed: {0}",
             installedTitle = "Installed",
             installedCountFormat = "{0} packs, {1} in use",
             installedEmptyTitle = "No packs installed yet",
-            installedEmptyHint = "Pick one above and tap Download; finished packs will appear here",
             installedSourceContainer = "archive",
             installedSourceFolder = "local folder",
             installedDigestFormat = "Content digest (first 8): {0}",
-            installedGameEffective = "Live in game",
-            installedGameNotEffective = "Not live in game",
+            installedGameEffective = "Enabled",
+            installedGameNotEffective = "Not enabled",
             indexLoading = "Reading the local list...",
             statusAbsent = "No local pack list yet: tap Fetch list above to sync from the registry",
             statusInvalidFormat =
@@ -682,18 +669,16 @@ data class MarketCopy(
                 "The registry list cannot be read right now and the local copy is unusable " +
                 "too; tap Fetch list to overwrite it with the registry copy",
             droppedNoticeFormat =
-                "{0} broken or conflicting entries in the list are not shown and cannot be installed " +
-                "(a registry-side problem, not yours)",
+                "{0} broken or conflicting entries in the list are not shown and cannot be installed",
             coverIgnoredFormat =
-                "{0} packs have an invalid cover link and are listed without one " +
-                "(the packs themselves are fine)",
+                "{0} packs have an invalid cover link and are listed without one",
             syncTimeFormat = "Last synced {0}",
             noDataTime = "No sync time yet",
             readFailedFormat = "Reading the list failed: {0}",
             endpointTitle = "List source",
             endpointIntro =
                 "The official registry address is used by default; you can point it to your own " +
-                "(GitHub hosts only). Save with an empty box to restore the default.",
+                "(GitHub hosts only)",
             endpointSave = "Save",
             endpointReset = "Restore default",
             endpointStatusDefault = "Using the default address",
@@ -710,22 +695,21 @@ data class MarketCopy(
                 "Another import is writing the game right now, so \"{0}\" was not " +
                 "installed this time. Try again in a moment.",
             bridgeOkFormat =
-                "Installed into the game ({0}): the content is in mods/rt2 and " +
-                "takes effect after restarting the game",
+                "Installed into the game ({0}, in mods/rt2): takes effect after restarting the game",
             bridgeHotOkFormat =
                 "Enabled ({0}): active from the next turn, no restart needed",
             bridgeEmptyPack =
                 "This pack has no importable kojo source files, so the game content was not " +
                 "changed: kojo sources go in the pack's files/ directory; for images, audio and " +
-                "other assets, use asset import instead",
+                "other assets, use asset import",
             bridgeNotFound =
                 "This pack is no longer in the local market library (probably just " +
                 "uninstalled), nothing was touched",
             bridgeFailedFormat = "\"{0}\" was not installed into the game: {1}",
             bridgeLedgerFailed =
-                "Installed into the game, but the import ledger was not updated: the new " +
-                "content is in mods/rt2 and takes effect after restarting the game " +
-                "(re-importing the same pack later will run as a first-time import)",
+                "Installed into the game (mods/rt2), but the import ledger was not updated: " +
+                "takes effect after restarting the game (re-importing the same pack later will " +
+                "run as a first-time import)",
             workshopTitle = "Workshop",
             workshopBrowseTab = "Browse",
             workshopLibraryTab = "Library",
@@ -737,9 +721,8 @@ data class MarketCopy(
             workshopSortSize = "Size",
             filterDownloaded = "Downloaded",
             workshopEmptySearchFormat = "No packs match “{0}”",
-            workshopEntrySummaryFormat = "{0} packs · {1} installed · {2} used",
             workshopPendingFormat = "{0} to enable",
-            workshopGamePending = "In your library, not enabled in the game yet",
+            workshopGamePending = "Not enabled yet",
             workshopGameActive = "Enabled",
             workshopClearSearch = "Clear search",
             workshopClearFilters = "Clear filters",
@@ -751,7 +734,6 @@ data class MarketCopy(
             lang = SettingsLanguage.JA,
             cardTitle = "マーケット",
             cardOpenButton = "マーケットを開く",
-            subtitle = "登録の口上パック / 辞書パック / テンプレートパック / Mod パックと公式リソースパックを見ます。通常パックは端末の庫へ、リソースパックはゲームへ直接導入します",
             closeButton = "閉じる",
             pullButton = "一覧を取得",
             publishButton = "公開する",
@@ -826,7 +808,7 @@ data class MarketCopy(
             rejectUnknownFormat = "認識できないエラーが発生しました（{0}）：端末側はそのままです",
             rejectNoteFormat = "「{0}」をインストールできませんでした：{1}",
             uninstallConfirmTitleFormat = "「{0}」をアンインストールしますか？",
-            uninstallConfirmBody = "このパックをマーケット庫から削除します。「アンインストール」を押すまで何も変わりません。",
+            uninstallConfirmBody = "このパックをマーケット庫から削除します。",
             uninstallConfirmOk = "アンインストール",
             uninstallConfirmCancel = "キャンセル",
             uninstallRunningFormat = "「{0}」をアンインストールしています…",
@@ -837,17 +819,16 @@ data class MarketCopy(
             sweepButton = "旧バージョンを削除",
             sweepBusy = "ライブラリの旧バージョンを削除しています…",
             sweepDoneFormat = "旧バージョンを {0} 件削除しました",
-            sweepNothing = "削除する旧バージョンはありません（どのパックも最新版のままです）",
+            sweepNothing = "削除する旧バージョンはありません",
             sweepFailedFormat = "削除に失敗しました：{0}",
             installedTitle = "インストール済み",
             installedCountFormat = "{0} 件 · 使用 {1}",
             installedEmptyTitle = "インストール済みのパックはまだありません",
-            installedEmptyHint = "上で一つ選んで「ダウンロード」を押すと、ここに並びます",
             installedSourceContainer = "アーカイブ",
             installedSourceFolder = "端末フォルダ",
             installedDigestFormat = "内容照合コード上位 8 桁：{0}",
-            installedGameEffective = "ゲームに反映済み",
-            installedGameNotEffective = "ゲームには未反映",
+            installedGameEffective = "有効",
+            installedGameNotEffective = "無効",
             indexLoading = "端末の一覧を読み込んでいます…",
             statusAbsent = "端末にパック一覧がまだありません：上の「一覧を取得」で登録と同期してください",
             statusInvalidFormat = "パック一覧を読み出せません（{0}）：「一覧を取得」で登録のものに置き換えてください",
@@ -855,13 +836,13 @@ data class MarketCopy(
             pullOkFormat = "登録の一覧を取得しました（{0} パック）",
             pullCachedNote = "一覧は端末に最近取得したもののままです（自動更新の有効期内で、今回は通信していません）",
             pullInvalidNote = "登録の一覧は今読み出せません：端末のこの一覧も使えないので、「一覧を取得」で登録のコピーで上書きしてください",
-            droppedNoticeFormat = "一覧に {0} 件の破損または競合する項目があり、表示もインストールもしていません（登録側の問題で、端末のファイルが壊れているわけではありません）",
-            coverIgnoredFormat = "{0} 個のパックのカバー リンクが不正のため、カバーなしで表示しています（パック自体は問題ありません）",
+            droppedNoticeFormat = "一覧に {0} 件の破損または競合する項目があり、表示もインストールもしていません",
+            coverIgnoredFormat = "{0} 個のパックのカバー リンクが不正のため、カバーなしで表示しています",
             syncTimeFormat = "前回同期 {0}",
             noDataTime = "まだ同期の記録がありません",
             readFailedFormat = "一覧の読み取りに失敗しました：{0}",
             endpointTitle = "一覧の取得元",
-            endpointIntro = "既定では公式の取得元アドレスを使います。自前のアドレスにも変えられます（GitHub 系のみ）。空で保存すると既定に戻ります。",
+            endpointIntro = "既定では公式の取得元アドレスを使います。自前のアドレスにも変えられます（GitHub 系のみ）。",
             endpointSave = "保存する",
             endpointReset = "既定に戻す",
             endpointStatusDefault = "既定のアドレスを使用中",
@@ -877,16 +858,15 @@ data class MarketCopy(
             bridgeRejectedRt2BusyFormat =
                 "別のインポートがゲームへ書き込み中のため、今回は「{0}」を導入していません。" +
                 "少し待ってからもう一度お試しください。",
-            bridgeOkFormat = "ゲームへ導入しました（{0}）：内容は mods/rt2 に入っています、ゲーム再起動で有効になります",
+            bridgeOkFormat = "ゲームへ導入しました（{0}、mods/rt2）：ゲーム再起動で有効になります",
             bridgeHotOkFormat = "有効化しました（{0}）：次のターンから反映されます、再起動は不要です",
             bridgeEmptyPack =
                 "このパックには導入できる口上ソースがありません、ゲームの内容は変わっていません：" +
-                "口上ソースはパックの files/ ディレクトリに置いてください。画像や音声などの素材は" +
-                "素材のインポートをお使いください",
+                "口上ソースはパックの files/ ディレクトリに置いてください；画像・音声などの素材は素材インポートをお使いください",
             bridgeNotFound = "このパックはもう端末のマーケット庫にありません（アンインストールされた可能性が高いです）、何も変わっていません",
             bridgeFailedFormat = "「{0}」をゲームへ導入できませんでした：{1}",
             bridgeLedgerFailed =
-                "ゲームへは導入しましたが、導入台帳に記録できませんでした：新しい内容は mods/rt2 にあり、" +
+                "ゲームへは導入しました（mods/rt2）が、導入台帳に記録できませんでした：" +
                 "ゲーム再起動で有効になります（同じパックを再導入するときは初回導入として扱われます）",
             workshopTitle = "ワークショップ",
             workshopBrowseTab = "見る",
@@ -899,9 +879,8 @@ data class MarketCopy(
             workshopSortSize = "サイズ",
             filterDownloaded = "ダウンロード済み",
             workshopEmptySearchFormat = "「{0}」に一致するパックはありません",
-            workshopEntrySummaryFormat = "{0} パック · 導入済み {1} · 使用 {2}",
             workshopPendingFormat = "有効化待ち {0}",
-            workshopGamePending = "端末にダウンロード済みですが、ゲームではまだ有効化されていません",
+            workshopGamePending = "未有効",
             workshopGameActive = "有効",
             workshopClearSearch = "検索をクリア",
             workshopClearFilters = "絞り込みを解除",

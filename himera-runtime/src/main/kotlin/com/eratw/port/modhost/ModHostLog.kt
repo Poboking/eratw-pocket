@@ -7,7 +7,7 @@ import java.util.logging.Logger
  * 纯 JVM 的 Mod 领域日志门面（Wave 2A 下沉）。
  *
  * 为什么需要它：Mod 领域的诊断 / 导入 / 卸载代码原先直接调 `android.util.Log`，而这些文件
- * 正在（或将要）下沉到纯 JVM 的 `:himera-runtime` —— 该模块铁律 4 禁止任何 android 包 import。
+ * 正在（或将要）下沉到纯 JVM 的 `:mod-runtime` —— 该模块铁律 4 禁止任何 android 包 import。
  * 于是把「往哪儿写」收敛成一个可注入的出口，领域代码只认本门面。
  *
  * 分层口径：

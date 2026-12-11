@@ -1,6 +1,8 @@
 package com.eratw.port.android.hybrid
 
+import com.eratw.port.android.UriNames
 import com.eratw.port.core.patch.ScreenManifestRef
+import com.eratw.port.platform.storage.ModStore
 import com.eratw.port.render.api.PackageScreenManifest
 import com.eratw.port.render.api.ScreenDeclValidator
 import com.eratw.port.render.api.ScreenManifestCodec
@@ -133,11 +135,24 @@ object ScreenManifestLoader {
         return validateSidecar(stamped, source)
     }
 
-    /** 字节闸：读取失败与摘要不符。 */
+    /**
+     * 字节闸：超上限、读取失败与摘要不符。
+     *
+     * 有界读（F-E-05）：侧车是第三方 mod 包成员，读取口额度复用 [ModStore.MAX_MOD_BYTES]
+     * （64 MiB，导入包压缩后读取闸，ModStore.kt:268）；先 [File.length] 预检再流式有界读，
+     * 超限 fail-closed 拒载，不把整份侧车吸进堆（sha256 闸在读之后，不能让读入阶段先 OOM）。
+     */
     private fun readSidecar(file: File, source: ScreenManifestSource): ByteArray {
-        val bytes = runCatching { file.readBytes() }.getOrElse { failure ->
-            throw ManifestRejected("侧车读取失败：" + failure.message, failure)
+        if (file.length() > MAX_SCREEN_SIDECAR_BYTES) {
+            throw ManifestRejected(
+                "侧车过大：${file.length()} 字节，超过读取上限 $MAX_SCREEN_SIDECAR_BYTES 字节",
+            )
         }
+        val bytes = runCatching {
+            file.inputStream().use { input -> UriNames.readBoundedBytes(input, MAX_SCREEN_SIDECAR_BYTES) }
+        }.getOrElse { failure ->
+            throw ManifestRejected("侧车读取失败：" + failure.message, failure)
+        } ?: throw ManifestRejected("侧车超过读取上限 $MAX_SCREEN_SIDECAR_BYTES 字节")
         val actual = sha256(bytes)
         if (actual != source.ref.sha256) {
             throw ManifestRejected("sha256 不符（期望 " + source.ref.sha256 + "，实际 " + actual + "）")
@@ -197,4 +212,7 @@ object ScreenManifestLoader {
     private const val BYTE_MASK: Int = 0xFF
     private const val HIGH_NIBBLE_SHIFT: Int = 4
     private const val LOW_NIBBLE_MASK: Int = 0x0F
+
+    /** 屏声明侧车读取上限：复用 mod 包读取口额度 [ModStore.MAX_MOD_BYTES]（见 [readSidecar]）。 */
+    private const val MAX_SCREEN_SIDECAR_BYTES: Long = ModStore.MAX_MOD_BYTES
 }

@@ -81,13 +81,18 @@ internal class CleanReport(
  * 语义边界：
  * - 全部成员按表顺序逐件清扫，**单件失败不影响后续件**，失败件在原位保留并在 [CleanReport.failed] 精确点名；
  * - 每个动作留一条 `MOD_PKG_GC` 取证行（玩家零屏上提示，见 [SaveDiagnostics]）；
- * - 本对象不校验 packageId 形状：卸载路径已在调用前经 [ModEnablement.markerFile] 过闸，市场路径的 id 来自台账。
+ * - [clean] 入口统一校验 packageId 形状（[ModEnablement.isValidPackageId]）：非法 id 不拼路径、不碰盘，
+ *   直接折成 [CleanReport.failed]（纵深防御，不依赖每个调用方记得先过闸）；合法 id 的既有清扫路径不变。
+ *   卸载路径另在 [ModManageUninstall] 经 `markerFile` 先抛 IAE，市场路径的 id 来自台账，均为上游第二道。
  */
 internal object ModPackageCleaner {
 
     private const val DIAG_TAG: String = "MOD_PKG_GC"
     private const val MEDIA_HOOK_LABEL: String = "媒体面"
     private const val CODE_HOOK_LABEL: String = "代码产物面"
+
+    /** 非法 packageId 进 [CleanReport.failed] 的哨兵名（不是盘上成员，仅作失败点名）。 */
+    private const val INVALID_PACKAGE_ID_MEMBER: String = "packageId"
 
     /** 14 类成员的唯一清单（顺序 = 清扫顺序）。 */
     val MEMBER_TABLE: List<PackageMemberSpec> = listOf(
@@ -173,8 +178,21 @@ internal object ModPackageCleaner {
      *
      * 不抛异常（磁盘 IO 失败折进 [CleanReport.failed]）：调用方都是崩溃/卸载收尾路径，
      * 那里再抛只会把「没删净」变成「界面崩了」。
+     *
+     * packageId 形状在入口先验（F-G-07）：非法 id（`../`、绝对路径、分隔符、控制字符等）
+     * 绝不参与 `File(rt2Dir, …)` 拼接，直接返回带 [INVALID_PACKAGE_ID_MEMBER] 失败点名的报告，
+     * 不删任何文件；调用方按既有 `failed`/`firstFailure` 口径判失败。
      */
     fun clean(rt2Dir: File, request: CleanRequest): CleanReport {
+        if (!ModEnablement.isValidPackageId(request.packageId)) {
+            val recorder = Recorder()
+            recorder.failed.add(INVALID_PACKAGE_ID_MEMBER)
+            note(
+                INVALID_PACKAGE_ID_MEMBER,
+                "非法 packageId，拒绝清扫（不拼路径、不碰盘）：${request.packageId}",
+            )
+            return CleanReport(recorder.removed, recorder.failed, recorder.absent, recorder.hooksFailed)
+        }
         val recorder = Recorder()
         sweepTable(rt2Dir, request, recorder)
         if (PackageMember.RUNTIME_TRUSTED in request.members) sweepRuntimeTrust(rt2Dir, request, recorder)

@@ -308,6 +308,42 @@ object UpdateDownloadPlan {
     // ------------------------------------------------------------------
 
     /**
+     * 整包通道这一趟的选件读数：下的**是哪一件** + 是不是补丁档。
+     *
+     * 判定在 [UpdatePolicy.apkPatchUsable]（本类只装配），因为它的四个输入里有两个来自设备
+     * 实况：本机 versionCode 与「盘上产物在位」。后者复用 [LoadPipeline.artifactsOnDiskIn]
+     * 这唯一一份清点口径 —— 补丁包零随包数据条目，盘上没有产物时它装上去就是首启失败屏。
+     *
+     * [viaPatch] 只喂日志与屏上文案：**不参与任何下载/安装决定**（下哪一件已经由 [artifact]
+     * 定死）。把它单列出来，是因为「补丁静默不生效」与「差量静默失效」是同一类最难发现的病：
+     * 每次都成功、只有流量账单知道走了哪一档。
+     */
+    class ApkSelection(
+        val artifact: Artifact,
+        val viaPatch: Boolean,
+    )
+
+    /**
+     * 整包通道选件：补丁可用 ⇒ 补丁，否则 ⇒ 清单的整包；清单没有 apk 组 ⇒ null。
+     *
+     * 回落的字节来源恒为清单的 `apk-file`（与 `apk-version-code` 同版，发布侧 aapt2 硬校验），
+     * 所以「补丁装不上就下整包」不会出现版本号不前进的死循环。
+     */
+    fun selectApkArtifact(
+        info: UpdateInfo,
+        currentVersionCode: Long,
+        artifactsOnDisk: Boolean,
+    ): ApkSelection? {
+        val apk = info.apk ?: return null
+        val patch = info.apkPatch
+        val viaPatch = UpdatePolicy.apkPatchUsable(
+            patch, currentVersionCode, artifactsOnDisk, apk.artifact.sizeBytes,
+        )
+        val artifact = if (viaPatch && patch != null) patch.artifact else apk.artifact
+        return ApkSelection(artifact, viaPatch)
+    }
+
+    /**
      * 数据通道这一趟的选件读数：**下哪一件** + **算哪一档**。
      *
      * 两条判定都直接吃 core 的四参形（[UpdatePolicy.dataArtifactFor] /

@@ -8,7 +8,7 @@ import com.eratw.port.modhost.ModHostLog
  * 搬在一起是为了让这两条不变量只有一处可改。
  *
  * 可见性口径：`failed` 是 [ModImportController] 的 internal 扩展；`packageIdFor` 也是扩展，
- * 但**身份派生的实现**在 E3 语义去重时下沉到 :himera-runtime 的 [ModPackageIds]——本扩展只是让
+ * 但**身份派生的实现**在 E3 语义去重时下沉到 :mod-runtime 的 [ModPackageIds]——本扩展只是让
  * 导入主链的调用点保持 `packageIdFor(...)` 原样的薄委托，不许在这里再写摘要逻辑。
  */
 

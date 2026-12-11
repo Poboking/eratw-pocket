@@ -26,6 +26,10 @@ import java.io.IOException
  * 健康度降序 → 无记录默认序；先例 = core-vm `UpdatePolicy.mirrorOrderWithHealth`，只借
  * 语义不 import），取数器只收有序列表。install 的容器下载主机不参与健康度（只管 index 端点）。
  *
+ * 失败面上屏的句子只由本层组装：逐端点原话是取证材料（英文异常 + 双写 URL），
+ * 玩家面拿 [MarketFetchProblemText] 折过的短句，原话走 [MarketRefreshOutcome.Stale.detail]
+ * 进日志——照「detail 只进日志、不上屏」的既有纪律。
+ *
  * 线程口径：所有方法阻塞调用线程；install/uninstall 走同一把监视器锁单飞互斥
  * （CONTRACT §2.6），refresh 的镜像写用临时文件 + rename 原子落盘。
  */
@@ -37,6 +41,16 @@ open class MarketServiceImpl(
     private val installer: MarketInstaller = MarketInstaller(store, verifier, fetcher),
     /** 时钟缝（可测路径不直呼 System.currentTimeMillis）：缺省挂系统钟，定向单测注入假钟。 */
     private val clock: () -> Long = { System.currentTimeMillis() },
+    /**
+     * 随包索引（bootstrap）：`{ 索引原文 }` = APK 内置的那份市场清单，缺省没有。
+     *
+     * 为什么要有：盘上还没镜像的**首启**（新装机、清过数据）是全链唯一无网可用的时刻——
+     * 两条候选都不可达时，面板此前只能是一张空表加一句失败。垫一份出厂清单，玩家至少
+     * 看得到有哪些包；它只是地板，任何一次真实回源成功都会原地覆盖。
+     *
+     * 只在 [indexState] 首次读盘遇到缺席时才取（构造零 IO 的口径不破）。
+     */
+    private val bootstrapIndex: (() -> String?)? = null,
 ) : MarketService {
 
     /** 装卸单飞锁（双线程并发 install/uninstall 必须串行化，测试断言）。 */
@@ -45,17 +59,50 @@ open class MarketServiceImpl(
     /** 盘上四件套读写层（镜像 / 取数时刻 / 端点覆盖 / 端点健康度）。 */
     private val disk = Persistence(marketRoot, verifier)
 
+    /** 随包索引的落盘闸（首启并发读盘时只垫一次，别两条线程各写一遍）。 */
+    private val bootstrapLock = Object()
+
     /** 最近一次索引三态的内存缓存（读盘惰性种子；刷新成功/校验拒后原地更新）。 */
     @Volatile
     private var stateCache: MarketIndexState? = null
 
-    override fun indexState(): MarketIndexState = stateCache ?: disk.readMirrorState().also { stateCache = it }
+    override fun indexState(): MarketIndexState = stateCache ?: synchronized(bootstrapLock) {
+        stateCache ?: run {
+            val state = disk.readMirrorState()
+            val next = if (state is MarketIndexState.Absent && seedFromBootstrap()) {
+                disk.readMirrorState()
+            } else {
+                state
+            }
+            stateCache = next
+            next
+        }
+    }
+
+    /**
+     * TTL 判定（回源窗口）：有取数时刻、时刻不是「未来」（坏钟）、且落在窗口内才算新鲜。
+     * 抽成一条是为把三件事摆在一起：少了任一件，缓存就可能被永久钉死或每开一次面板都打网。
+     */
+    private fun indexFresh(fetchedAt: Long?, now: Long): Boolean =
+        fetchedAt != null && fetchedAt <= now && now - fetchedAt < MarketContract.INDEX_TTL_MS
+
+    /**
+     * 用随包索引垫底：只垫**缺席**，不垫 Invalid（盘上已有坏文件属于现场，别拿出厂值盖掉
+     * 取证材料），也不写 `fetched-at`——没回过源就没有取数时刻，TTL 因此不生效，
+     * 第一次非 force 刷新仍会去网上问一句。
+     */
+    private fun seedFromBootstrap(): Boolean {
+        val text = bootstrapIndex?.invoke() ?: return false
+        return runCatching { disk.seedMirrorIfAbsent(text) }.getOrDefault(false)
+    }
 
     override fun refreshIndex(force: Boolean): MarketRefreshOutcome {
         val fetchedAt = disk.readFetchedAtMs()
         val now = clock()
         // TTL 窗口内不回源（service.ts:477-481：开一次面板打一次 1.6 KB 也是打，但每次点开都打没必要）
-        if (!force && fetchedAt != null && now - fetchedAt < MarketContract.INDEX_TTL_MS) {
+        // 取数时刻在「未来」= 时钟被改过（玩家调时间/跨时区跳变/刷机后回拨）：差值为负会让
+        // TTL 永久命中、缓存被钉死，这时**当它过期**照常回源，别拿坏钟当永不过期的凭据。
+        if (!force && indexFresh(fetchedAt, now)) {
             val cached = indexState()
             if (cached is MarketIndexState.Ok) return MarketRefreshOutcome.Cached(cached.index)
             // 退化边：TTL 命中但盘上状态不是 Ok（镜像在写盘后被外部打坏/删除）——没有可回的
@@ -78,9 +125,11 @@ open class MarketServiceImpl(
             is MarketIndexState.Ok -> MarketRefreshOutcome.Fresh(next.index)
             is MarketIndexState.Invalid -> MarketRefreshOutcome.Stale(next.problem)
             // null = 全端点取数失败（保留旧三态）；Absent 形态 fetchAndParse 不产出（镜像只在
-            // Ok 时写），防御归并进 Stale——没有可用的新列表就没有 Fresh
+            // Ok 时写），防御归并进 Stale——没有可用的新列表就没有 Fresh。
+            // 玩家面只收短句，逐端点原话（URL + 英文异常）折进 detail 进日志。
             MarketIndexState.Absent, null -> MarketRefreshOutcome.Stale(
-                if (result.problems.isEmpty()) "取数端点都连不上" else "取数端点都连不上：" + result.problems.joinToString("；"),
+                problem = MarketFetchProblemText.summary(result.problems),
+                detail = result.problems.joinToString("；").ifEmpty { "候选序为空，一个端点都没试" },
             )
         }
     }
@@ -183,7 +232,7 @@ open class MarketServiceImpl(
 
     /** 生效端点：用户覆盖优先，否则契约默认值（默认值只住契约常量）。 */
     override fun endpoint(): String =
-        disk.readEndpointOverride()?.takeIf { it.isNotBlank() } ?: MarketContract.DEFAULT_INDEX_URL
+        disk.readEndpointOverride()?.takeIf { it.isNotBlank() } ?: MarketContract.PREFERRED_INDEX_URL
 
     /** 端点编辑唯一写入口（planEndpointEdit :40-49 同序：keep → reset → invalid → set）。 */
     override fun setEndpoint(url: String): EndpointEditResult {
@@ -258,25 +307,82 @@ private fun fetchAndParse(
  * 索引端点候选序（CONTRACT-MKM-W7 §0.2；先例 = core-vm `UpdatePolicy.mirrorOrderWithHealth`
  * :707-732，只借语义不 import）：
  *
- * 1. **覆盖端点恒第一**（[override] 非空且非默认值——用户显式意志优先于健康度，即使镜像
- *    有新章也压不过覆盖值）；
+ * 1. **覆盖端点恒第一**（[override] 非空且不等于默认端点——用户显式意志优先于健康度，
+ *    即使镜像有新章也压不过覆盖值）；
  * 2. 其余端点**有健康度记录的按 lastSuccessMs 降序在前**；
- * 3. **无记录的保持默认序**（DEFAULT 先于 MIRROR）垫后。
+ * 3. **无记录的保持默认序**（[MarketContract.DEFAULT_ENDPOINT_ORDER]：镜像先于权威源）垫后。
  *
- * 候选全集 = 覆盖值 + DEFAULT + MIRROR 按此序去重。与旧固定序（W7 已从骨架删除）的差别
- * 只有一处且有意为之：覆盖值不再顶掉 DEFAULT 位——「覆盖恒第一」要靠本函数钉，
- * 而健康度排序要求 DEFAULT/MIRROR 都在候选里才有排序可言（覆盖 = MIRROR 时自然退化为
- * MIRROR、DEFAULT，也顺带不复现旧值的重复表项）。排序是纯内存判序：无熔断、无淘汰；
- * 健康文件里的旧键（换过覆盖端点的残留）不参与本序也不清理（裁定 4：Reset 不删健康度）。
- * lastSuccessMs 打平时 [sortedByDescending] 的稳定序保持 DEFAULT 在前（默认序兜底）。
+ * 候选全集 = 覆盖值 + 默认序两条，按此序去重。默认序按**可达性**排而非按"权威性"排：
+ * 大陆直连 `github.io` 常年被墙，把权威源放第一等于每次刷新先交一次连接失败再回退；
+ * 权威性体现在「覆盖值是最低优先级」与「镜像内容同源」上，不体现在谁先被请求。
+ * 排序是纯内存判序：无熔断、无淘汰；健康文件里的旧键（换过覆盖端点/端点常量改过之后
+ * 的残留）不参与本序也不清理（裁定 4：Reset 不删健康度）。lastSuccessMs 打平时
+ * [sortedByDescending] 的稳定序保持默认序（镜像在前）。
  */
 private fun endpointOrderWithHealth(override: String?, health: Map<String, Long>): List<String> {
-    val covered = override?.trim()?.takeIf { it.isNotEmpty() && it != MarketContract.DEFAULT_INDEX_URL }
-    val rest = LinkedHashSet(listOf(MarketContract.DEFAULT_INDEX_URL, MarketContract.MIRROR_INDEX_URL))
-    rest.remove(covered)
+    val covered = override?.trim()?.takeIf { it.isNotEmpty() && it != MarketContract.PREFERRED_INDEX_URL }
+    val rest = LinkedHashSet(MarketContract.DEFAULT_ENDPOINT_ORDER)
+    covered?.let { rest.remove(it) }
     val recorded = rest.filter { health.containsKey(it) }.sortedByDescending { health.getValue(it) }
     val unrecorded = rest.filter { !health.containsKey(it) }
     return listOfNotNull(covered) + recorded + unrecorded
+}
+
+/**
+ * 逐端点失败原话 → 玩家面短句（失败句上屏前的**唯一**组装点）。
+ *
+ * 取数层给的原话是「端点URL：请求失败 端点URL（Java 异常原文）」——URL 双写、夹着英文与
+ * 主机名，那是取证材料不是给人看的。这里只留两件事：**哪条路**（镜像／官方源／自定义源）
+ * 与**断在哪**（域名解析失败／连不上／超时／返回 404／体积超限）。原话经
+ * [MarketRefreshOutcome.Stale.detail] 进日志。
+ *
+ * 判序有意如此：外层文案「请求失败 …（cause）」总是命中兜底，所以内层因必须先判；
+ * 中文与英文原话都收（JVM 与 Android 的 UnknownHostException 措辞不同）。
+ */
+internal object MarketFetchProblemText {
+
+    /** 全败收口句（端点序为空 = 一个都没试，与「都试了都挂了」分开说）。 */
+    fun summary(problems: List<String>): String =
+        if (problems.isEmpty()) "数据源都不可达" else problems.joinToString("，", transform = ::line)
+
+    /** 一条原话 → 「镜像域名解析失败」（拆不开 URL 时按整条当原因判，不丢信息）。 */
+    fun line(raw: String): String {
+        val cut = raw.indexOf(SEPARATOR)
+        val url = if (cut > 0) raw.substring(0, cut).trim() else ""
+        val message = if (cut > 0) raw.substring(cut + 1).trim() else raw
+        return source(url) + reason(message)
+    }
+
+    /** 端点 → 玩家认得的名字（不说「第一个/第二个」：候选序会随健康度变）。 */
+    private fun source(url: String): String = when (url) {
+        MarketContract.MIRROR_INDEX_URL -> "镜像"
+        MarketContract.AUTHORITY_INDEX_URL -> "官方源"
+        else -> "自定义源"
+    }
+
+    /** 异常原文 → 封闭原因（不认识的措辞一律「取数失败」，不把原话漏给玩家）。 */
+    private fun reason(message: String): String {
+        HTTP_STATUS.find(message)?.let { return "返回 ${it.groupValues[1]}" }
+        return when {
+            message.hits("Unable to resolve host", "No address associated with hostname") -> "域名解析失败"
+            message.hits("timed out", "超时") -> "超时"
+            message.hits("Failed to connect", "Connection refused", "Network is unreachable", "建立连接失败") -> "连不上"
+            message.hits("超过上限") -> "体积超限"
+            message.hits("不是索引") -> "被劫持（返回的是门户页）"
+            message.hits("不是 UTF-8") -> "内容不是 UTF-8"
+            message.hits("不在平台放行列表", "协议不是 https") -> "地址被拒"
+            else -> "取数失败"
+        }
+    }
+
+    /** 多个候选措辞命中任一即算（一份表，别写成一串 `||` 的意面）。 */
+    private fun String.hits(vararg needles: String): Boolean = needles.any { contains(it) }
+
+    /** 取数层的状态码拒因原话：`HTTP 状态非 2xx：404（…）`。 */
+    private val HTTP_STATUS = Regex("""HTTP 状态非 2xx：(\d{3})""")
+
+    /** 取数层拼「端点：原因」用的全角冒号（URL 里不可能出现）。 */
+    private const val SEPARATOR = '：'
 }
 
 /** 健康行解析：`url<TAB>毫秒`；缺 TAB、url 空、毫秒读不出 = null（跳过该行）。 */
@@ -320,6 +426,17 @@ private class Persistence(
     }
 
     fun writeMirror(text: String) = writeTextAtomic(mirrorFile, text)
+
+    /**
+     * 随包索引垫底（[MarketServiceImpl.seedFromBootstrap] 的落盘半边）：盘上已有镜像 = 不碰；
+     * 出厂文本过不了 [MarketVerifier.parseIndex] = 不写（垫一份坏清单比空表更坏：面板会拿它
+     * 当「有数据」，社区里的包却下不下来）。写的是原文，取数时刻一概不写。
+     */
+    fun seedMirrorIfAbsent(text: String): Boolean {
+        val usable = !mirrorFile.exists() && verifier.parseIndex(text, 0L) is MarketParseResult.Ok
+        if (usable) writeMirror(text)
+        return usable
+    }
 
     fun readFetchedAtMs(): Long? = readText(fetchedAtFile)?.trim()?.toLongOrNull()
 

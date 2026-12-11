@@ -7,11 +7,25 @@ import com.eratw.port.android.ModImportFailureKind
 import com.eratw.port.android.ModImportOutcome
 import com.eratw.port.android.ModPackageCleaner
 import com.eratw.port.android.ModPackageInventory
+import com.eratw.port.android.ModEnablement
 import com.eratw.port.android.ModRuntimeAssembly
+import com.eratw.port.android.ModRt2WriteGate
 import com.eratw.port.android.PickedModFile
+import com.eratw.port.android.RT2_WRITE_GATE
+import com.eratw.port.modhost.ModHostLog
 import com.eratw.port.platform.storage.ModStore
 import java.io.File
 import java.io.IOException
+
+/**
+ * 桥内写闸忙态的封闭诊断原话（不直接上屏）：[MarketGameBridge.importInstalled] /
+ * [MarketGameBridge.syncUninstalled] 的 onBusy 折成带此标记的失败结果，宿主据此改取
+ * 既有三语忙拒短语（MarketBridgeUi.bridgeRejectedRt2Busy）。
+ */
+internal const val MARKET_RT2_BUSY_PROBLEM: String = "mods/rt2 正被其他导入占用，请稍后重试"
+
+/** 市场删除入口 packageId 白名单：字母数字开头，仅含 `[A-Za-z0-9._-]`（F-H-05）。 */
+private val MARKET_PACKAGE_ID_REGEX = Regex("[A-Za-z0-9][A-Za-z0-9._-]*")
 
 /**
  * 「市场已装包 → 装进游戏」的接线桥（CONTRACT-MKM-W2 §0，MKM-W2 波 mkm-wire lane）。
@@ -73,8 +87,20 @@ class MarketGameBridge(
     private val verifier: MarketVerifier,
 ) {
 
+    private companion object {
+        private const val TAG = "MarketGameBridge"
+    }
+
     /** 导入台账（桥独占文件；文件名常量单源在 [MarketImportsLedger.FILE_NAME]）。 */
     private val ledger = MarketImportsLedger(File(marketRoot, MarketImportsLedger.FILE_NAME))
+
+    /**
+     * 市场桥两个写方法（[importInstalled] / [syncUninstalled]）共用的写闸形状（F-H-01）：
+     * 抢到闸才跑 [block]，抢不到跑 [onBusy]。MARKET_BRIDGE 写者在本文件只此一处字面调用，
+     * 与 ModRt2WriteWiringTest「每个 Writer 一个接线点」的结构闸对齐（铁律 11：闸形状单源）。
+     */
+    private fun <T> runMarketBridgeGate(onBusy: () -> T, block: () -> T): T =
+        RT2_WRITE_GATE.withWriter(ModRt2WriteGate.Writer.MARKET_BRIDGE, onBusy, block)
 
     /**
      * 把一个市场已装包装进游戏（见类 KDoc 流程）。幂等性：同版本原地替换；换版本 =
@@ -84,23 +110,39 @@ class MarketGameBridge(
      * `files/` 树带编译产物两件套，跳过编译链直接落 `mods/rt2`），旧三 kind 走既有源态
      * 编译链，路径互斥按 kind 分流。
      */
-    fun importInstalled(pack: InstalledPack, modRuntimeEnabled: Boolean): MarketBridgeOutcome {
+    fun importInstalled(pack: InstalledPack, modRuntimeEnabled: Boolean): MarketBridgeOutcome =
+        // 写闸收敛进桥方法本身（F-H-01，铁律 11）：自动更新链、手动桥装等所有调用点自动受保护，
+        // 不再靠宿主外层 withWriterAsync 逐点记得加（闸非重入，外层持闸会让内层必忙）。
+        runMarketBridgeGate(
+            onBusy = {
+                MarketBridgeOutcome.ImportFailed(
+                    ModImportOutcome.Failed(ModImportFailureKind.STORAGE, MARKET_RT2_BUSY_PROBLEM),
+                )
+            },
+            block = { importInstalledInternal(pack, modRuntimeEnabled) },
+        )
+
+    private fun importInstalledInternal(pack: InstalledPack, modRuntimeEnabled: Boolean): MarketBridgeOutcome {
         // ERAFIN-C3 分流闸（guard：mod-pack 走成品包导入合同，旧三 kind 落进下方既有主体，
         // 主体与旧版逐位不变——基线里本函数的 ReturnCount 条目因此继续命中，不产生新红）。
         if (pack.kind == MarketContract.KIND_MOD) return importInstalledModPack(pack, modRuntimeEnabled)
+        return importLegacySourcePack(pack, modRuntimeEnabled)
+    }
+
+    /** 旧三 kind（源态包）装进游戏：目录定位 → 清单过滤 → 真链导入 → 簿记。 */
+    private fun importLegacySourcePack(pack: InstalledPack, modRuntimeEnabled: Boolean): MarketBridgeOutcome {
         // ① 已装目录定位：路径派生唯一真源 = MarketContract 的目录段名，不拼第二份
         //（`<marketRoot>/packs/<kind>/<id>/<version>/`，MarketStore.dirOf 的同源派生）。
         val packDir = File(File(File(File(marketRoot, MarketContract.PACKS_DIR), pack.kind), pack.id), pack.version)
-        if (!packDir.isDirectory) return MarketBridgeOutcome.NotFound
-
-        // ②③ 读清单 + 过滤（先过滤后调用）。
-        val phase = collectSources(packDir)
+        // ②③ 读清单 + 过滤（先过滤后调用）；目录缺席折成 NotFound 的 Stop，与清单/过滤停止同出口。
+        val phase = if (packDir.isDirectory) collectSources(packDir)
+        else SourcePhase.Stop(MarketBridgeOutcome.NotFound)
         if (phase is SourcePhase.Stop) return phase.outcome
         val ready = phase as SourcePhase.Ready
 
         // ④ 真链导入：失败原样透出（编译错误带文件:行），台账不写（成功才写）。
         // 覆盖名单由导入链按同名现推；包清单的可选收窄声明原样透传（null = 未声明）。
-        val detail = when (
+        val importResult = when (
             val outcome = controllerFactory(gameRoot)
                 .import(
                     ready.picked,
@@ -108,19 +150,20 @@ class MarketGameBridge(
                     declaredOverrides = ready.declaredOverrides,
                 )
         ) {
-            is ModImportOutcome.Failed -> return MarketBridgeOutcome.ImportFailed(outcome)
+            is ModImportOutcome.Failed -> MarketBridgeOutcome.ImportFailed(outcome)
             // B1 取消：市场桥不提供取消令牌（[controllerFactory] 建控制器时不传 cancellation），
             // 相位边界上根本没有会抛取消的令牌 ⇒ 本态不可达。真到了这里说明接线错了：宁可当场
             // 炸（宿主的导入线程兜底会把它上屏为内部错误），也不许折成 ImportFailed 去骗玩家
             // 「这个包坏了」——取消不是包的问题。
             is ModImportOutcome.Cancelled -> error("市场桥导入不可取消：ModImportOutcome.Cancelled 不可达")
-            is ModImportOutcome.Imported -> outcome.detail
+            is ModImportOutcome.Imported -> {
+                val newPackageId = outcome.detail.patchFileName.removeSuffix(ModPackageInventory.MODULE_EXTENSION)
+                // ⑤ 簿记失败不盖成功态：返回 LedgerFailed，否则 Ok。
+                val bookProblem = recordImport(pack, newPackageId)
+                bookProblem ?: MarketBridgeOutcome.Ok(newPackageId, outcome.detail)
+            }
         }
-        val newPackageId = detail.patchFileName.removeSuffix(ModPackageInventory.MODULE_EXTENSION)
-
-        // ⑤ 簿记失败不盖成功态：返回 LedgerFailed，否则 Ok。
-        val bookProblem = recordImport(pack, newPackageId)
-        return bookProblem ?: MarketBridgeOutcome.Ok(newPackageId, detail)
+        return importResult
     }
 
     /**
@@ -182,16 +225,21 @@ class MarketGameBridge(
      * @param id 市场包 id（与 [InstalledPack.id] 同面）。
      * @param remainingVersions 卸载后该键在市场库里的剩余版本数（0 = 末版本已卸）。
      */
-    fun syncUninstalled(kind: String, id: String, remainingVersions: Int): BridgeSyncOutcome =
-        when {
-            remainingVersions != 0 -> BridgeSyncOutcome.Kept(BridgeSyncOutcome.Cause.VersionsRemaining)
-            else ->
-                // 末版本联动主体：相位一（台账查记录）→ 相位二（删三件套）→ 相位三（清台账）。
+    fun syncUninstalled(kind: String, id: String, remainingVersions: Int): BridgeSyncOutcome {
+        // 仍有在装版本 = 纯只读判定，不碰 rt2，不必抢写闸。
+        if (remainingVersions != 0) return BridgeSyncOutcome.Kept(BridgeSyncOutcome.Cause.VersionsRemaining)
+        // 末版本联动会删 mods/rt2 产物并清台账：与 SAF 导入/重编译共用同一把非重入写闸（F-H-01）。
+        return runMarketBridgeGate(
+            onBusy = { BridgeSyncOutcome.Failed(MARKET_RT2_BUSY_PROBLEM) },
+            block = {
+                // 相位一（台账查记录）→ 相位二（删三件套）→ 相位三（清台账）。
                 when (val phase = lookupRecord(kind, id)) {
                     is SyncPhase.Record -> removeArtifacts(kind, id, phase.record)
                     is SyncPhase.Stop -> phase.outcome
                 }
-        }
+            },
+        )
+    }
 
     /** 相位一：台账查记录（读失败折 Failed；查无此键折 Kept(LedgerAbsent)，零删零写）。 */
     private fun lookupRecord(kind: String, id: String): SyncPhase = try {
@@ -333,7 +381,19 @@ class MarketGameBridge(
      * 契约落 `Kept(GamesAbsent)`（台账残留行 = §0.3 已 Bless 的安全态），但该轮仍会继续清侧车。
      */
     private fun deletePackageArtifacts(packageId: String, failurePrefix: String): ArtifactRemoval {
+        // 台账 packageId 来自市场清单/导入自述，不可信：入口先过 ASCII 包名形状闸，拒绝路径
+        // 分隔符与 `..`，从根上杜绝拼名穿越到 rt2 目录之外（F-H-05）。失败 fail-closed：
+        // 卸载路折 Problem→Failed 不清台账可重试，换包路折 LedgerFailed。
+        if (!isSafeMarketPackageId(packageId)) {
+            return ArtifactRemoval.Problem("$failurePrefix：台账 packageId 形状非法，已拒绝删除（$packageId）")
+        }
         val rt2 = ModRuntimeAssembly.manifestDirFor(gameRoot)
+        // B-8 删除前 containment + 形状闸：packageId 来自市场导入台账，篡改值（../ 穿越 / 非法字符）
+        // 不得借 ModPackageCleaner 越出 gameRoot 删盘。canonical 前缀照 ResourcePackStore 同形实现。
+        if (!isInsideGameRoot(rt2) || !ModEnablement.isValidPackageId(packageId)) {
+            ModHostLog.w(TAG, "市场换包/卸载删除被拒（越界或非法 packageId）pkg=$packageId rt2=$rt2")
+            return ArtifactRemoval.Problem("$failurePrefix：删除目标越界或包名非法，已拒绝")
+        }
         val report = ModPackageCleaner.clean(
             rt2,
             CleanRequest(
@@ -353,6 +413,22 @@ class MarketGameBridge(
         )
         return ArtifactRemoval.Done(removed)
     }
+
+    /** 归一后的目标目录是否仍落在 gameRoot 之内（canonical 前缀，防符号链接 / 异常路径）。 */
+    private fun isInsideGameRoot(target: File): Boolean {
+        val root = runCatching { gameRoot.canonicalFile }.getOrElse { gameRoot.absoluteFile }
+        val file = runCatching { target.canonicalFile }.getOrElse { target.absoluteFile }
+        val rootPath = root.path.trimEnd(File.separatorChar) + File.separatorChar
+        return file.path.startsWith(rootPath)
+    }
+
+    /**
+     * 市场删除入口的 packageId 白名单（F-H-05）：字母数字开头，仅含 `[A-Za-z0-9._-]`，
+     * 整串匹配 ⇒ 不含 `/`、`\`、`:`、空白，也不可能是 `.`/`..` 段；[ModPackageCleaner]
+     * 内部再按此名拼容器/侧车成员，路径始终落在 rt2 目录内。
+     */
+    private fun isSafeMarketPackageId(packageId: String): Boolean =
+        packageId.isNotEmpty() && MARKET_PACKAGE_ID_REGEX.matches(packageId)
 
 }
 

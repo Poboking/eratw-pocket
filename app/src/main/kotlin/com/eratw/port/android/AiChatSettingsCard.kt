@@ -84,7 +84,8 @@ internal fun AiChatSettingsCard(
 
     // 字段表来自清单（不是硬编码三个字段）：清单加字段时这里会自动多一个输入位。
     // 展示序 = 玩家操作流（选服务商 → 端点 → 模型 → 粘密钥），清单声明序只是身份序，
-    // 渲染前重排不改语义；清单新增的未认识 id 保持原序排在已认识字段之后，不丢。
+    // 渲染前重排不改语义。当前渲染 when 只支持 endpoint/model/apiKey 三支；清单新增的未认识
+    // id 暂不渲染（通用只读/可编辑兜底行待扩展配置域统一组件，见 F-app-09 台账），此处不承诺「不丢」。
     val fields = remember(plugin.id) {
         val presentOrder = listOf("endpoint", "model", "apiKey")
         NativePluginAssembly.configFieldsOf(plugin)

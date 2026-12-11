@@ -1,12 +1,11 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.code.VirtualMachine
 import com.eratw.port.core.err.CodeEE
 import com.eratw.port.core.proc.FuncMeta
 import com.eratw.port.core.proc.FunctionExitKind
 import com.eratw.port.core.proc.FunctionProbe
 import com.eratw.port.core.proc.GameSession
-import com.eratw.port.core.proc.ProcessRuntime
+import com.eratw.port.core.proc.VmIntrospection
 import com.eratw.port.core.rand.RngProbe
 import com.eratw.port.core.rand.Sfmt19937
 import com.eratw.port.core.save.FileSystemOps
@@ -16,6 +15,7 @@ import com.eratw.port.core.vars.VariableStore
 import java.io.File
 import java.nio.file.Files
 import java.time.OffsetDateTime
+import java.util.Locale
 
 /**
  * DevTools 五条**写侧/观测侧**命令（DBG5）的纯逻辑层：`set` / `cheat`（状态注入）、
@@ -296,7 +296,7 @@ object DevState {
     }
 
     /**
-     * funcStack / depth 反射快照（**只记录**）：[ProcessRuntime] 私有 `vm` → [VirtualMachine]
+     * funcStack / depth 反射快照（**只记录**）：`ProcessRuntime` 私有 `vm` → `VirtualMachine`
      * 的私有 `funcStack`（IntArray，函数下标栈）与 `depth`。与 DevToolsHost.callstack 同一套
      * 反射口径；字段改名 / 反射不可得 → 空栈 + (-1)，不阻塞快照主流程。函数下标 → key 映射
      * 走运行期 [com.eratw.port.core.proc.FunctionTable]（[ErrorReportCollector.functionNameResolver]），
@@ -304,28 +304,10 @@ object DevState {
      */
     private fun reflectFuncStack(session: GameSession): Pair<List<String>, Int> {
         val rt = session.runtime
-        val vm = try {
-            val f = ProcessRuntime::class.java.getDeclaredField("vm")
-            f.isAccessible = true
-            f.get(rt) as? VirtualMachine
-        } catch (_: Throwable) {
-            null
-        } ?: return emptyList<String>() to -1
-        val stack = try {
-            val f = VirtualMachine::class.java.getDeclaredField("funcStack")
-            f.isAccessible = true
-            f.get(vm) as? IntArray
-        } catch (_: Throwable) {
-            null
-        }
-        val depth = try {
-            val f = VirtualMachine::class.java.getDeclaredField("depth")
-            f.isAccessible = true
-            f.get(vm) as? Int
-        } catch (_: Throwable) {
-            null
-        } ?: return emptyList<String>() to -1
-        val arr = stack ?: return emptyList<String>() to depth
+        val vm = VmIntrospection.vmOf(rt) ?: return emptyList<String>() to -1
+        val frames = VmIntrospection.liveFrames(vm) ?: return emptyList<String>() to -1
+        val arr = frames.funcStack
+        val depth = frames.depth
         if (depth < 0 || depth >= arr.size) return emptyList<String>() to depth
         val resolve = ErrorReportCollector.functionNameResolver(rt)
         return (0..depth).map { resolve(arr[it]) ?: "#" + arr[it] } to depth
@@ -367,7 +349,7 @@ object DevState {
      * `log` 纯逻辑，三形态：
      *
      * - `log --tags event,rng[,var] [--watch N1,N2] [--max N]`：挂观察口开记。三个挂点全部
-     *   走 core 侧可空观察口（缺省 null = 零行为）：`event` = [ProcessRuntime.functionProbe]
+     *   走 core 侧可空观察口（缺省 null = 零行为）：`event` = `ProcessRuntime.functionProbe`
      *   （函数进出）、`rng` = 会话 RNG（Sfmt19937）的 `drawProbe`（每次出号）、`var` =
      *   [VariableStore.writeProbe]（watch 名单命中的写入，入口/校验前回调，old 由记录器
      *   回读、new = 请求值）。与桌面 CmdLog 的差异：桌面只包装一次性 call（VM 线程内
@@ -394,7 +376,7 @@ object DevState {
             when (toks[i]) {
                 "--tags" -> {
                     tags = toks.getOrNull(i + 1)?.split(',')
-                        ?.map { it.trim().lowercase() }?.filter { it.isNotEmpty() }?.toSet()
+                        ?.map { it.trim().lowercase(Locale.ROOT) }?.filter { it.isNotEmpty() }?.toSet()
                         ?: return "--tags 需要实参（event,rng,var）"
                     i++
                 }
@@ -498,7 +480,7 @@ object DevState {
      */
     internal fun cheatPure(session: GameSession, devDir: File, arg: String): String {
         val toks = arg.split(Regex("\\s+")).filter { it.isNotBlank() }
-        val recipe = toks.firstOrNull()?.lowercase()
+        val recipe = toks.firstOrNull()?.lowercase(Locale.ROOT)
             ?: return "用法: cheat money <N> | cheat day <N> | cheat raw <名字>[i]=<值>"
         return when (recipe) {
             "money" -> {
@@ -536,7 +518,7 @@ object DevState {
         rhs: String,
     ): String {
         val store = session.store
-        val uName = name.uppercase()
+        val uName = name.uppercase(Locale.ROOT)
         val old = readAny(store, uName, indices)
         val parsed = parseValue(rhs)
         if (parsed == null) return "值解析失败: $rhs（整数，或首尾成对的双引号字符串）"
@@ -722,7 +704,7 @@ internal class DevLogRecorder(
     init {
         for (n in watch) {
             watchSet.add(n)
-            watchSet.add(n.uppercase())
+            watchSet.add(n.uppercase(Locale.ROOT))
         }
     }
 

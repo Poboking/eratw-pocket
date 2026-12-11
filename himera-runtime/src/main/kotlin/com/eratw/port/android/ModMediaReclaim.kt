@@ -4,6 +4,7 @@ import com.eratw.port.core.save.SaveDiagnostics
 import com.eratw.port.modhost.ModHostLog
 import com.eratw.port.platform.storage.ModStore
 import java.io.File
+import java.io.IOException
 
 /**
  * 旁挂媒体资源面（ADR-014 S4 写入 / S5 回收）的**删除侧唯一实现**：`<packageId>.media` 清单
@@ -80,7 +81,8 @@ object ModMediaReclaim {
 
     /** 只读首行 `RT2MEDIA/1 dir=<dir>`（跨包同目录认领判据；坏清单只要首行合法也照认，保守）。 */
     private val declaredDirOf: (File) -> String? = { manifest ->
-        runCatching { manifest.readLines(Charsets.UTF_8).firstOrNull() }.getOrNull()
+        // F-M-06：首行只读走流式 useLines，避免 readLines 把整份清单读进堆（超大侧车 OOM 面）。
+        runCatching { manifest.useLines(Charsets.UTF_8) { it.firstOrNull() } }.getOrNull()
             ?.takeIf { it.startsWith(HEADER_PREFIX) }
             ?.removePrefix(HEADER_PREFIX)
             ?.trim()
@@ -219,7 +221,22 @@ object ModMediaReclaim {
      * 且 canonical 落在 gameRoot 内的相对路径；任何一处不合法 / 读盘失败 ⇒ null（整体 fail-closed）。
      */
     private fun readLedger(manifest: File, gameRoot: File): Ledger? {
-        val lines = runCatching { manifest.readLines(Charsets.UTF_8) }.getOrNull() ?: return null
+        // 有界读取（F-M-06b）：超限 / IO 失败由原语抛 IOException，这里按 fail-closed 留取证行后
+        // 返回 null——绝不拿坏清单当删除依据，也不静默截断。
+        val bytes = try {
+            readBoundedSidecarBytes(manifest, ModZipGuard.MAX_ENTRY_BYTES, "媒体清单")
+        } catch (e: IOException) {
+            SaveDiagnostics.note(
+                DIAG_TAG,
+                manifest.name,
+                "媒体清单读取失败（${e.message}），fail-closed 保留全部旁挂文件（不拿坏清单当删除依据）",
+            )
+            return null
+        }
+        // 注意：不能 `String(bytes).lines()` —— Kotlin 的 CharSequence.lines() 会保留文件尾换行产生的
+        // 空串，使 `paths.size == lines.size - 1` 恒假（尾行由写侧 `manifestBytes()` 以换行结尾），
+        // 合法清单被误判损坏。Reader.readLines() 与旧 `File.readLines()` 语义一致（readLine 不吃尾空行）。
+        val lines = bytes.inputStream().reader(Charsets.UTF_8).readLines()
         val header = lines.firstOrNull()?.takeIf { it.startsWith(HEADER_PREFIX) }
         val dir = header?.removePrefix(HEADER_PREFIX)?.trim()
         val rootPrefix = gameRoot.canonicalPath + File.separator

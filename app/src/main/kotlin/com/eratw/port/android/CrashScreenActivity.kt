@@ -12,6 +12,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import com.eratw.port.android.ui.EratwInk
 import com.eratw.port.android.ui.design.ShellType
+import java.io.File
 
 /**
  * 崩溃屏（C6）：玩家当场读得到「出了什么事」，而不是对着桌面反复点图标。
@@ -35,6 +36,15 @@ import com.eratw.port.android.ui.design.ShellType
  * 取语言失败退中文，摘要解析失败退标题，连视图都搭不起来就摆一个最朴素的 `TextView`。
  * 这一屏的职责是「别让玩家什么都看不到」，它自己再抛一次就是拿「想显示错误」换「更快的死」。
  *
+ * ## 第三方归属面（CONTRACT-THIRDPARTY-FAULT §4.3）
+ *
+ * intent 另带四枚 extra（[ThirdPartyFaultAttribution.EXTRA_HAS_ATTRIBUTION] 一族）。
+ * 只有「归因坐实 + 可卸载包 ID 非空」时才变脸：正文前补一行归属说明、主按钮换成
+ * 「卸载导致崩溃的内容并重新启动」并执行真卸载（逐包 [ModManageUninstall.uninstall]；
+ * 内置载体只写 `.off` 停用标记，复用 [ModEnablement]，不改 mod-runtime 的语义）。
+ * `EXTRA_GAME_ROOT` 空串时**不猜路径**：整段处置退回「重新启动」原行为并记一条告警。
+ * 无归属 / extra 缺失 / 解析失败 ⇒ 界面（含按钮数、文案、顺序）逐字不变。
+ *
  * 主题刻意用平台自己的 `Theme.Material.NoActionBar`（manifest 里点名），不依赖本应用的
  * 主题资源：这套界面存在的场景就是「进程刚刚出过事」，少解析一层应用资源就少一个失败点。
  */
@@ -45,42 +55,39 @@ class CrashScreenActivity : Activity() {
         val copy = runCatching { CrashScreenCopy.of(UiPrefs.settingsLanguage(this)) }
             .getOrDefault(CrashScreenCopy.ZH)
         val summary = runCatching { summaryOf(intent) }.getOrNull()
-        val body = runCatching {
+        val attribution = runCatching { thirdPartyAttributionOf(intent) }.getOrNull()
+        val baseBody = runCatching {
             summary?.let { CrashSummaryText.screenText(copy, it) } ?: copy.title
         }.getOrDefault(copy.title)
-        val content = runCatching { buildContent(copy, body) }.getOrElse { fallbackView(body, copy) }
+        // 无归属时 baseBody 原样上屏（逐字不变）；有归属才在正文前补一行归属说明。
+        val body = attribution?.let { info ->
+            copy.fill(copy.thirdPartyRelatedFormat, info.packageIds.joinToString(copy.thirdPartyPackageSeparator)) +
+                "\n\n" + baseBody
+        } ?: baseBody
+        val content = runCatching { buildContent(copy, body, attribution) }.getOrElse { fallbackView(body, copy) }
         runCatching { setContentView(content) }
     }
 
-    /** 界面：可滚正文 + 「重新启动」「关闭」两颗按钮（全平台控件，无 Compose）。 */
-    private fun buildContent(copy: CrashScreenCopy, body: String): View {
-        val message = TextView(this).apply {
-            setTextColor(EratwInk.textArgb())
-            textSize = ShellType.Body.fontSize.value
-            setPadding(dip(28), dip(48), dip(28), dip(MESSAGE_BOTTOM_PADDING_DIP))
-            // 允许长按复制：玩家发反馈时不必依赖截图（口径同崩壳失败最后一屏）。
-            setTextIsSelectable(true)
-            text = body
-        }
-        val versionLine = TextView(this).apply {
-            setTextColor(EratwInk.textMutedArgb())
-            textSize = ShellType.Label.fontSize.value
-            setPadding(dip(28), 0, dip(28), dip(24))
-            setTextIsSelectable(true)
-            text = copy.versionLine(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
-        }
-        val scroll = ScrollView(this).apply {
-            val bodyStack = LinearLayout(this@CrashScreenActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(message)
-                addView(versionLine)
-            }
-            addView(bodyStack)
-        }
+    /** 界面：可滚正文 + 「重新启动」（有归属时换成卸载并重启）/「关闭」两颗按钮。 */
+    private fun buildContent(copy: CrashScreenCopy, body: String, attribution: CrashThirdPartyAttribution?): View {
+        val scroll = buildScrollableBody(copy, body)
         val restart = Button(this).apply {
-            text = copy.restartButton
+            text = attribution?.let {
+                // 有可卸载包才说「卸载」；只命中内置载体时只能说「停用」（它们随包提供，删不掉）。
+                if (it.packageIds.isEmpty()) {
+                    copy.thirdPartyDisableRestartButton
+                } else {
+                    copy.thirdPartyUninstallRestartButton
+                }
+            } ?: copy.restartButton
             isAllCaps = false
-            setOnClickListener { relaunchGame() }
+            setOnClickListener {
+                if (attribution != null) {
+                    uninstallAttributedPackagesAndRelaunch(attribution)
+                } else {
+                    relaunchGame()
+                }
+            }
         }
         val close = Button(this).apply {
             text = copy.closeButton
@@ -106,6 +113,43 @@ class CrashScreenActivity : Activity() {
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                 ),
             )
+        }
+    }
+
+    /** 可滚正文：正文 + 版本号脚注（无交互面；归属与否共用同一套，保证无归属时逐字不变）。 */
+    private fun buildScrollableBody(copy: CrashScreenCopy, body: String): ScrollView {
+        val message = TextView(this).apply {
+            setTextColor(EratwInk.textArgb())
+            textSize = ShellType.Body.fontSize.value
+            setPadding(
+                dip(BODY_HORIZONTAL_PADDING_DIP),
+                dip(BODY_TOP_PADDING_DIP),
+                dip(BODY_HORIZONTAL_PADDING_DIP),
+                dip(MESSAGE_BOTTOM_PADDING_DIP),
+            )
+            // 允许长按复制：玩家发反馈时不必依赖截图（口径同崩壳失败最后一屏）。
+            setTextIsSelectable(true)
+            text = body
+        }
+        val versionLine = TextView(this).apply {
+            setTextColor(EratwInk.textMutedArgb())
+            textSize = ShellType.Label.fontSize.value
+            setPadding(
+                dip(BODY_HORIZONTAL_PADDING_DIP),
+                0,
+                dip(BODY_HORIZONTAL_PADDING_DIP),
+                dip(FOOTER_BOTTOM_PADDING_DIP),
+            )
+            setTextIsSelectable(true)
+            text = copy.versionLine(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
+        }
+        return ScrollView(this).apply {
+            val bodyStack = LinearLayout(this@CrashScreenActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(message)
+                addView(versionLine)
+            }
+            addView(bodyStack)
         }
     }
 
@@ -146,6 +190,62 @@ class CrashScreenActivity : Activity() {
             .onFailure { runCatching { finish() } }
     }
 
+    /**
+     * 第三方归属坐实的主按钮：逐包真卸载 + 内置载体写停用标记，**全部结束后才重启**。
+     *
+     * - `gameRoot` 空串时不猜路径：整段退回「重新启动」原行为并记一条告警；
+     * - 任一包卸载失败仍继续重启（残留下次启动由孤儿 GC 兜底），不弹二次失败屏；
+     * - 整段包在 `runCatching` 内：这一屏自己再抛一次就是拿「想卸载」换「更快的死」。
+     */
+    private fun uninstallAttributedPackagesAndRelaunch(attribution: CrashThirdPartyAttribution) {
+        runCatching {
+            if (attribution.gameRoot.isBlank()) {
+                Log.w(LOG_TAG, "第三方归属缺游戏根：不猜路径，退回「重新启动」原行为")
+                return
+            }
+            // rt2Dir 口径与装配收集面同源（ModEnablement.rt2Dir = `mods/rt2/`）。
+            val rt2Dir = ModEnablement.rt2Dir(File(attribution.gameRoot))
+            attribution.packageIds.forEach { id ->
+                val done = runCatching { ModManageUninstall.uninstall(rt2Dir, id) }
+                    .onFailure { Log.w(LOG_TAG, "卸载抛出（残留交下次启动孤儿 GC 兜底）pkg=$id", it) }
+                    .getOrDefault(false)
+                if (!done) Log.w(LOG_TAG, "卸载未完成（残留交下次启动孤儿 GC 兜底）pkg=$id")
+            }
+            attribution.quarantinedIds.forEach { id ->
+                val marked = runCatching { ModEnablement.setEnabled(rt2Dir, id, false) }
+                    .onFailure { Log.w(LOG_TAG, "停用标记写入抛出 pkg=$id", it) }
+                    .getOrDefault(false)
+                if (!marked) Log.w(LOG_TAG, "停用标记未写成 pkg=$id")
+            }
+        }.onFailure { Log.w(LOG_TAG, "第三方内容处置未完成（退回「重新启动」原行为）", it) }
+        relaunchGame()
+    }
+
+    /**
+     * intent 里的第三方四枚 extra → 归属读数；无 flag 或两类包 ID 全空返回 null，
+     * 界面走「逐字不变」的那条原路。只有内置载体（不可卸载）也算归属 —— 那时按钮只说停用。
+     */
+    private fun thirdPartyAttributionOf(intent: Intent?): CrashThirdPartyAttribution? =
+        intent?.takeIf { it.getBooleanExtra(ThirdPartyFaultAttribution.EXTRA_HAS_ATTRIBUTION, false) }
+            ?.let { received ->
+                val packageIds = received.extraPackageIds(ThirdPartyFaultAttribution.EXTRA_PACKAGE_IDS)
+                val quarantinedIds =
+                    received.extraPackageIds(ThirdPartyFaultAttribution.EXTRA_QUARANTINED_IDS)
+                if (packageIds.isEmpty() && quarantinedIds.isEmpty()) {
+                    null
+                } else {
+                    CrashThirdPartyAttribution(
+                        packageIds,
+                        quarantinedIds,
+                        received.getStringExtra(ThirdPartyFaultAttribution.EXTRA_GAME_ROOT).orEmpty(),
+                    )
+                }
+            }
+
+    /** 读一枚包 ID 清单 extra：按分隔符切、去空白；缺失或全空 = 空清单。 */
+    private fun Intent.extraPackageIds(name: String): List<String> =
+        getStringExtra(name)?.split(PACKAGE_LIST_SEPARATOR)?.filter { it.isNotBlank() }.orEmpty()
+
     /** intent 里的五个标量 → 摘要；异常类型缺失（不可能是我们发的）返回 null。 */
     private fun summaryOf(intent: Intent?): CrashSummary? {
         val type = intent?.getStringExtra(EXTRA_EXCEPTION_TYPE)?.takeIf { it.isNotBlank() } ?: return null
@@ -174,8 +274,29 @@ class CrashScreenActivity : Activity() {
         internal const val EXTRA_CENSUS_LINE: String = "com.eratw.port.android.crash.census_line"
         internal const val EXTRA_REPORT_NAME: String = "com.eratw.port.android.crash.report_name"
 
+        // 第三方包 ID 并列串的分隔符（生产端 CrashForensics 用 "\u001f" join，同一字符拆开）。
+        private const val PACKAGE_LIST_SEPARATOR: String = "\u001f"
+
         // 版本号小字（玩家截图反馈要自带版本信息）：弱一档字色 + 注脚字号，
         // 不抢正文；正文底 padding 相应收窄给小字让位。
         private const val MESSAGE_BOTTOM_PADDING_DIP: Int = 8
+
+        // 可滚正文的留白（dp）：正文四周与版本脚注底距。与 4.x 期定稿的崩溃屏版式一致。
+        private const val BODY_HORIZONTAL_PADDING_DIP: Int = 28
+        private const val BODY_TOP_PADDING_DIP: Int = 48
+        private const val FOOTER_BOTTOM_PADDING_DIP: Int = 24
     }
 }
+
+/**
+ * 崩溃屏的第三方归属读数（intent 四枚 extra 的解析面；null = 无归属，界面逐字不变）。
+ *
+ * @property packageIds 可真卸载的包 ID（生产端已去重排序）；非空才进归属面
+ * @property quarantinedIds 内置载体（只写 `.off` 停用标记，不真删）
+ * @property gameRoot 游戏根绝对路径；空串 = 处置退回「重新启动」原行为（不猜路径）
+ */
+internal data class CrashThirdPartyAttribution(
+    val packageIds: List<String>,
+    val quarantinedIds: List<String>,
+    val gameRoot: String,
+)

@@ -16,6 +16,7 @@ import com.eratw.port.android.ui.EratwShellDialog
 import com.eratw.port.core.audio.AUDIO_CHANNEL_SLOT
 import com.eratw.port.core.audio.SoundChannelTable
 import com.eratw.port.core.audio.TableSoundSink
+import com.eratw.port.core.code.CodeCacheSnapshot
 import com.eratw.port.core.code.InfiniteLoopAlert
 import com.eratw.port.core.code.InfiniteLoopAnswer
 import com.eratw.port.core.code.Program
@@ -92,6 +93,7 @@ import com.eratw.port.core.proc.InputSinkClosedException
 import com.eratw.port.core.proc.LateInputQueue
 import com.eratw.port.core.proc.ProcessRuntime
 import com.eratw.port.core.proc.QueueInputSink
+import com.eratw.port.core.proc.VmIntrospection
 import com.eratw.port.core.proc.RootedBuiltinHost
 import com.eratw.port.core.proc.RuntimeCompatibilityProfile
 import com.eratw.port.core.proc.StateStep
@@ -146,7 +148,6 @@ import com.eratw.port.render.canvas.CanvasConsoleView
 import com.eratw.port.render.view.ConsoleScreen
 import com.eratw.port.render.view.GraphicsLayer
 import java.io.File
-import java.lang.reflect.Field
 import java.nio.file.NoSuchFileException
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -179,29 +180,6 @@ internal const val STRING_POOL_CHAR_BUDGET = 12_000_000L
  * 报告实测 63,636 条，正常中局远不到这条线。
  */
 internal const val STRING_POOL_ENTRY_BUDGET = 200_000
-
-/**
- * 堆压回收运行期代码缓存的堆水位线（used/max 百分比）。
- *
- * 为什么需要这条自救：代码缓存**有上界 ≠ 上界够小**。2026-11-26 真机报告（512 MiB 堆、
- * 崩溃时 used 461 MiB）里账面点名只有 149 MiB；桌面 512m 浸泡的类直方图把差额指到解码
- * 结点簇（结点对象 + 字面串 + 容器，约 120~150 MiB）—— 那是「丢了重解即可」的缓存，
- * 不是活数据。上界收小会把正常推进拖进逐条重解码，所以走**压力触发**：稳态零成本，
- * 堆吃紧时整块还回去。
- *
- * 取 88%：报告现场 bg.heaptop 在 480/512（93%）才发现，那一档只剩 32 MiB 余量，
- * 一次 40 B 的分配就可能判死；88%（≈450 MiB）留出 ~60 MiB 让 GC 与回收动作自己走路。
- */
-internal const val CODE_CACHE_RELEASE_HEAP_PERCENT = 88L
-
-/**
- * 两次堆压回收的最小间隔（毫秒）。
- *
- * 回收的代价是「下一轮逐条重解码」，间隔太密等于把热代码反复驱逐（页中检查点 250 ms
- * 一次，真按水位每拍回收会把长页拖成龟速）。30 s 与图形回收同量级：真 OOM 现场一次
- * 回收就能腾出上百 MiB，足够撑过一整段。
- */
-internal const val CODE_CACHE_RELEASE_MIN_GAP_MS = 30_000L
 
 /**
  * 「内存不够」失败族所处阶段 —— 失败屏出口与自动降档的唯一判据来源。
@@ -563,7 +541,36 @@ class GameHost(
      * 页边界重装路径（`retryRolledBackMod` 的 dex 取件归因）走同一份，不建第二份定义
      * 防漂移（Lane DP「格式只在会话侧 canonical 行生产处定义一次」口径的落点）。
      */
-    private val modLogSink: (String) -> Unit = { line -> ModManageDiagnostics.record(line); Log.i(TAG, "modrt: $line") }
+    private val modLogSink: (String) -> Unit = { line ->
+        recordAssemblyEvidence(view.context.filesDir, line)
+        ModManageDiagnostics.record(line)
+        Log.i(TAG, "modrt: $line")
+    }
+
+    /**
+     * 装配期活性快照登记：只写私有 filesDir 的一份只读表，给脱离会话的崩溃/冷启报告归因。
+     * 源根取 `mods/rt2/<id>`，类名前缀取包 ID 的标识符化形式；判定宁缺勿滥，写盘失败静默。
+     */
+    private fun registerThirdPartySnapshot() {
+        runCatching {
+            val rt2 = modRt2Dir
+            val builtIn = builtInCarrierIdsWithoutContainer(rt2)
+            val sources = loadedModPackages.associateWith { id ->
+                val relative = "mods/rt2/$id"
+                val prefix = id.replace(Regex("[^A-Za-z0-9_]"), "_").trim('_') + "."
+                ActivePackageSnapshot.PackageSource(
+                    dexClassPrefix = prefix,
+                    sourceRoot = rt2?.resolve(id)?.absolutePath ?: relative,
+                    relativeSourceRoot = relative,
+                    builtInCarrier = id in builtIn,
+                )
+            }
+            mergeActivePackageSnapshot(
+                view.context.filesDir,
+                ActivePackageSnapshot(packageSources = sources, builtInCarrierIds = builtIn),
+            )
+        }.onFailure { Log.w(TAG, "第三方活性快照登记失败（归因降级为 NONE）", it) }
+    }
 
     /**
      * 本会话的游戏根（Lane DZ 回滚态重装的载体实例来源）。
@@ -695,6 +702,18 @@ class GameHost(
     private val turnLogLock = Any()
     private val turnPercentiles = TurnPercentiles()
 
+    /**
+     * 上一次回合边界看到的代码缓存快照（PERF-TURN-PROFILE）。
+     *
+     * 只由 VM 线程在 [onTurnBoundaryReached] 读写（同线程、无锁）。用途 = 与本回合结束时的
+     * 快照求差，把「本回合物化多少条 / 逐出多少块」落成 `turn.end.prof` 事件 —— 0.2.490 现场
+     * 只有会话累计读数，分不清 21 秒是首次物化多还是抖动重解。
+     *
+     * 会话重载（`loadProgram`）必须归零：新 Program 的累计计数从 0 起，与老快照求差会得到
+     * 负数；置 null 后第一回合只建基线、不出增量。
+     */
+    private var lastTurnCacheSnapshot: CodeCacheSnapshot? = null
+
     @Volatile
     private var pageTrail: PageFunctionTrail? = null
 
@@ -730,7 +749,10 @@ class GameHost(
     // 6. 内存水位自救、暂存复用盘与自动存档检查点
     // =========================================================================
     private val memory = MemoryGovernor(
-        context = view.context,
+        // 进程级会话（SessionVault）跨旋转/「不保留活动」接回同一 host：MemoryGovernor 是
+        // 长命字段，只用到 filesDir 与 ACTIVITY_SERVICE，必须持 applicationContext，否则旧
+        // Activity 经 host→memory→context 链泄漏到 host.close（F-E-02）。
+        context = view.context.applicationContext,
         viewProvider = { view },
         onVmThread = { onVmThread() },
         onMainThread = { isMainThread() },
@@ -752,6 +774,15 @@ class GameHost(
 
     /** 上一次堆压回收运行期代码缓存的时刻（[CODE_CACHE_RELEASE_MIN_GAP_MS] 的冷却钟）。 */
     private var lastCodeCacheReleaseAtMs = -1L
+
+    /**
+     * 最近一次**页中**回收所在的页起点（当时 [pageStartNs] 的读数）。
+     *
+     * 记「页起点」而不是布尔标记：页边界会把 [pageStartNs] 置新值，读数一变即自动视为
+     * 「这是新的一页」，不必在每个开页点补一次归零（少一处「调用点都得记得做 X」的耦合）。
+     * 只由 VM 线程写（页中检查点与回合边界同一线程），与 [pageStartNs] 同序。
+     */
+    private var codeCacheReleasedForPageStartNs = 0L
 
     private var progressPublishWarned = false
     private var busyIndicatorWarned = false
@@ -1396,6 +1427,8 @@ class GameHost(
         bootMetrics: BootViewMetrics?,
     ) {
         val trace = LoadTrace(TAG, logEnabled = isDebuggable())
+        // 自标定权重（LOADPROGRESS）：上次成功装载的分段毫秒 → 本机真实占比；首启/无读数回落缺省表。
+        trace.sliceWeights = LoadWeights.read(view.context.filesDir, LoadPhaseProgress.defaultSlicesPm)
         trace.onSample = { s ->
             EventJournal.record(
                 "load.phase",
@@ -1574,6 +1607,7 @@ class GameHost(
             if (!attachSession(fresh)) return
             // 装载面就位：盘面观察者从此只对这筐包入队（未装载包的盘面变化归导入/市场链）。
             loadedModPackages = fresh.modLinkOrderIds.toSet()
+            registerThirdPartySnapshot()
 
             fresh.inputSink.onTurnReady = { ms -> onTurnBoundaryReached(fresh, ms) }
             // 轻量 turn 边界：每个等待点一次（含超时自动推进的连续等待），只复位页计时与清横带。
@@ -1592,6 +1626,12 @@ class GameHost(
             view.post { bootTrace?.mark("boot.首帧后") }
             trace.mark("ready")
             trace.logPeak()
+            // 自标定落盘（LOADPROGRESS）：只认走到 ready 的成功装载；读数不足时 LoadWeights 自己拒写。
+            LoadWeights.write(
+                view.context.filesDir,
+                trace.stageMillis(),
+                LoadPhaseProgress.defaultSlicesPm,
+            )
             DevToolsHost.startOnce(this, view)
             onConsoleReady?.let { cb ->
                 onConsoleReady = null
@@ -1619,12 +1659,51 @@ class GameHost(
         }
     }
 
+    /**
+     * 回合取指画像（PERF-TURN-PROFILE，2026-12-11）：把**本回合**的代码缓存增量落成一条
+     * `turn.end.prof` 事件，随真机报告带出来。
+     *
+     * 为什么要它：0.2.490 现场 `turn.end ms=21172` 紧挨 `语句缓存 逐出 341150`，但那是**会话
+     * 累计**读数 —— 分不清这 21 秒是「本回合要物化的语句本来就多」还是「工作集被逐出后反复
+     * 重解」。两者的处方相反：前者降单条物化成本（批量解码 / 扁平流），后者抬预算或改聚簇。
+     *
+     * 事件与 `turn.end` 分开（不改既有 payload 形状）：老版本解析器只认 `turn.end`，新读数
+     * 作为独立事件不破坏任何既有消费面；没有惰性池（编译器档 / 会话缺席）时整条静默跳过。
+     *
+     * 字段：`mat` = 本回合物化语句条数、`evi` = 本回合语句块逐出数、`nod` = 本回合节点块
+     * 逐出数、`blk` = 快照时刻驻留语句块数、`tch` = 本回合**触及过**的语句块数。
+     * 判读：`mat` 大而 `evi` 小 ⇒ 首次物化为主；`evi` 与 `mat` 同量级 ⇒ 抖动重解；
+     * `tch` ≫ `blk` 且 `evi` 高 ⇒ 工作集超出驻留/块粒度问题（跨文件取指把 4,096 条的块
+     * 每块只用几条），该改块粒度或按条记账；`tch` ≈ `blk` ⇒ 容量够，瓶颈在单价。
+     */
+    private fun recordTurnCacheProfile(fresh: GameSession) {
+        val now = runCatching { fresh.program.codeCacheSnapshot() }.getOrNull() ?: return
+        // 触及位图是「自上次清零以来置位过」：读后即刻清零 —— 首个回合（只有基线、不出增量）
+        // 也要清，否则基线回合的触及会被算进第二回合。
+        runCatching { fresh.program.resetStatementTouchProfile() }
+        val prev = lastTurnCacheSnapshot
+        lastTurnCacheSnapshot = now
+        // 首个回合（或会话重载后第一回合）只有基线，不出增量 —— 差值无意义。
+        if (prev == null) return
+        EventJournal.record(
+            "turn.end.prof",
+            mapOf(
+                "mat" to (now.materializedStatements - prev.materializedStatements).toString(),
+                "evi" to (now.statementEvictions - prev.statementEvictions).toString(),
+                "nod" to (now.nodeEvictions - prev.nodeEvictions).toString(),
+                "blk" to now.statementBlocks.toString(),
+                "tch" to now.statementTouchedBlocks.toString(),
+            ),
+        )
+    }
+
     private fun onTurnBoundaryReached(fresh: GameSession, ms: Long) {
         clearBusyIndicator(fresh)
         val pageText = pageFlowReadout()
         lastPageTrailText = pageText
         Log.i(TAG, "turn.next ms=$ms")
         EventJournal.record("turn.end", mapOf("ms" to ms.toString()))
+        recordTurnCacheProfile(fresh)
         synchronized(turnLogLock) {
             if (turnLog.size >= TURN_LOG_LIMIT) turnLog.removeFirst()
             turnLog.addLast("$ms ms @${System.currentTimeMillis()}")
@@ -1667,7 +1746,7 @@ class GameHost(
             Log.i(TAG, "turn.strpool " + r.line)
             EventJournal.record("turn.strpool", mapOf("line" to r.line))
         }
-        releaseCodeCachesIfHeapHigh("turn")
+        releaseCodeCachesIfHeapHigh("turn", midPage = false, pageMs = 0L)
     }
 
     /**
@@ -1711,10 +1790,10 @@ class GameHost(
         rebuilds: List<ModHotChangeRequests.Request>,
         adds: List<ModHotChangeRequests.Request.Add>,
     ) {
-        val baseCount = fresh.program.functions.size
+        val baseCount = fresh.program.functionSlotCount
         when {
             // 会话里没有尾段模块（链没装载）：本来就不在运行中，直接算成功。
-            fresh.runtime.program.functions.size <= baseCount -> {
+            fresh.runtime.program.functionSlotCount <= baseCount -> {
                 rebuilds.forEach { publishHotChange(it, ModHotOutcome.Applied) }
                 if (adds.isNotEmpty()) drainHotAdds(fresh, adds)
             }
@@ -1813,7 +1892,10 @@ class GameHost(
             val outcome = if (applied) ModHotOutcome.Applied else ModHotOutcome.Fallback
             publishHotChange(it, outcome, pending.fingerprints[it.packageId])
         }
-        if (applied) loadedModPackages = fresh.modLinkOrderIds.toSet()
+        if (applied) {
+            loadedModPackages = fresh.modLinkOrderIds.toSet()
+            registerThirdPartySnapshot()
+        }
     }
 
     /**
@@ -1919,6 +2001,7 @@ class GameHost(
                     markModApplied(request.packageId, fingerprint)
                     // 追加成功 = 该包从此在装载面上：后续盘面改动可热换版本。
                     loadedModPackages = loadedModPackages + request.packageId
+                    registerThirdPartySnapshot()
                     Log.i(
                         TAG,
                         "mod.hot.change pkg=${request.packageId} applied=+${result.addedFunctions}",
@@ -2063,7 +2146,10 @@ class GameHost(
         Log.e(TAG, "堆耗尽收口（最小分配路径）：$text", t)
         // 只走最小退化报告：完整采集在 OOM 状态下会再分配、再抛 OOM（报告与进程一起没）。
         runCatching {
-            ErrorReportCollector.collectMinimalOnly(view.context, "堆不足", t)?.let { file ->
+            val active = loadActivePackageSnapshot(view.context.filesDir)
+            val faultText = "${t.message ?: t.javaClass.simpleName}\n${oomDetail(t)}"
+            val kind = reportKind("堆不足", active, faultText)
+            ErrorReportCollector.collectMinimalOnly(view.context, kind, t)?.let { file ->
                 lastReportFile = file
                 ErrorReportUploader.uploadPendingAsync(view.context)
             }
@@ -2090,8 +2176,11 @@ class GameHost(
             }
         val failureText = describe(t, trace)
         try {
+            val active = loadActivePackageSnapshot(view.context.filesDir)
+            val faultText = "$failureText\n${t.stackTraceToString()}"
+            val kind = reportKind("启动失败", active, faultText)
             writeErrorReport(
-                "启动失败",
+                kind,
                 t,
                 trace.summaryLines().take(24) + listOfNotNull(graphicsPoolReportLine()),
             )
@@ -2111,6 +2200,8 @@ class GameHost(
             currentAux()?.peek<ImageLoadTrace>(IMAGE_LOAD_TRACE_SLOT)?.let {
                 Log.e(TAG, "取图现场 reason=${it.reason} path=${it.path}")
             }
+            // ASSET-OWN-1 L5：四个分桶计数（命中/无字节/解码空/异常）与上面的「最后现场」互补。
+            Log.e(TAG, ImageLoadTrace.summaryLine())
             runCatching {
                 val ctx = session?.runtime?.evalContext as? BuiltinEvalContext
                 val imgTrace = ctx?.aux?.peek<ImageLoadTrace>(IMAGE_LOAD_TRACE_SLOT)
@@ -2240,6 +2331,7 @@ class GameHost(
         // 换局 / 兼容档重试 / 设置页重启都是新 `GameHost` ⇒ 新会话，全走这里；
         // 从后台接回同一会话（`reattachView`）不经过本函数，故意不归零（运行中会话的失败行得留着）。
         ModManageDiagnostics.reset()
+        clearActivePackageSnapshot(view.context.filesDir)
         StmtInternAudit.enabled = File(view.context.filesDir, "fold-audit.on").exists()
         flatStatementsActive = flatStatementsOn
         val program = ProgramLoader.loadMapped(
@@ -2284,6 +2376,20 @@ class GameHost(
         // message 结构化），此前全仓零生产消费者（BOARD P2 挂账）。GameSession 构造会收走
         // metadata（GameSession.kt:97「装配完成后本类不再持有它」）⇒ 必须在构造**前**把清单
         // 捕获成局部值；上报统一延到下面 sharpWarnings 段的 best-effort 区（装载线程不做网络）。
+        // 堆档自适应的语句条目上界（见 [stmtEntryBudgetFor]）：装载期内部那条 arm 只能拿到
+        // 缺省档（API 24 以前最大内存 -1，装配期刻意保持保守），真实堆上限在会话构造前已知，
+        // 这里按档重设 —— 512 MiB 档 1<<18、≥768 MiB 档 1<<19。条目预算远小于语料 2,051,238 条，
+        // 131,072 条（≈34.6 MiB）的长页工作集必然反复撞逐出闸（0.2.490 现场 turn.end 21 s）。
+        val (tierUsedMiB, tierMaxMiB) = heapSnapshotMiB()
+        if (tierMaxMiB > 0L) {
+            val stmtEntries = stmtEntryBudgetFor(tierMaxMiB)
+            runCatching { program.applyRuntimeCacheTier(stmtEntries) }
+                .onFailure { t -> Log.w(TAG, "cache.tier 武装失败（沿用装载期缺省档）", t) }
+                .onSuccess {
+                    Log.i(TAG, "cache.tier stmtEntries=$stmtEntries max=${tierMaxMiB}MiB used=${tierUsedMiB}MiB")
+                }
+        }
+
         val sidecarWarnings = runCatching { metadata.loadWarningsOrEmpty() }.getOrDefault(emptyList())
         for (w in sidecarWarnings) Log.i(TAG, "侧车装载警告：${w.file}:${w.line} ${w.message}")
 
@@ -2332,6 +2438,16 @@ class GameHost(
         // 非零即说明旁路没生效（真机读数表 docs/agent/HANDOFF-PERF.md 的 modchain 列）。
         trace.mark("modchain")
         val modChain = modChainOutcome?.plan
+        // ASSET-OWN-1 L2：路径级覆盖表的**唯一装配点**。同一实例随后喂两处消费面 ——
+        // 本会话的 VM 侧读字节（`readFileBytes`）与 installGraphics 的绘制侧
+        // （`GameImageFiles.decodeFileByPath`）；两通道同源是硬判据（契约 §0.3）。
+        // 关态（modActive=false）拿 EMPTY，两侧都与接线前逐字节相同。
+        val linkOrderIds = modLinkOrderIdsOf(modChainOutcome)
+        val sessionAssetOverlay = if (modActive) {
+            assetOverlayFor(gameRoot, linkOrderIds) { line -> Log.w(TAG, "assetmap: $line") }
+        } else {
+            EraA3AssetOverlay.AssetMap.EMPTY
+        }
         val fresh = GameSession(
             gameRoot = gameRoot.toPath(),
             program = program,
@@ -2374,11 +2490,18 @@ class GameHost(
             modChain = modChain,
             // ERA-W1：随包角色模板的链接序真源 = plan.catalog.candidates 的 ownerPackageId
             // 首现序（候选列表序即链接序，SymbolCatalog 类 KDoc）；空表 = 既有目录名序逐位不变。
-            modLinkOrderIds = modLinkOrderIdsOf(modChainOutcome),
+            modLinkOrderIds = linkOrderIds,
             functionDispatch = null,
             modCsvContext = csvContext,
+            assetOverlay = sessionAssetOverlay,
             bootViewMetrics = bootMetrics,
             sqlDriver = driver,
+            // 会话段 CSV 总装细步（LOADPROGRESS）：逐槽比例 → 覆盖层进度条。`session.csv`
+            // 到达前的几十秒（基准 CSV 总装 + 有注入计划时的第二趟）在这里推进，不再停在上一格。
+            csvProgress = { ratio ->
+                trace.noteCsvProgress(ratio)
+                loadPhaseSink?.invoke(trace.currentProgress())
+            },
         )
         trace.mark("session")
 
@@ -2504,11 +2627,9 @@ class GameHost(
         // ERA-W1：CSV 资源表装载先过 mod 覆盖侧车（A3 生产消费接线；GameHost.kt:1451 挂账收账）。
         // modRuntime 关态 = 聚合口都不进（B1 零接触），拿空表、装载逐字等同改造前；开态下
         // 映射目标打不开的消费面回落 + WARN 由 core 侧 fail-closed 口径负责（ResourceContents.kt:262-272）。
-        val assetOverlay = if (modActive) {
-            assetOverlayFor(gameRoot, session.modLinkOrderIds) { line -> Log.w(TAG, "assetmap: $line") }
-        } else {
-            EraA3AssetOverlay.AssetMap.EMPTY
-        }
+        // ASSET-OWN-1 L2：本表由会话装配点算一次（`sessionAssetOverlay`），这里**只取不重算** ——
+        // 两个实例会让 VM 侧与绘制侧看到不同的胜者（同源判据）。
+        val assetOverlay = session.assetOverlay ?: EraA3AssetOverlay.AssetMap.EMPTY
         val contents = ResourceContents.load(spritePool, ResourceCsvHost(gameRoot, decoder), assetOverlay)
         resourceCensusLine = ResourceContents.censusLine(contents)
         Log.i(TAG, "CSV 资源表：文件=${contents.fileCount} sprite=${contents.spriteCount} 动画=${contents.animeCount}")
@@ -2516,7 +2637,7 @@ class GameHost(
 
         // W4B-B2/B3：缩略图缓存随本局认主安装（懒建：首个图片槽才真正建实例，没图片槽时
         // 一块缓存字节、一条解码线程都不预支）；与取图帧源复用同一份 GameImageFiles。
-        val imageFiles = GameImageFiles(gameRoot)
+        val imageFiles = GameImageFiles(gameRoot, assetOverlay = assetOverlay)
         sceneImageFiles = imageFiles
         SpriteThumbCacheHolder.install(this) { newBitmapThumbCache(imageFiles) }
         // ASYNC-P2：注入 SceneAssets 生产 provider（AssetTable 收口）；未装配（async 关态）时为 null，
@@ -2645,14 +2766,13 @@ class GameHost(
             kind = FailureScreenKind.IN_GAME,
             text = failureCopy.fill(failureCopy.scriptAbortFormat, text),
         )
-        writeErrorReport(
-            "脚本运行报错",
-            e,
-            listOf(
-                "中止点：系统状态机 ${fresh.runtime.systemState.name}（语句级脚本错误，原版由 DoScript 顶层 catch 收口）",
-                "证据：Process.cs:438-478 / Process.cs:571-661",
-            ),
+        val details = listOf(
+            "中止点：系统状态机 ${fresh.runtime.systemState.name}（语句级脚本错误，原版由 DoScript 顶层 catch 收口）",
+            "证据：Process.cs:438-478 / Process.cs:571-661",
         )
+        val active = loadActivePackageSnapshot(view.context.filesDir)
+        val faultText = "$text\n${e.stackTraceToString()}\n${details.joinToString("\n")}"
+        writeErrorReport(reportKind("脚本运行报错", active, faultText), e, details)
         Log.e(TAG, "脚本错误终局（会话保留，可回标题）：$text", e)
     }
 
@@ -2693,15 +2813,14 @@ class GameHost(
                         step.blocker?.evidence ?: failureCopy.stateMachineNoEvidence,
                     ),
                 )
-                writeErrorReport(
-                    "脚本运行报错",
-                    null,
-                    listOf(
-                        "状态机终局：${step.from.name}",
-                        "阻塞：${step.blocker?.message ?: "未知阻塞"}",
-                        "证据：${step.blocker?.evidence ?: "无"}",
-                    ),
+                val details = listOf(
+                    "状态机终局：${step.from.name}",
+                    "阻塞：${step.blocker?.message ?: "未知阻塞"}",
+                    "证据：${step.blocker?.evidence ?: "无"}",
                 )
+                val active = loadActivePackageSnapshot(view.context.filesDir)
+                val kind = reportKind("脚本运行报错", active, details.joinToString("\n"))
+                writeErrorReport(kind, null, details)
                 terminal = true
                 break
             }
@@ -2761,6 +2880,10 @@ class GameHost(
             return false
         }
         synchronized(pauseLock) { view = newView }
+        // 冷启赋值的 loadPhaseSink lambda 隐式捕获旧 MainActivity（runOnUiThread/applyLoadPhase）。
+        // revive 接回的会话已过装载相位，:1398/:2407 不会再触发进度回调；此处清空，避免旧
+        // Activity 经 SessionVault→host→loadPhaseSink 泄漏，以及销毁后回写 Compose state（F-E-03）。
+        loadPhaseSink = null
         attachConsoleFeed(target.first, target.second, target.third)
         return true
     }
@@ -2854,7 +2977,10 @@ class GameHost(
                     ),
                 )
                 Log.e(TAG, "回到标题失败", t)
-                writeErrorReport("回到标题失败", t)
+                val active = loadActivePackageSnapshot(view.context.filesDir)
+                val faultText = (t.message ?: t.javaClass.simpleName) + scriptLocation(t) +
+                    "\n" + t.stackTraceToString()
+                writeErrorReport(reportKind("回到标题失败", active, faultText), t)
             }
         }
     }
@@ -3070,6 +3196,9 @@ class GameHost(
                 true
             } else {
                 session = fresh
+                // 回合取指画像的基线随会话更换归零：新 Program 的累计计数从 0 起，与旧快照
+                // 求差会得负数（见 [lastTurnCacheSnapshot] 的 KDoc）。
+                lastTurnCacheSnapshot = null
                 // ASYNC-C 第二轮：装 A 路 GameAsyncWiring + B 路 CoreAsyncDispatcher/EngineScope，
                 // 代际同源三件套（门面 bump / app 镜像 / P0 令牌 / scope.beginSession 同一数）。
                 installAsyncDispatcher(fresh)
@@ -3314,12 +3443,15 @@ class GameHost(
                 Log.i(TAG, "midpage.strpool " + r.line)
                 EventJournal.record("midpage.strpool", mapOf("line" to r.line))
             }
-        // 同一拍、同一安全点：代码缓存的堆压回收（跳日期那种长页里崩，就是这里救）。
-        releaseCodeCachesIfHeapHigh("midpage")
-
         // 长页判据只读按 turn 边界收口的页尺；turnStartNs 归 pumpUntilTerminal 的 step 延迟专用。
         val startedNs = pageStartNs.get()
         val pageMs = if (startedNs == 0L) 0L else (System.nanoTime() - startedNs) / 1_000_000L
+        // 同一拍、同一安全点：代码缓存的堆压回收（跳日期那种长页里崩，就是这里救）。
+        // 判据见 [codeCacheReleaseDue]：95% 水位 + 冷却 + **一页最多一次** + 长页负判据（页已跑
+        // 过 8 s 就不再动它）；动作按 1/4 分片还（整块还会让本页剩下的语句全部冷读重物化，
+        // 0.2.490 现场 turn.end 21 s 的观感来源）。
+        releaseCodeCachesIfHeapHigh("midpage", midPage = true, pageMs = pageMs)
+
         if (startedNs != 0L && RunTrail.shouldShowBusyIndicator(pageMs, busyIndicator)) {
             runCatching { session?.console?.setBusyIndicator(BusyIndicator(pageMs)) }.onFailure { t ->
                 if (!busyIndicatorWarned) {
@@ -3617,6 +3749,9 @@ class GameHost(
             .onFailure { Log.w(TAG, "关闭：宿主 UI 闸关闭失败（继续收后面的）", it) }
         runCatching { SpriteThumbCacheHolder.uninstall(this) }
             .onFailure { Log.w(TAG, "关闭：缩略图缓存摘除失败（继续收后面的）", it) }
+        // ASSET-OWN-1 L5：图像装载四桶读数在会话收尾打一行（设置页「诊断」将来直接读同一行）。
+        // 「图没出来」的三种静默形态（无字节 / 解码空 / 异常）从此一局一读数，可回传比对。
+        runCatching { Log.i(TAG, ImageLoadTrace.summaryLine()) }
         runCatching { uiPrompts.cancelPendingSaveMigrationPrompt() }
             .onFailure { Log.w(TAG, "关闭：迁移询问取消失败（继续收后面的）", it) }
         runCatching { session?.console?.setBusyIndicator(null) }
@@ -3868,10 +4003,37 @@ class GameHost(
         val nativeTail = runCatching { NativeTrimPlan.reportSuffix(memory.nativeCacheSnapshot()) }
             .getOrDefault("")
             .let { if (it.isEmpty()) "" else " / $it" }
-        val bitmapBudgetMiB = bytesToMiB(SpriteBitmapSource.defaultNativeCacheBudgetBytes())
+        // 两档位图缓存额度**现取**（W3 缩比落地后静态档位值不再等于实际上限）。
+        val liveCacheBudget = runCatching { graphicsWiring?.frames?.nativeCacheBudgetReadout() }.getOrNull()
+        val bitmapBudgetBytes = liveCacheBudget?.let { it.first.toLong() + it.second.toLong() }
+        val bitmapBudgetMiB = bytesToMiB(bitmapBudgetBytes ?: SpriteBitmapSource.defaultNativeCacheBudgetBytes())
         val demotedNativeFrames = runCatching { graphicsWiring?.frames?.demotedPngFrames() ?: 0L }.getOrDefault(0L)
+        // native 像素住所（2026-12-08）：搬进 direct buffer 的像素既不在 Java 账上、也不在
+        // 位图缓存里 —— 不单列出来，报告上的「图形池」就只看得见一半（见 GraphicsPool.nativeResidentBytes）。
+        val nativePixelsMiB = bytesToMiB(stats.nativeBytes)
+        val nativePixelsBudget = runCatching { currentGfxPool()?.nativeBudgetBytes() }.getOrNull()
+        val nativePixelsBudgetMiB = when {
+            nativePixelsBudget == null || nativePixelsBudget == Long.MAX_VALUE -> "不可知"
+            else -> "${bytesToMiB(nativePixelsBudget)}"
+        }
+        // 跨域总账（W3）：Android 上真正会杀人的是「位图缓存 + 像素住所」之和，不是各自多少。
+        // 分母不可知（任一侧 Long.MAX_VALUE）时写「不可知」，不拿半边装成总数。
+        val nativeScale = memory.nativeScalePermilleReadout()
+        val nativeTotalTail = if (bitmapBudgetBytes == null || nativePixelsBudget == null ||
+            nativePixelsBudget == Long.MAX_VALUE
+        ) {
+            "跨域 native 总账 不可知（位图额度读数缺失 / 像素额度不可知）/ "
+        } else {
+            "跨域 native 总账 ${bytesToMiB(bitmapBudgetBytes + nativePixelsBudget)} MiB" +
+                "（位图 $bitmapBudgetMiB + 像素 $nativePixelsBudgetMiB；" +
+                "缩比 ${if (nativeScale < 0) "未落地" else "$nativeScale‰"}）/ "
+        }
+        val nativePixelsTail = "直接缓冲原生驻留 $nativePixelsMiB MiB" +
+            "（不计入 Java 堆；额度 $nativePixelsBudgetMiB MiB）/ "
         return "图形池：${stats.entries} 项 / ${stats.created} 张已创建 / " +
             "像素驻留 ${bytesToMiB(stats.pixelBytes)} MiB（Java 堆）/ " +
+            nativePixelsTail +
+            nativeTotalTail +
             "压缩驻留 ${stats.demoted} 张（PNG 降级档，内容无损）/ " +
             "降级 native 取图 $demotedNativeFrames 次（不等同像素晋升）/ " +
             "合成源缺失 ${stats.sourceMisses} 笔 / " +
@@ -4099,37 +4261,54 @@ class GameHost(
     }
 
     /**
-     * 堆压回收运行期代码缓存（语句条目表 + 两张节点表），见 [CODE_CACHE_RELEASE_HEAP_PERCENT]。
+     * 堆压回收运行期代码缓存（语句条目表 + 两张节点表）。
      *
-     * 只在**堆吃紧**时动手，两条闸：水位 ≥ 88% 且距上次 ≥ 30 s。动手时刻必须是 VM 指令/
-     * 语句边界（两个调用点：[midPageCheckpoint] 与回合边界 `onTurnBoundaryReached`）——
-     * 回收只清缓存槽，正在执行的语句/表达式实例照旧有效，之后同一下标重解出逐字段相同的
-     * 新实例；钉住表（CALLSHARP 候选 ∪ 数据节）的条目按槽留下，身份契约不变（含钉住的块不再
-     * 整块丢掉，只清掉其余槽，清空后连背衬一并弃）。
+     * 只在**堆吃紧**时动手，判据全在 [codeCacheReleaseDue]（纯函数，单测
+     * `CodeCacheReleasePolicyTest`）：[CODE_CACHE_RELEASE_HEAP_PERCENT] 水位 + 30 s 冷却 +
+     * **一页最多清一次** + 页中档的长页负判据（页已跑过 [CODE_CACHE_RELEASE_MIDPAGE_MAX_PAGE_MS]
+     * 就不再还）。
+     *
+     * 为什么页中要更保守（且只还 1/[CODE_CACHE_RELEASE_MIDPAGE_DIVISOR]）：回收只清缓存槽，
+     * 正在执行的语句/表达式实例照旧有效，之后同一下标重解出逐字段相同的新实例；但代价是
+     * 「下一轮逐条重解码」—— 页已结束时只影响下一页起步，页中清掉则让本页剩下每一条语句都从
+     * 400 MiB 产物冷读。0.2.490 现场（组合池的缓存三件套首次真正可还）读到
+     * `cache.code where=midpage 节点块 232` 紧挨着 `turn.end ms=21172`，就是这条自救在日结算
+     * 长页中途开火的样子。
+     *
+     * 动手时刻必须是 VM 指令/语句边界（两个调用点：[midPageCheckpoint] 与回合边界
+     * `onTurnBoundaryReached`）；钉住表（CALLSHARP 候选 ∪ 数据节）的条目按槽留下，身份契约不变。
      *
      * 失败方向：回收自身抛掷只记一笔警告（游戏照常）且**不动冷却钟**（可复现故障，下一次水位
      * 判据再试）；没有可还的块（非惰性池 / 已经还空）时**照样拨钟**、只是不刷日志 —— 页中检查点
      * 250 ms 一次，缓存已空却每拍重扫「块表 × 块宽」在堆最紧的时刻纯属白扫加垃圾。
+     *
+     * @param where 日志/事件轨迹里的调用点名（`"turn"` / `"midpage"`）
+     * @param midPage true = 页中检查点（长页还在跑），false = 回合边界（页已结束）
+     * @param pageMs 本页已跑的毫秒数（回合边界传 0）
      */
-    private fun releaseCodeCachesIfHeapHigh(where: String) {
+    private fun releaseCodeCachesIfHeapHigh(where: String, midPage: Boolean, pageMs: Long) {
         val live = session ?: return
         val now = SystemClock.elapsedRealtime()
-        val cooledDown =
-            lastCodeCacheReleaseAtMs < 0L || now - lastCodeCacheReleaseAtMs >= CODE_CACHE_RELEASE_MIN_GAP_MS
+        val sinceLast = if (lastCodeCacheReleaseAtMs < 0L) -1L else now - lastCodeCacheReleaseAtMs
         val (usedMiB, maxMiB) = heapSnapshotMiB()
-        val overWater = maxMiB > 0L && usedMiB * 100L / maxMiB >= CODE_CACHE_RELEASE_HEAP_PERCENT
-        if (cooledDown && overWater) {
-            val release = runCatching { live.program.releaseRuntimeCodeCaches() }
-                .onFailure { t -> Log.w(TAG, "cache.code $where 回收失败（游戏照常）", t) }
-                .getOrNull()
-            if (release != null) {
-                // 冷却钟在**空读数时也拨**（见 KDoc 末段）：否则堆一贴到 88%，页中检查点每 250 ms
-                // 都会把块表与块宽重扫一遍，而这时恰恰是最不该制造垃圾的时刻。
-                lastCodeCacheReleaseAtMs = now
-                if (!release.isEmpty) {
-                    Log.i(TAG, "cache.code $where " + release.line + " used=${usedMiB}MiB/$maxMiB")
-                    EventJournal.record("cache.code", mapOf("where" to where, "line" to release.line))
-                }
+        val pageStartNsValue = if (midPage) pageStartNs.get() else 0L
+        val releasedInThisPage =
+            midPage && pageStartNsValue != 0L && pageStartNsValue == codeCacheReleasedForPageStartNs
+        if (!codeCacheReleaseDue(usedMiB, maxMiB, sinceLast, midPage, releasedInThisPage, pageMs)) return
+        // 页中按 1/4 分片还（见 [CODE_CACHE_RELEASE_MIDPAGE_MAX_PAGE_MS] 的 KDoc）：整块还等于让
+        // 本页剩下的每条语句都冷读重物化；回合边界（页已结束）才整块还。
+        val divisor = if (midPage) CODE_CACHE_RELEASE_MIDPAGE_DIVISOR else 1
+        val release = runCatching { live.program.releaseRuntimeCodeCaches(divisor) }
+            .onFailure { t -> Log.w(TAG, "cache.code $where 回收失败（游戏照常）", t) }
+            .getOrNull()
+        if (release != null) {
+            // 冷却钟在**空读数时也拨**（见 KDoc 末段）：否则堆一贴到水位，页中检查点每 250 ms
+            // 都会把块表与块宽重扫一遍，而这时恰恰是最不该制造垃圾的时刻。
+            lastCodeCacheReleaseAtMs = now
+            if (!release.isEmpty) {
+                if (midPage && pageStartNsValue != 0L) codeCacheReleasedForPageStartNs = pageStartNsValue
+                Log.i(TAG, "cache.code $where " + release.line + " used=${usedMiB}MiB/$maxMiB")
+                EventJournal.record("cache.code", mapOf("where" to where, "line" to release.line))
             }
         }
     }
@@ -4180,35 +4359,13 @@ class GameHost(
         }
     }
 
-    /** 缓存 `ProcessRuntime.vm` 及 `VirtualMachine.funcStack/depth` 反射句柄，避免长页检查点重复反射查找。 */
+    /** 经 [VmIntrospection] 取栈顶帧名；反射句柄缓存不再需要（反射面已收口到适配器单处）。 */
     private object VmStackInspector {
-        private val runtimeVmField: Field? by lazy {
-            runCatching {
-                ProcessRuntime::class.java.getDeclaredField("vm").apply { isAccessible = true }
-            }.getOrNull()
-        }
-
-        @Volatile
-        private var cachedVmClass: Class<*>? = null
-
-        @Volatile
-        private var funcStackField: Field? = null
-
-        @Volatile
-        private var depthField: Field? = null
-
         fun topFrame(runtime: ProcessRuntime): String {
             val frames = runCatching {
-                val vm = runtimeVmField?.get(runtime) ?: return@runCatching emptyList()
-                val vmClass = vm.javaClass
-                if (cachedVmClass !== vmClass) {
-                    funcStackField = vmClass.getDeclaredField("funcStack").apply { isAccessible = true }
-                    depthField = vmClass.getDeclaredField("depth").apply { isAccessible = true }
-                    cachedVmClass = vmClass
-                }
-                val fs = funcStackField?.get(vm) as? IntArray ?: return@runCatching emptyList()
-                val depth = depthField?.getInt(vm) ?: return@runCatching emptyList()
-                VmStack.frameLines(fs, depth, 1, ErrorReportCollector.functionNameResolver(runtime))
+                val vm = VmIntrospection.vmOf(runtime) ?: return@runCatching emptyList()
+                val live = VmIntrospection.liveFrames(vm) ?: return@runCatching emptyList()
+                VmStack.frameLines(live.funcStack, live.depth, 1, ErrorReportCollector.functionNameResolver(runtime))
             }.getOrNull().orEmpty()
             return frames.firstOrNull()?.trim()?.removePrefix("#0")?.trim() ?: "-"
         }

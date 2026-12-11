@@ -2,9 +2,6 @@ package com.eratw.port.android
 
 import com.eratw.port.core.diag.ErrorReportUpload
 import java.security.SecureRandom
-import java.util.Calendar
-import java.util.Locale
-import java.util.TimeZone
 
 /**
  * 匿名玩家数统计的 app 侧**纯判式与发送口**（零 Android API，定向单测直接钉）。
@@ -26,15 +23,17 @@ import java.util.TimeZone
  * 3. **传输口**：直接复用 [UpdateTelemetrySink.Transport] 与 [UpdateTelemetrySink.defaultTransport]，
  *    超时、[ErrorReportUpload.TOKEN_HEADER]、2xx 才算成功、finally disconnect 全部照旧，
  *    本文件不复制第二份 HttpURLConnection；
- * 4. **每天最多一次**：[shouldPing] 用 UTC 日做节流闸，成功才由接线层记下日期。服务端
- *    把登记写进 R2（与 KV 免费档的 1000 写/天 完全无关），但「一个活跃玩家每天一次心跳」
- *    仍是最省的形状：不因玩家反复冷启刷写、不产生重试风暴。失败不记日期，
- *    下次冷启再试（配服务端 503）。
+ * 4. **约每 20 小时最多一次**：[shouldPing] 用「上次成功心跳的时间戳 + 最小间隔」做节流闸，
+ *    成功才由接线层记下时间戳。不拿本地 UTC 日做判据：本机时钟与真实日界错位时，日界会把
+ *    一天切两段或把两天并一段，而时间窗不受日界定义影响。20 小时略短于 24 小时，固定作息
+ *    （例如每天同一时刻开机）也不会因为「总差几分钟」而永远错过下一次；极端情况下同一 UTC 日
+ *    内可能再发一次，服务端按 `active/<日>/<id>` 幂等去重，当日活跃不会虚增，只多一个请求。
+ *    失败不记时间戳，下次进入前台或冷启再试（配服务端 503）。
  *
  * ## 为什么通道关着时 [flush] 返回 false
  *
  * 与 [UpdateTelemetrySink.flush] 不同，这里没有需要清掉的缓冲：false 只表示「这次没被服务端收下」，
- * 接线层因此**不写当日日期**，等下次冷启再判。若通道未配置也回 true，玩家装上带端点的
+ * 接线层因此**不写时间戳**，等下次再判。若通道未配置也回 true，玩家装上带端点的
  * 新包后当天就再也不会登记，徽章会莫名少一个人。
  *
  * KDoc 注意：正文不出现块注释定界符字符对（见 AGENTS.md 铁律 5）。
@@ -46,6 +45,9 @@ object PlayerStatsReporter {
 
     /** 匿名编号的随机字节数：32 字节 = 64 位小写 hex，与服务端 PLAYER_ID_RE 同口径。 */
     const val ID_BYTES: Int = 32
+
+    /** 两次成功心跳的最小间隔：20 小时。比一天稍短，固定作息也不会被日界卡死。 */
+    const val MIN_PING_INTERVAL_MS: Long = 20L * 60L * 60L * 1000L
 
     /** 只认 64 位小写十六进制；大写、短串、路径、任意自由文本一律拒（服务端也会 400）。 */
     private val ID_RE = Regex("[0-9a-f]{64}")
@@ -74,28 +76,23 @@ object PlayerStatsReporter {
     fun freshId(random: (Int) -> ByteArray = ::secureBytes): String = toHex(random(ID_BYTES))
 
     /**
-     * UTC 日 `YYYY-MM-DD`。服务端徽章的日界是 `new Date().toISOString().slice(0, 10)`，
-     * 这里刻意不看系统时区：玩家的本地「今天」与服务端「今天」错位时，节流最多多/少发一次，
-     * 但当日活跃的日界仍由服务端说了算，不会出现两套真相。
-     */
-    fun utcDay(nowMillis: Long): String {
-        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"), Locale.US)
-        cal.timeInMillis = nowMillis
-        return String.format(
-            Locale.US,
-            "%04d-%02d-%02d",
-            cal.get(Calendar.YEAR),
-            cal.get(Calendar.MONTH) + 1,
-            cal.get(Calendar.DAY_OF_MONTH),
-        )
-    }
-
-    /**
-     * 今天该不该发这一拍：玩家关了、端点没配、当天已经成功发过 —— 三个短路任一命中就不发。
+     * 这一拍该不该发：玩家关了、端点没配、距上次成功不足 [MIN_PING_INTERVAL_MS] —— 任一命中就不发。
      * 编号不在这一格判：首次上报时它还没生成，由接线层在闸后现取，[flush] 再验一次形状。
+     *
+     * [lastPingAtMillis] 为 null = 从未成功发过；时钟回拨（差为负）按「很久没发」放行，
+     * 免得玩家调一次时间就永久停摆。真正的日界仍由服务端 `new Date()` 说了算。
      */
-    fun shouldPing(enabled: Boolean, endpoint: String, lastPingDay: String?, today: String): Boolean =
-        enabled && isEnabled(endpoint) && lastPingDay != today
+    fun shouldPing(
+        enabled: Boolean,
+        endpoint: String,
+        lastPingAtMillis: Long?,
+        nowMillis: Long,
+    ): Boolean {
+        if (!enabled || !isEnabled(endpoint)) return false
+        // 从没成功过 = 视作无限久以前；这样下面只用一条区间判据，不用再多一个出口。
+        val elapsed = if (lastPingAtMillis == null) Long.MAX_VALUE else nowMillis - lastPingAtMillis
+        return elapsed < 0L || elapsed >= MIN_PING_INTERVAL_MS
+    }
 
     /** body 手写 JSON、零依赖：id 已过 [isValidId]，无需转义也没有第二处内容可注入。 */
     fun encodeBody(id: String): String = "{\"kind\":\"$KIND\",\"id\":\"$id\"}"
@@ -103,8 +100,8 @@ object PlayerStatsReporter {
     /**
      * 发一次心跳。
      *
-     * @return true = 服务端 2xx 收下了（接线层可记当日日期）；
-     *         false = 通道关 / 编号不合法 / 非 2xx / 传输抛错（下次冷启再试，不记日期）
+     * @return true = 服务端 2xx 收下了（接线层可记时间戳）；
+     *         false = 通道关 / 编号不合法 / 非 2xx / 传输抛错（下次再试，不记时间戳）
      */
     fun flush(
         endpoint: String,

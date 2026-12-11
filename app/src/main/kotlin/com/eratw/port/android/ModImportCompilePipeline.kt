@@ -235,7 +235,7 @@ internal fun ModImportController.encodeArtifacts(
         erbmBytes = erbmBytes,
         manifestBytes = manifestBytes,
         report = CompiledModuleReport(
-            functionCount = program.functions.size,
+            functionCount = program.functionSlotCount,
             overrideCount = transcoded.descriptor.overrideFunctions.size,
             instructionCount = program.instructionCount - baseCounts.instructionCount,
             entryFunction = compiled.result.entryFunction,

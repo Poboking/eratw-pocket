@@ -1,7 +1,10 @@
 package com.eratw.port.android.market
 
+import com.eratw.port.modhost.ModHostLog
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.ByteBuffer
@@ -28,6 +31,32 @@ import java.nio.file.StandardOpenOption
  *
  * 模块纪律：本文件纯 JVM 零 Android API，定向单测可跑（app 单测源集为 JVM 口径）。
  */
+
+/**
+ * 有界读取 HTTP 响应体（B-7）：累计字节超过 [maxBytes] 立即抛 [IOException]，**不静默截断**
+ * （截断会让 JSON 半截、解析层误判成「端点形状变了」）。[maxBytes] 由调用方引用既有额度常量，
+ * 不另编数字；调用方按各自失败面收口（统计折 Stale、发布回执折 Unreachable）。
+ */
+/** 有界读取的分块缓冲（8 KiB；常量，避免魔法数字）。 */
+private const val MARKET_BODY_READ_BUFFER_BYTES = 8192
+
+internal fun readBoundedMarketBody(input: InputStream, maxBytes: Long, label: String): ByteArray {
+    val out = ByteArrayOutputStream()
+    val buf = ByteArray(MARKET_BODY_READ_BUFFER_BYTES)
+    var total = 0L
+    input.use { stream ->
+        while (true) {
+            val n = stream.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > maxBytes) {
+                throw IOException("$label 响应体累计 $total 字节超过上限 $maxBytes，已拒绝读取（不截断）")
+            }
+            out.write(buf, 0, n)
+        }
+    }
+    return out.toByteArray()
+}
 
 /** 一次统计快照：取数时刻 + zipUrl → 累计下载次数（键 = Releases 的 `browser_download_url`）。 */
 data class MarketStatsSnapshot(
@@ -212,7 +241,9 @@ class MarketStatsHttpFetcher(private val apiUrl: String = MarketContract.RELEASE
                 throw IOException("Releases API HTTP $code")
             }
             // 2xx 分支 inputStream 必在（4xx/5xx 时它是 errorStream，上面已抛）。
-            val body = conn.inputStream.use { stream -> stream.readBytes() }
+            // B-7：响应体有界读，超限抛 IOException（不静默截断）；统计 JSON 与索引同为市场元数据，
+            // 复用 INDEX_MAX_BYTES（512 KiB）额度，不另编数字。
+            val body = readBoundedMarketBody(conn.inputStream, MarketContract.INDEX_MAX_BYTES, "Releases API")
             return String(body, Charsets.UTF_8)
         } finally {
             conn.disconnect()
@@ -247,7 +278,10 @@ class MarketStatsLoader(
         val now = clock()
         val cached = store.read()
         val freshSnapshot = (cached as? MarketStatsState.Ok)?.snapshot
+        // B-7：TTL 补下界 fetchedAtMs <= now（与 MarketServiceImpl.indexFresh 同口径）：
+        // 未来时钟（坏钟 / 篡改）会让 now - fetchedAt 为负、永远小于 TTL，缓存被永久钉死。
         if (!force && freshSnapshot != null &&
+            freshSnapshot.fetchedAtMs <= now &&
             now - freshSnapshot.fetchedAtMs < MarketContract.INDEX_TTL_MS
         ) {
             return Outcome.Ok(freshSnapshot, fromNetwork = false)
@@ -263,7 +297,9 @@ class MarketStatsLoader(
             is MarketStatsParseResult.Ok -> MarketStatsSnapshot(fetchedAtMs = now, downloads = parsed.downloads)
             is MarketStatsParseResult.Invalid -> null
         }
-    } catch (_: IOException) {
+    } catch (e: IOException) {
+        // B-7：超限 / 网络 / 解析读失败都折 Stale，但留一条诊断（不静默吞成「没数据」）。
+        ModHostLog.w("MarketStatsLoader", "统计取数失败，回退旧缓存：${e.message}")
         null
     } catch (_: SecurityException) {
         null

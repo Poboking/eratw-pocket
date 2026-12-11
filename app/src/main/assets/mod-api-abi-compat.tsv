@@ -78,23 +78,31 @@
 20	20
 # v21 = [HookApi] 新增 hook 可挂函数键**只读查询**面（ModDX4-B3）：[HookApi.knownFunctionKeys]，…（ModApi.kt:146-153）
 21	21
-# v22 = [FunctionApi.register] / [FunctionApi.override] 返回 [Registration]（卸载撤销与覆盖 回滚）：两条写口原先返回 Unit，宿主 onDisable / shutdown / 安装失败回滚对 CALLSHARP 函数 无法撤销（卸载后仍可被调用 = 越权）。…（ModApi.kt:155-160）
+# v22 = [FunctionApi.register] / [FunctionApi.override] 返回 [Registration]（卸载撤销与覆盖 回滚）：两条写口原先返回 Unit，宿主 onDisable / shutdown / 安装失败回滚对 CALLSHARP 函数 无法撤销（卸载后仍可被调用 = 越权）。…（ModApi.kt:155-162）
 22	22
-# v23 = 冻前收口三面（互不强制，各自缺省即维持 v22 行为）： - [ModApiCapability] 能力位枚举（15 位）+ [EraMod.requiredCapabilities] 声明面 + [ModApi.ALL_CAPABILITIES] 只读全集：把「契约版本够」细分成「这些面真的接线了」，…（ModApi.kt:162-173）
+# v23 = 冻前收口三面（互不强制，各自缺省即维持 v22 行为）： - [ModApiCapability] 能力位枚举（15 位）+ [EraMod.requiredCapabilities] 声明面 + [ModApi.ALL_CAPABILITIES] 只读全集：把「契约版本够」细分成「这些面真的接线了」，…（ModApi.kt:164-175）
 23	23
-# v24 = 宿主桥窄契约面（Wave 2D，[HeirSelectionBridge] / [HeirSelectionCapable] / [NestedDecisionDriver] / [NestedArbitrationCapable] / [OuterRoundDomainProvider]）： 让宿主（app 壳层）经…（ModApi.kt:175-178）
+# v24 = 宿主桥窄契约面（Wave 2D，[HeirSelectionBridge] / [HeirSelectionCapable] / [NestedDecisionDriver] / [NestedArbitrationCapable] / [OuterRoundDomainProvider]）： 让宿主（app 壳层）经…（ModApi.kt:177-180）
 24	24
-# v25 = 声明式渲染面（[ModContext.render]，详见 [com.eratw.port.modapi.render.RenderApi]）： 作者用 [com.eratw.port.render.api.RenderDecl] 声明「哪一屏的哪个片段由本包接管」，…（ModApi.kt:180-185）
+# v25 = 声明式渲染面（[ModContext.render]，详见 [com.eratw.port.modapi.render.RenderApi]）： 作者用 [com.eratw.port.render.api.RenderDecl] 声明「哪一屏的哪个片段由本包接管」，…（ModApi.kt:182-187）
 25	25
-# v26 = 口上四级回退路由面（FAMILY-READY M2 = CONTRACT-A2-KOJO-ROUTING 实现波）： [ModContext.kojoRoute]（[KojoRouteApi]：claimCharacter / claimFunctionKey / routes / knownFunctionKeys，…（ModApi.kt:187-194）
+# v26 = 口上四级回退路由面（FAMILY-READY M2 = CONTRACT-A2-KOJO-ROUTING 实现波）： [ModContext.kojoRoute]（[KojoRouteApi]：claimCharacter / claimFunctionKey / routes / knownFunctionKeys，…（ModApi.kt:189-196）
 26	26
-# v27 = 词库插排作者面（FAMILY-READY M3 作者面波）：[ModContext.lexicon]（[LexiconApi]： define / pick / entries / defineCsv，按包作用域投影 core LexiconRegistry 的「槽 → 加权池 + 防重复抽取」原语；…（ModApi.kt:196-200）
+# v27 = 词库插排作者面（FAMILY-READY M3 作者面波）：[ModContext.lexicon]（[LexiconApi]： define / pick / entries / defineCsv，按包作用域投影 core LexiconRegistry 的「槽 → 加权池 + 防重复抽取」原语；…（ModApi.kt:198-202）
 27	27
-# v28 = 实体里程碑面（FAMILY-READY M5 实体里程碑波）：[ModContext.milestones]（[MilestoneApi]： onDaily 每日一次跨日实体遍历——引擎枚举已投射实体并隔离失败，阈值判断归 mod 策略）+ [ModApiCapability.MILESTONES] 能力位。…（ModApi.kt:202-205）
+# v28 = 实体里程碑面（FAMILY-READY M5 实体里程碑波）：[ModContext.milestones]（[MilestoneApi]： onDaily 每日一次跨日实体遍历——引擎枚举已投射实体并隔离失败，阈值判断归 mod 策略）+ [ModApiCapability.MILESTONES] 能力位。…（ModApi.kt:204-207）
 28	28
-# v29 = hook 目标键 selector 面（HOOKGLOB1 波）：[HookDecl] 新增 [HookDecl.minMatches]（命中下限， 缺省 1）与 [HookDecl.allowEmpty]（只与 `minMatches = 0` 合法共存）两个声明字段， [HookOptions] 同名透传。…（ModApi.kt:207-214）
+# v29 = hook 目标键 selector 面（HOOKGLOB1 波）：[HookDecl] 新增 [HookDecl.minMatches]（命中下限， 缺省 1）与 [HookDecl.allowEmpty]（只与 `minMatches = 0` 合法共存）两个声明字段， [HookOptions] 同名透传。…（ModApi.kt:209-216）
 29	29
-# v30 = ERB 可见物面（MOD-OWN-1 B）：manifest 里的 `#DIM ... GLOBAL` 声明（`globalDims`）从 「只进 `DeclarationRegistry` 快照」变成**装配期真声明** —— 内核在 `install` 内、`onLoad` 之前 按包序把每条声明落进 `Varia…（ModApi.kt:216-222）
+# v30 = ERB 可见物面（MOD-OWN-1 B）：manifest 里的 `#DIM ... GLOBAL` 声明（`globalDims`）从 「只进 `DeclarationRegistry` 快照」变成**装配期真声明** —— 内核在 `install` 内、`onLoad` 之前 按包序把每条声明落进 `Varia…（ModApi.kt:218-224）
 30	30
-# v31 = 切场景显式信号面（ASYNC-B2）：新增 [ModContext.sceneSignal]（[SceneSignal.notifySceneChanged]） 作者面。Mod 在确认同一局内换地图 / 换场景真正完成后显式扣一次扳机，…（ModApi.kt:224-229）
+# v31 = 切场景显式信号面（ASYNC-B2）：新增 [ModContext.sceneSignal]（[SceneSignal.notifySceneChanged]） 作者面。Mod 在确认同一局内换地图 / 换场景真正完成后显式扣一次扳机，…（ModApi.kt:226-231）
 31	31
+# v32 = 角色只读面（REQ-MODAPI-RW-MOTIVE REQ-1，P0）：新增 [ModContext.characterRead] （[CharacterReadApi]：`intOf` / `strOf` / `relationOf` / `canRead`）+ 能力位 [ModApiCapability.CHAR…（ModApi.kt:233-237）
+32	32
+# v33 = mod-api 发现面三件套（REQ-MODAPI-RW-MOTIVE 的 P2 余项）： ① [HookContext.declaredArity] / [HookContext.isOmitted] 明文化「缺省形参不进 args」 —— args 恒为调用点实参，…（ModApi.kt:245-254）
+33	33
+# v34 = Kotlin → ERB 函数调用面（REQ-MODAPI-RW-MOTIVE REQ-4）：新增 [ModContext.eraCall] （[EraCallApi]：`call(functionKey, args)`）+ 能力位 [ModApiCapability.ERA_CALL]，…（ModApi.kt:256-262）
+34	34
+# v35 = 受控写面两条（REQ-MODAPI-RW-MOTIVE 的 P1 余项）：新增 [ModContext.characterWrite] （[CharacterWriteApi]：按瞬时 charIndex 写角色整型量）+ [ModContext.arrayWrite] （[ArrayWriteApi]：按显式下标写数…（ModApi.kt:264-273）
+35	35

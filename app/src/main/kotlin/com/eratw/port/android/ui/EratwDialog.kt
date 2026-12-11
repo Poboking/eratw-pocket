@@ -267,11 +267,7 @@ internal fun EratwSubhead(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** 一条发丝分隔线：把「说明」与「按钮区」切开，不引入新的底色。 */
-@Composable
-internal fun EratwHairline(modifier: Modifier = Modifier) {
-    HorizontalDivider(modifier = modifier.height(1.dp), color = EratwInk.border(), thickness = 1.dp)
-}
+/** 一条发丝分隔线：已迁 `ui/EratwHairline.kt`（纯 Compose 件，供 uipreview 拷入）。 */
 
 /** 主按钮：实心，用于「这一步玩家最该点的那颗」。[container] 留给分享一类的特殊语义色。 */
 @Composable

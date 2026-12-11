@@ -67,8 +67,24 @@ object ModManageUninstall {
      *   [ModEnablement.markerFile] 同口径）。
      */
     fun uninstall(rt2Dir: File, packageId: String): Boolean {
-        // markerFile 同时起到「拼路径前的 packageId 形状校验」作用（非法即抛）。
+        // markerFile 同时起到「拼路径前的 packageId 形状校验」作用（非法即抛）。校验先于取闸：
+        // 非法输入直接 IAE，不该占闸、也不该被忙态折成 false（B-5）。
         ModEnablement.markerFile(rt2Dir, packageId)
+        // B-5：卸载是 mods/rt2 写相位，统一过进程级写闸；闸严格互斥、非重入，抢不到立刻 false
+        // （调用方上屏「稍后重试」），不排队。闸收在本拥有类，Kojo 卡 / 详情页 / 设置页三条入口
+        // 都走本方法，无需各自取闸（铁律 11）。
+        return RT2_WRITE_GATE.withWriter(
+            ModRt2WriteGate.Writer.UNINSTALL,
+            onBusy = {
+                ModHostLog.w(TAG, "卸载抢闸失败（另一写链占用 mods/rt2）pkg=$packageId")
+                false
+            },
+        ) {
+            uninstallLocked(rt2Dir, packageId)
+        }
+    }
+
+    private fun uninstallLocked(rt2Dir: File, packageId: String): Boolean {
         // 运行期身份必须在删成员之前解析：`.codeid` 侧车本身在本包成员名单里，清扫会把它一起删掉；
         // 删完再读就只能按磁盘身份处理，运行期那份信任标记会留下来（安全面）。
         val runtimeTrustOwner = runtimeTrustOwnerOf(rt2Dir, packageId)

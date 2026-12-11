@@ -1838,6 +1838,84 @@ class SettingsStrings private constructor(
         ja = "既定はオン。1 ページの計算に 1 秒以上かかると、内容欄の最下行に「少女祈祷中…」が呼吸するように表示され、ページが出た時点で消えます。描画だけでゲーム内容は変わりません。オフにするとページの更新だけになり、この行は表示されません。",
     )
 
+    // -----------------------------------------------------------------
+    // 异步引擎 / AI 等待横带 / 流式临时行（ASYNC-C，2026-12）
+    // -----------------------------------------------------------------
+
+    /** 「异步引擎与流式回复」开关标题（默认开）。 */
+    val asyncEngineTitle: String = tr(
+        zh = "异步引擎与流式回复",
+        en = "Async engine & streaming replies",
+        ja = "非同期エンジンとストリーミング返信",
+    )
+
+    /** 开 = 帧泵按 2ms 预算排空异步结果、存档后台原子落盘；关 = 退回同步基线。 */
+    val asyncEngineHint: String = tr(
+        zh = "默认开。开启后帧泵按 2ms 预算排空异步结果、存档走后台原子落盘；关闭则退回同步基线。",
+        en = "On by default. When on, the frame pump drains async results within a 2 ms budget and saves are " +
+            "written atomically in the background; turn it off to fall back to the synchronous baseline.",
+        ja = "既定はオン。オンの間、フレームポンプは 2ms の予算で非同期結果を処理し、セーブはバックグラウンドで" +
+            "原子的に書き込まれます。オフにすると同期ベースラインに戻ります。",
+    )
+
+    /** 「AI 等待时恒显横带」开关标题（默认开）。 */
+    val aiWaitBandTitle: String = tr(
+        zh = "AI 等待时恒显横带",
+        en = "Always show the AI wait band",
+        ja = "AI 待機帯を常に表示",
+    )
+
+    /** 开 = AI/异步等待期横带常驻作取消入口；关 = 受普通长页提示总闸约束。 */
+    val aiWaitBandHint: String = tr(
+        zh = "默认开。AI/异步调用等待期间横带始终显示，作为点击取消入口；关闭后与普通长页提示同受总闸约束。",
+        en = "On by default. During AI/async calls the wait band stays visible as a tap-to-cancel entry; " +
+            "when off it follows the normal long-page hint master switch.",
+        ja = "既定はオン。AI・非同期呼び出しの待機中はキャンセル入口として待機帯を常に表示します。" +
+            "オフにすると通常の長ページ表示マスタースイッチに従います。",
+    )
+
+    /** 「流式回复仅临时行」开关标题（默认开）。 */
+    val streamingLiveLineTitle: String = tr(
+        zh = "流式回复仅临时行",
+        en = "Streaming replies use temporary lines only",
+        ja = "ストリーミング返信は一時行のみ",
+    )
+
+    /** 开 = 流式分片只覆盖临时行、正式输出后落正式行；关 = 逐行正式打印。 */
+    val streamingLiveLineHint: String = tr(
+        zh = "默认开。流式分片只覆盖临时行，语料正式输出后才落正式行；关闭则逐行正式打印。",
+        en = "On by default. Streaming chunks only cover temporary lines and are committed to formal lines once " +
+            "the script output is final; turn it off to print each line formally.",
+        ja = "既定はオン。ストリーミング分片は一時行だけを覆い、脚本の正式出力後に正式行へ確定します。" +
+            "オフにすると各行を正式に印刷します。",
+    )
+
+    // -----------------------------------------------------------------
+    // 扩展插件通用兜底卡（EXT-PLUGIN-UI，2026-12）
+    // -----------------------------------------------------------------
+
+    /** 未登记专属面板的扩展：说明它暂无专属配置界面、下列字段由扩展自声明。 */
+    val extensionGenericHint: String = tr(
+        zh = "该扩展暂未提供专属配置界面；以下字段由扩展自己声明。",
+        en = "This extension does not yet provide a dedicated configuration screen; the fields below are " +
+            "declared by the extension itself.",
+        ja = "この拡張には専用の設定画面がまだありません。以下の項目は拡張自身が宣言したものです。",
+    )
+
+    /** 兜底卡字段清单为空时的状态行。 */
+    val extensionGenericEmpty: String = tr(
+        zh = "没有需要填写的配置项。",
+        en = "There are no configuration fields to fill in.",
+        ja = "入力が必要な設定項目はありません。",
+    )
+
+    /** 兜底卡字段行里密钥字段的后缀标记（{0} 前的字段 id 由调用方拼）。 */
+    val extensionFieldSecretTag: String = tr(
+        zh = "（密钥）",
+        en = " (secret)",
+        ja = "（秘密）",
+    )
+
     /** 「混合界面（试点）」总开关标题（HYBRID-UI-1，默认关）。 */
     val hybridUiTitle: String = tr(
         zh = "混合界面（试点）",
@@ -4552,6 +4630,15 @@ class SettingsStrings private constructor(
         "unifont" -> fontNoteUnifont
         else -> fallback
     }
+
+    // ---- 设置页 onCreate 崩溃兜底 Toast（onCreateCore 抛异常时；{0}=异常类名）----
+    val settingsOpenFailedFormat: String = tr(
+        zh = "设置页打不开（{0}），已返回游戏",
+        en = "Settings could not open ({0}); returning to the game.",
+        ja = "設定画面を開けませんでした（{0}）。ゲームに戻ります。",
+    )
+
+    fun settingsOpenFailed(ex: String): String = fill(settingsOpenFailedFormat, ex)
 
     companion object {
 

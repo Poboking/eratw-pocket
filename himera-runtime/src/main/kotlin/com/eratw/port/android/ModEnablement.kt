@@ -60,10 +60,14 @@ object ModEnablement {
             if (marker.isFile) {
                 true
             } else {
-                runCatching {
+                // F-M-09：并发/重入下 createNewFile 对已存在文件返回 false（不抛），
+                // 旧形 getOrDefault(false) 会把「他人已建好、禁用已生效」误报失败；
+                // 创建结果与在位状态合并：created || marker.isFile。
+                val created = runCatching {
                     rt2Dir.mkdirs()
                     marker.createNewFile()
                 }.getOrDefault(false)
+                created || marker.isFile
             }
         }
     }

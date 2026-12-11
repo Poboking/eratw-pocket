@@ -3,7 +3,6 @@ package com.eratw.port.android.market
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,10 +17,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,9 +33,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -47,23 +44,17 @@ import com.eratw.port.android.ui.EratwGhostButton
 import com.eratw.port.android.ui.EratwInk
 import com.eratw.port.android.ui.EratwText
 import com.eratw.port.android.ui.EratwTextTone
-import com.eratw.port.android.ui.design.ShellAmbientGlow
 import com.eratw.port.android.ui.design.ShellButton
 import com.eratw.port.android.ui.design.ShellEdgeFades
 import com.eratw.port.android.ui.design.ShellField
 import com.eratw.port.android.ui.design.ShellGlyph
 import com.eratw.port.android.ui.design.ShellIcon
 import com.eratw.port.android.ui.design.ShellIconDefaults
-
 import com.eratw.port.android.ui.design.ShellPress
 import com.eratw.port.android.ui.design.ShellShape
-import com.eratw.port.android.ui.design.ShellSideFades
 import com.eratw.port.android.ui.design.ShellSpace
 import com.eratw.port.android.ui.design.ShellType
 import com.eratw.port.android.ui.design.rememberShellFade
-import com.eratw.port.android.ui.design.shellFocusGlow
-import com.eratw.port.android.ui.design.shellGlassSurface
-import com.eratw.port.android.ui.design.shellHalo
 
 /**
  * 创意工坊整页（WORKSHOP-1/2 → 2026-12-04 迁为设置页独立标签档）：浏览 / 我的库 / 发布
@@ -71,16 +62,19 @@ import com.eratw.port.android.ui.design.shellHalo
  * 主人拍板改成与移植版 / 原版引擎 / Mod / 关于并列的第五档——逛包是目的地，不是设置项。
  *
  * ## 信息架构
- * - **浏览**：搜索（名字 / 作者 / 编号）+ kind / 已下载 / 收藏 chips + 组内排序 + 虚拟化列表。
+ * - **浏览**：搜索（名字 / 作者 / 编号）+ 排序菜单 + kind / 已下载 / 收藏 chips + 分组名单。
  * - **我的库**：已装（占用 / 待启用 / 状态点 / 启用 / 卸载）+ 底部可展开的源地址。
  * - **发布**（WORKSHOP-2）：类型卡 + 文件区 + 元数据 + 钉底上传条；原 620×720 Dialog 已拆掉。
  *
  * ## [embedded] 两副面孔
  * - `false`（覆盖层原形态，留给其它宿主 / 测试）：自吃背景与安全区，顶栏带返回钮，
  *   系统返回先回浏览档、再按退出本页；
- * - `true`（设置页标签档）：背景与安全区由设置页壳层统一管，顶栏收成「铜金首字条 +
- *   标题 + 读数 + 拉取」的紧凑页头（返回钮摘除——换目的地用标签条就够，页内再摆一颗
- *   返回是同一意思摆两次）；系统返回经 `actions.onDismiss` 回 Mod 档。
+ * - `true`（设置页标签档）：背景与安全区由设置页壳层统一管，顶栏收成「标题 + 拉取」
+ *   的紧凑页头（返回钮摘除——换目的地用标签条就够，页内再摆一颗返回是同一意思摆两次）；
+ *   系统返回经 `actions.onDismiss` 回 Mod 档。
+ *
+ * 页头与正文不叠装饰面：没有氛围光、没有玻璃面、没有分区身份条。工坊是「逛包」的目的地，
+ * 读得清靠层级与留白，不靠常驻的光效——装饰只解释状态时才出现（M3：动效与表达都要有理由）。
  *
  * 渲染零判定：[MarketViewModel.MarketUiState] 是唯一状态源，本文件只做摆位与取词；
  * 发布态（[WorkshopPublishHost]）是作者面的另一条线，与安装状态机没有一格重叠。
@@ -131,15 +125,6 @@ internal fun WorkshopPage(
                 .safeDrawingPadding()
         },
     ) {
-        // 铜金氛围光（呼吸档）：工坊是 Mod 域的「深空橱窗」，玻璃页头要有东西可透才成立。
-        // 关于页同用这一件但不开呼吸——「逛」的页面光才活着，「看一眼」的页面保持安静。
-        if (embedded) {
-            ShellAmbientGlow(
-                accent = EratwInk.zoneWorkshop(),
-                modifier = Modifier.matchParentSize(),
-                breathing = true,
-            )
-        }
         Column(modifier = Modifier.fillMaxSize()) {
             val screen = WorkshopScreen(state, copy, actions, serviceReady)
             WorkshopTopBar(screen, embedded)
@@ -161,29 +146,6 @@ internal fun WorkshopPage(
         }
     }
     MarketUninstallDialog(state = state, copy = copy, actions = actions)
-}
-
-/** 页头两行：标题（embedded 顶起铜金分区色）+ 概览读数副题。从 [WorkshopTopBar] 拆出守行长。 */
-@Composable
-private fun WorkshopHeaderTitles(
-    state: MarketViewModel.MarketUiState,
-    copy: MarketCopy,
-    embedded: Boolean,
-) {
-    Text(
-        text = copy.workshopTitle,
-        color = if (embedded) EratwInk.zoneWorkshop() else EratwInk.text(),
-        style = ShellType.Title,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
-    Text(
-        text = workshopSubtitle(state, copy),
-        color = EratwInk.textMuted(),
-        style = ShellType.Label,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
 }
 
 /**
@@ -265,11 +227,11 @@ private fun ColumnScope.WorkshopBody(
 }
 
 /**
- * 顶栏：标题 + 概览读数 + 拉取。标题区可压缩，按钮永远可点。
+ * 页头：标题 + 拉取。标题区可压缩，按钮永远可点。
  *
- * embedded（设置页标签档）时收成紧凑页头：铜金首字条顶起「这是工坊域」的身份，返回钮
- * 摘除——目的地切换已由设置页的标签条承担，页内再摆一颗返回是同一意思摆两次（M3：
- * 导航控件不重复）。非 embedded 保留覆盖层原形态（返回钮吃 `actions.onDismiss`）。
+ * embedded（设置页标签档）时返回钮摘除——目的地切换已由设置页的标签条承担，页内再摆一颗
+ * 返回是同一意思摆两次（M3：导航控件不重复）。非 embedded 保留覆盖层原形态（返回钮吃
+ * `actions.onDismiss`）。页头不叠任何装饰面：标题与拉取就是这一页的全部抬头。
  */
 @Composable
 private fun WorkshopTopBar(screen: WorkshopScreen, embedded: Boolean) {
@@ -278,23 +240,11 @@ private fun WorkshopTopBar(screen: WorkshopScreen, embedded: Boolean) {
     val actions = screen.actions
     val serviceReady = screen.serviceReady
     Row(
-        modifier = (
-            if (embedded) {
-                // 玻璃页头：浮在呼吸氛围光上的半透明面（透出底下那团铜金才成立「玻璃」），
-                // 左右留 8dp 让它读成一条悬浮横带。2026-12-04 去流光波：原先这里套的是
-                // 液态玻璃面（同一副配方 + 一道无限循环的横扫光带），现改用静态玻璃面 ——
-                // 横扫不解释任何状态，只是让页头永远在动。
-                Modifier
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-                    .shellGlassSurface(EratwInk.zoneWorkshop())
-            } else {
-                Modifier
-            }
-            )
+        modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = if (embedded) WORKSHOP_EMBEDDED_BAR_HEIGHT else WORKSHOP_TOP_BAR_HEIGHT)
             .padding(
-                start = if (embedded) 10.dp else 6.dp,
+                start = if (embedded) WORKSHOP_SIDE_PADDING else 6.dp,
                 end = if (embedded) 4.dp else 6.dp,
                 top = 4.dp,
                 bottom = 4.dp,
@@ -310,42 +260,18 @@ private fun WorkshopTopBar(screen: WorkshopScreen, embedded: Boolean) {
             ) {
                 Text(copy.workshopBack, style = ShellType.Label)
             }
-        } else {
-            WorkshopZoneMark()
-            Spacer(Modifier.width(8.dp))
         }
-        Column(modifier = Modifier.weight(1f).padding(horizontal = if (embedded) 0.dp else 4.dp)) {
-            WorkshopHeaderTitles(state, copy, embedded)
-        }
+        Text(
+            text = copy.workshopTitle,
+            color = if (embedded) EratwInk.zoneWorkshop() else EratwInk.text(),
+            style = ShellType.Title,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(horizontal = if (embedded) 0.dp else 4.dp),
+        )
         if (serviceReady) {
             WorkshopPullButton(state.busy, actions.onPull, copy)
         }
-    }
-}
-
-/** 分区身份条：铜金渐变竖条 + 外扩微光。工坊读成 Mod 域的另一半，深空里的金属不该是块死色。 */
-@Composable
-private fun WorkshopZoneMark() {
-    Box(
-        modifier = Modifier
-            .size(22.dp)
-            .shellHalo(EratwInk.zoneWorkshop(), alpha = 0.20f),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .width(ShellSpace.AccentBar)
-                .height(20.dp)
-                .clip(ShellShape.Bar)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            EratwInk.zoneWorkshop(),
-                            EratwInk.zoneWorkshop().copy(alpha = ZONE_MARK_BOTTOM_ALPHA),
-                        ),
-                    ),
-                ),
-        )
     }
 }
 
@@ -423,12 +349,20 @@ private fun WorkshopBrowseTab(
             MarketRowParts.MarketNoteLine(state = state)
             MarketUpdateBar(state = state, copy = copy, actions = actions)
             Spacer(Modifier.height(6.dp))
-            // 浏览档三件套直接渲染，不包 AnimatedVisibility：visible 恒 true 时 enter 动画
-            // 从不播放（死代码），而真机上该包装曾成为组合断树载体（2026-12-05 取证）。
-            WorkshopSearchField(state = state, copy = copy, actions = actions)
+            // 工具条两行：搜索 + 排序同一行，过滤 chips 一行。排序原来独占一行还带标签，
+            // 三行工具条把名单压低一整屏；排序是「换一种看法」，不是第三个过滤维度，
+            // 所以它是一枚文字钮 + 单选菜单，当前项在菜单里打勾。
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                WorkshopSearchField(
+                    state = state,
+                    copy = copy,
+                    actions = actions,
+                    modifier = Modifier.weight(1f),
+                )
+                WorkshopSortMenu(state = state, copy = copy, actions = actions)
+            }
             Spacer(Modifier.height(2.dp))
             MarketFilterChips(state = state, copy = copy, actions = actions)
-            WorkshopSortRow(state = state, copy = copy, actions = actions)
             Spacer(Modifier.height(4.dp))
             MarketBrowseBody(
                 state = state,
@@ -459,6 +393,7 @@ private fun WorkshopSearchField(
     state: MarketViewModel.MarketUiState,
     copy: MarketCopy,
     actions: MarketChromeActions,
+    modifier: Modifier = Modifier,
 ) {
     val query = state.browseQuery
     val clearAction: (@Composable () -> Unit)? = if (query.isBlank()) {
@@ -466,9 +401,6 @@ private fun WorkshopSearchField(
     } else {
         { SearchClearAction(label = copy.workshopClearSearch, onClick = { actions.onBrowseQueryChange("") }) }
     }
-    // 聚焦光晕（2026-12-04 工坊美化）：打字的那块面微微发铜金——「我在往哪输入」不只靠
-    // 边框变色回答。失焦 200ms 收掉，不常驻。
-    var focused by remember { mutableStateOf(false) }
     OutlinedTextField(
         value = query,
         onValueChange = actions.onBrowseQueryChange,
@@ -478,7 +410,7 @@ private fun WorkshopSearchField(
         leadingIcon = {
             ShellIcon(
                 glyph = ShellGlyph.SEARCH,
-                tint = if (focused) EratwInk.zoneWorkshop() else EratwInk.textMuted(),
+                tint = EratwInk.textMuted(),
                 modifier = Modifier.padding(start = 8.dp),
             )
         },
@@ -492,10 +424,7 @@ private fun WorkshopSearchField(
         },
         trailingIcon = clearAction,
         colors = ShellField.outlined(),
-        modifier = Modifier
-            .fillMaxWidth()
-            .shellFocusGlow(accent = EratwInk.zoneWorkshop(), active = focused)
-            .onFocusChanged { focused = it.isFocused },
+        modifier = modifier.fillMaxWidth(),
     )
 }
 
@@ -558,53 +487,57 @@ internal fun WorkshopFilterEmpty(
     }
 }
 
-/** 排序条：一行可滚的小 chip；排序只改组内顺序，不改 KINDS 组序。 */
+/**
+ * 排序入口：文字钮 + 单选菜单。排序只改组内顺序，不改 KINDS 组序（组序是契约）。
+ *
+ * 钮面只写「排序」二字：它是这一行的动作名，当前档位由菜单里的对勾交代——钮面跟着读数
+ * 变（下载量 / 名称 / 体积）会让人以为那是另一颗过滤档。
+ */
 @Composable
-private fun WorkshopSortRow(
+private fun WorkshopSortMenu(
     state: MarketViewModel.MarketUiState,
     copy: MarketCopy,
     actions: MarketChromeActions,
 ) {
-    val scroll = rememberScrollState()
-    Box(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(scroll),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(
+            onClick = { open = true },
+            modifier = Modifier.heightIn(min = ShellSpace.RowMinHeight),
+            contentPadding = ShellButton.CompactPadding,
+            colors = ShellButton.text(EratwInk.textDim()),
         ) {
-            EratwText(text = copy.workshopSortLabel, tone = EratwTextTone.MUTED)
+            Text(copy.workshopSortLabel, style = ShellType.Label)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             MarketViewModel.MarketBrowseSort.entries.forEach { sort ->
-                MarketRowParts.MarketChip(
-                    text = when (sort) {
-                        MarketViewModel.MarketBrowseSort.DOWNLOADS -> copy.workshopSortDownloads
-                        MarketViewModel.MarketBrowseSort.NAME -> copy.workshopSortName
-                        MarketViewModel.MarketBrowseSort.SIZE -> copy.workshopSortSize
+                DropdownMenuItem(
+                    text = { Text(sortLabel(sort, copy), style = ShellType.Body) },
+                    trailingIcon = if (sort == state.browseSort) {
+                        {
+                            ShellIcon(
+                                glyph = ShellGlyph.CHECK,
+                                tint = EratwInk.accent(),
+                                size = 15.dp,
+                            )
+                        }
+                    } else {
+                        null
                     },
-                    selected = state.browseSort == sort,
-                    onClick = { actions.onBrowseSort(sort) },
+                    onClick = {
+                        open = false
+                        actions.onBrowseSort(sort)
+                    },
                 )
             }
         }
-        ShellSideFades(
-            start = scroll.canScrollBackward,
-            end = scroll.canScrollForward,
-            color = EratwInk.background(),
-        )
     }
 }
 
-/** 顶栏副题：包数 / 已装 / 占用一条读完；快照还没回来时退回域说明句（不演假零）。 */
-private fun workshopSubtitle(
-    state: MarketViewModel.MarketUiState,
-    copy: MarketCopy,
-): String {
-    val snap = state.snapshot ?: return copy.subtitle
-    return copy.fill(
-        copy.workshopEntrySummaryFormat,
-        snap.packs.size,
-        state.installedRows.size,
-        MarketReadouts.formatBytes(snap.installedBytes),
-    )
+private fun sortLabel(sort: MarketViewModel.MarketBrowseSort, copy: MarketCopy): String = when (sort) {
+    MarketViewModel.MarketBrowseSort.DOWNLOADS -> copy.workshopSortDownloads
+    MarketViewModel.MarketBrowseSort.NAME -> copy.workshopSortName
+    MarketViewModel.MarketBrowseSort.SIZE -> copy.workshopSortSize
 }
 
 /**
@@ -629,11 +562,8 @@ private enum class WorkshopTab {
 internal val WORKSHOP_SIDE_PADDING = 12.dp
 private val WORKSHOP_TOP_BAR_HEIGHT = 52.dp
 
-/** embedded 页头高度：标签条已在头顶交代「在哪一档」，这里只留标题与读数一气的紧凑高度。 */
+/** embedded 页头高度：标签条已在头顶交代「在哪一档」，这里只留标题一行。 */
 private val WORKSHOP_EMBEDDED_BAR_HEIGHT = 44.dp
-
-/** 身份条纵向渐变的下端透明度：上端全色、下端沉入背景，读成金属反光而非贴纸。 */
-private const val ZONE_MARK_BOTTOM_ALPHA = 0.62f
 
 /** 内容最大宽度：超过这一档，行卡两侧只剩空白，扫读反而变累。 */
 private val WORKSHOP_CONTENT_MAX_WIDTH = 760.dp

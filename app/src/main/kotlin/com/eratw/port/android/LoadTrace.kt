@@ -103,14 +103,54 @@ internal class LoadTrace(
     /**
      * 当前装载分段进度（首屏覆盖层的唯一进度源，CONTRACT-BOOTPHASE）。
      *
-     * 只把加锁快照里的阶段名序列交给 [LoadPhaseProgress] 折算，不新增状态、不改采样口径。
+     * 只把加锁快照里的阶段名序列交给 [LoadPhaseProgress] 折算，不新增采样口径；另带两个
+     * 纯读数入参：CSV 总装的逐槽比例（[noteCsvProgress]）与自标定权重（[sliceWeights]）。
      * 与 [logPeak] 同一把 monitor：装载线程与 UI 线程的 `boot.` 交界采样并发追加时不会读到
      * 半张表（2026-11-03 真机 CME 的同一份纪律，见 [snapshot]）。比例来自真实阶段序列，
      * 不是时间估算，也不加速装载、不隐藏失败。
      */
     @Synchronized
     internal fun currentProgress(): LoadProgress? =
-        LoadPhaseProgress.of(snapshot().map { it.stage })
+        LoadPhaseProgress.of(snapshot().map { it.stage }, csvRatio, sliceWeights)
+
+    /**
+     * 会话段内 CSV 总装的逐槽进度（0..1，LOADPROGRESS 波 2026-12-09）。
+     *
+     * 由 `GameSession.csvProgress` → `GameDataLoader.load(onStep)` 送来，只做覆盖层读数：
+     * 不落采样行（几十个数据单元落进 `samples` 会把 `load.peak` 的 series 撑爆，也会让
+     * `RunWatch.recordLoadStage` 每次装载写几十行），所以与阶段名分开走。
+     * [LoadPhaseProgress.of] 在 `session.csv` 还没到时把它折算成区间内的位置。
+     */
+    internal fun noteCsvProgress(ratio: Float) {
+        csvRatio = ratio.coerceIn(0f, 1f)
+    }
+
+    /** CSV 总装逐槽进度；null = 本次装载没有细段读数（既有装置 / 覆盖层未接线）。 */
+    @Volatile
+    private var csvRatio: Float? = null
+
+    /** 自标定权重（`LoadWeights` 从上次成功装载的实测毫秒折出）；null = 用缺省表。 */
+    @Volatile
+    internal var sliceWeights: Map<String, Int>? = null
+
+    /**
+     * 逐段本机实测毫秒：相邻两枚采样 `atMs` 的差 = 该段耗时（首段含预检到 `start` 的空气）。
+     *
+     * 失败标记（[FAIL_STAGE]）不计 —— 它带着整段异常处理的开销，不是某一段的成本。
+     * 同名段重复出现时累加（一局里 `gc.session` 这类交界只出现一次，累加只是兜底）。
+     */
+    internal fun stageMillis(): Map<String, Long> {
+        val snap = snapshot()
+        val out = LinkedHashMap<String, Long>()
+        var prev = 0L
+        for (s in snap) {
+            val ms = (s.atMs - prev).coerceAtLeast(0L)
+            prev = s.atMs
+            if (s.stage == FAIL_STAGE) continue
+            out[s.stage] = (out[s.stage] ?: 0L) + ms
+        }
+        return out
+    }
 
     /** 采一段并落一行日志（release 只采样、不打日志）。 */
     @Synchronized

@@ -41,7 +41,7 @@ import java.io.File
  * ## packageId 的只读推导
  *
  * 冲突扫描要「跳过自身清单」，所以预览必须算出本次包身份。身份派生**只有一份实现**：
- * [ModPackageIds.forSourceNames] / [ModPackageIds.forDeclaredPackageId]（:himera-runtime，E3 语义去重
+ * [ModPackageIds.forSourceNames] / [ModPackageIds.forDeclaredPackageId]（:mod-runtime，E3 语义去重
  * 时从预览与控制器两侧的副本下沉而来），预览与导入都只调它，不许在这里另发明一套哈希。
  * 单测用真控制器实例对拍这两个 id（反向证明见 ModImportPreviewTest）。
  */

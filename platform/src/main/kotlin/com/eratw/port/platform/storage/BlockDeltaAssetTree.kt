@@ -121,7 +121,7 @@ class BlockDeltaAssetTree(
                 continue
             }
             patches[safe] = parsed
-            var prefix = safe
+            var prefix: String = safe
             while (true) {
                 val slash = prefix.lastIndexOf('/')
                 val child = if (slash < 0) prefix else prefix.substring(slash + 1)

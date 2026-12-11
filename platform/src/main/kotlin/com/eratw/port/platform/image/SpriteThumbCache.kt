@@ -49,8 +49,10 @@ fun interface ThumbDecoder<B> {
  * 5. 实现是纯 Kotlin 的按字节 LRU（LinkedHashMap accessOrder=true + synchronized）。契约要的是
  *    按字节 LRU 语义；android.util.LruCache 在 platform 纯 JVM 桩测下不可用（android.jar 桩把
  *    returnDefaultValues 打开后所有方法返回缺省值，逐出语义根本测不到），故用等价纯 Kotlin 实现。
- * 6. 逐出 / trim / close 拿掉的对象不立即回收：先进 DeferredRecycle 等 1s grace（防 Canvas 还在
- *    画被回收的 Bitmap 时崩），由 [drainRecycles] 或在 worker 循环里交给 recycler。
+ * 6. 逐出 / trim 拿掉的对象不立即回收：先进 DeferredRecycle 等 1s grace（防 Canvas 还在
+ *    画被回收的 Bitmap 时崩），由 [drainRecycles] 或在 worker 循环里交给 recycler；
+ *    **close 例外**：close 后 worker 停止、无人再 drain，故 close 在锁外立即 `drainAllAndRecycle`
+ *    不等 grace（见 [close] KDoc），worker 退出前再补一次收干在途解码。
  * 7. 失败负缓存：解码返回 null 的键在 1s TTL 内 [get] 不再入队（避免坏资源反复解码的风暴），
  *    过期后允许重试。
  * 8. 线程安全：LRU 结构、pending 集合、监听器列表（CopyOnWriteArrayList）都并发安全；
@@ -168,7 +170,15 @@ class SpriteThumbCache<B>(
         }
     }
 
-    /** 停 worker、清队列 / 缓存；清缓存时逐个通知 [addEvictListener]；之后 [get] 恒返回 null 且不再起线程。 */
+    /**
+     * 停 worker、清队列 / 缓存；清缓存时逐个通知 [addEvictListener]；之后 [get] 恒返回 null 且不再起线程。
+     *
+     * 回收收口（F-L-06）：`cache.evictAll()` 把全部位图放进 [DeferredRecycle]（1s grace），
+     * 但 close 后 worker 已停、再无人调 [drainRecycles]，这些位图会一直占 native 内存直到 GC。
+     * 故 close 在**锁外**（recycler 可能回调重入，不能持 workerLock）立即 `drainAllAndRecycle`
+     * 不等 grace；worker 退出前还会补一次强制收干，兜住 close drain 之后才完成解码的在途条目。
+     * 即：close 保证回收 close 时刻缓存内的全部位图（经注入 recycler），不保证 close 后新解码的。
+     */
     fun close() {
         synchronized(workerLock) {
             if (closed) return
@@ -180,6 +190,8 @@ class SpriteThumbCache<B>(
         listeners.clear()
         cache.evictAll()
         evictListeners.clear()
+        // 锁外立即收干（drainAllAndRecycle 内部先出队再回调，recycler 重入不占队列锁）。
+        deferredRecycle.drainAllAndRecycle { value -> runCatching { recycler(value) } }
         signalIdle()
     }
 
@@ -234,6 +246,9 @@ class SpriteThumbCache<B>(
             drainRecycles()
             signalIdle()
         }
+        // close 后 worker 退出前补一次强制收干：兜住 close() 自身 drain 之后才完成解码、
+        // 走上面 `else if (closed) add` 入队的在途条目（F-L-06）。
+        deferredRecycle.drainAllAndRecycle { value -> runCatching { recycler(value) } }
     }
 
     companion object {

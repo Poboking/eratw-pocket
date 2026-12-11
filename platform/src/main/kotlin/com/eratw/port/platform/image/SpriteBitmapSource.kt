@@ -310,7 +310,7 @@ class SpriteBitmapSource(
      * `trimCaches` / `invalidate` 的 `evictAll` 走同一个钩子，会话收口由
      * [drainSheetRecycleOnClose] 兜底。
      */
-    private val demotedCache: LruCache<Int, DemotedEntry> by lazy {
+    private val demotedCacheDelegate = lazy {
         object : LruCache<Int, DemotedEntry>(demotedCacheBudgetBytes()) {
             override fun sizeOf(key: Int, value: DemotedEntry): Int = value.bitmap.byteCount
 
@@ -323,8 +323,26 @@ class SpriteBitmapSource(
         }
     }
 
-    /** [demotedCache] 的预算：优先取**活着的**池读数（尊重装置 override），取不到退缺省算式。 */
-    private fun demotedCacheBudgetBytes(): Int {
+    private val demotedCache: LruCache<Int, DemotedEntry> by demotedCacheDelegate
+
+    /**
+     * W3 水位当前落地的缩比（per-mille，[MemoryBudget.NATIVE_SCALE_FULL] = 不缩）。
+     *
+     * 写者为宿主的内存治理线（[applyNativeScale]），读者是懒建的 [demotedCache] 的构造点 ——
+     * `@Volatile` 只保证这一枚 int 的可见性，两张表的 `resize` 各自在 `LruCache` 内部锁里跑。
+     */
+    @Volatile
+    private var nativeScalePermille: Int = MemoryBudget.NATIVE_SCALE_FULL
+
+    /** [demotedCache] 的预算：**已缩比**的值（先取活池读数的静态基准，再按 [nativeScalePermille] 缩）。 */
+    private fun demotedCacheBudgetBytes(): Int = scaledCacheBudget(
+        rawDemotedCacheBudgetBytes(),
+        nativeScalePermille,
+        SHEET_CACHE_SCALE_FLOOR_BYTES / 2L,
+    )
+
+    /** [demotedCache] 的**静态**预算：优先取活着的池读数（尊重装置 override），取不到退缺省算式。 */
+    private fun rawDemotedCacheBudgetBytes(): Int {
         val fromPool = runCatching { aux.peek<GraphicsPool>(GRAPHICS_SLOT)?.pixelBudgetBytes() }.getOrNull()
         return fromPool?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt() ?: defaultDemotedCacheBytes()
     }
@@ -979,6 +997,49 @@ class SpriteBitmapSource(
     }
 
     /**
+     * W3 跨域总账的**实施点**：按进程水位缩比本类的 native 额度（per-mille，1000 = 原样）。
+     *
+     * 缩的是两张大表 —— [sheetCache]（工作表位图，保守 192 / 放开 384 MiB）与 [demotedCache]
+     * （降级位图，随池像素预算）。`bufferCache` / `fileCache`（合计 48 MiB）不参与：它们的量级
+     * 在「缩一半也就省 24 MiB」这一段，动它们只会提高解码重复率，收益对不上风险。
+     *
+     * 判据与档位在 core 的 `MemoryBudget.nativeScaleFor`（**只吃进程 PSS**，Java 堆紧时
+     * 不但不缩、还要靠这两张表让位给像素住所；理由写在那条 KDoc 里）。本函数只做落地：
+     * `LruCache.resize` 自身 synchronized，且会立刻 `trimToSize` 把超额条目推进 [sheetRecycle]
+     * 的宽限期队列（与 [trimCaches] 同一条回收链，不额外 `recycle`）。
+     *
+     * ## 地板：工作表缓存不许缩到装不下一张 sheet
+     *
+     * 语料最大单张 8000×4000 解成 ARGB = 122 MiB（见 [SHEET_CACHE_BUDGET_BYTES] 的推导）。
+     * 低于它，`LruCache.put` 会「先入表、再当场逐出」⇒ **每帧重解**同一张 122 MiB 的表
+     * （0.2.43 记过这条退化）。所以工作表这一档的地板是 [SHEET_CACHE_SCALE_FLOOR_BYTES]
+     * （160 MiB = 122 MiB 单张 + 三成余量）；降级位图缓存没有「单条撑满」的退化路径
+     * （条目是逐张合成图，量级 1–10 MiB），地板取它自己的一半。
+     *
+     * @return 实际生效的两档上限（工作表, 降级位图），供宿主日志取证
+     */
+    fun applyNativeScale(permille: Int): Pair<Int, Int> {
+        val p = permille.coerceIn(0, MemoryBudget.NATIVE_SCALE_FULL)
+        val sheetTarget = scaledCacheBudget(sheetBytes, p, SHEET_CACHE_SCALE_FLOOR_BYTES)
+        sheetCache.resize(sheetTarget)
+        // 缩比先落字段，再取降级位图那档：`demotedCache` 是懒建的，缩比来得比它早时
+        // 创建处的 `demotedCacheBudgetBytes()` 要能读到这个 p —— 否则缩比被静默跳过，
+        // 之后第一次降级就把未缩的上限建起来。
+        nativeScalePermille = p
+        if (demotedCacheDelegate.isInitialized()) demotedCache.resize(demotedCacheBudgetBytes())
+        return sheetTarget to demotedCacheBudgetBytes()
+    }
+
+    /**
+     * W3 读数：当前**生效**的 native 位图缓存额度（工作表, 降级位图），已含缩比。
+     *
+     * 只给报告那一行用。`defaultNativeCacheBudgetBytes()` 给的是**静态**档位额度，缩比落地后
+     * 它就不再等于实际上限 —— 报告里继续写静态值，会让现场把「缩了却还说 560 MiB」当成
+     * 预算泄漏（2026-11-04 报告 `004311` 那条「两处预算自相矛盾」的翻版）。
+     */
+    fun nativeCacheBudgetReadout(): Pair<Int, Int> = sheetCache.maxSize() to demotedCacheBudgetBytes()
+
+    /**
      * 四个位图缓存当前占用的字节数之和（诊断读数）。
      *
      * `LruCache.size()` 是各条目 `sizeOf` 之和，即已用字节（不是条目数）；
@@ -1556,6 +1617,37 @@ class SpriteBitmapSource(
          */
         internal const val SHEET_CACHE_BUDGET_BYTES_GENEROUS: Int =
             MemoryBudget.NATIVE_CACHE_GENEROUS_BYTES.toInt()
+
+        /**
+         * 工作表缓存在 W3 缩比下的**地板**（字节）：160 MiB。
+         *
+         * 122 MiB 是语料最大单张（8000×4000 ARGB，推导见 [SHEET_CACHE_BUDGET_BYTES]），地板必须
+         * 容得下它，否则缩比一落地就退化回「逐帧重解那一张」（0.2.43 记过这条退化）。取
+         * 160 MiB = 122 × 1.31：留三成给「同一屏要两张 sheet」与 `LruCache.sizeOf` 的统计口径差。
+         * 降级位图缓存不用这个值，取它的一半（见 [applyNativeScale]）。
+         */
+        internal const val SHEET_CACHE_SCALE_FLOOR_BYTES: Long = 160L * 1024L * 1024L
+
+        /**
+         * W3 缩比的**纯算术**：以静态上限为基准按 per-mille 缩，带上下钳。
+         *
+         * 三条不变量（`SpriteBitmapSourceNativeScaleTest` 逐一钉住）：
+         * - **先乘后除**：`base * p / 1000`。先除会丢尾巴 ⇒ `1000` 回不到初值、来回缩放向下漂移；
+         * - **上限 = 基准**：缩比只许变紧，`permille > 1000` 按 1000 钳，不许把静态上限抬上去；
+         * - **下限 = `floorBytes`**：缓存缩到装不下单条最大条目就会「入表即逐出 ⇒ 每帧重解」，
+         *   地板因此是**功能的**下界而不是拍出来的余量；`base` 本身低于地板时地板散成 `base`。
+         *
+         * `permille = 0` 落在`floorBytes` 上（不是 0）：像素住所的 0 是「这条路关掉」，
+         * 位图缓存没有「关掉」语态——`LruCache` 上限 0 只是让每次 `put` 当场逐出，
+         * 等价于每帧重解，那是退化不是收紧。
+         */
+        internal fun scaledCacheBudget(baseBytes: Int, permille: Int, scaledCacheFloorBytes: Long): Int {
+            if (baseBytes <= 0) return 0
+            val base = baseBytes.toLong()
+            val p = permille.coerceIn(0, MemoryBudget.NATIVE_SCALE_FULL).toLong()
+            val floor = scaledCacheFloorBytes.coerceIn(0L, base)
+            return (base * p / MemoryBudget.NATIVE_SCALE_FULL).coerceIn(floor, base).toInt()
+        }
 
         /**
          * 本档生效的工作表缓存预算（构造期一次现取，见 [sheetBytes]，不在绘制热路径上）：

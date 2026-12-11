@@ -115,7 +115,7 @@ object MarketDraftCheck {
             )
             !PACK_ID_RE.matches(d.id) -> MarketPackBuilder.DraftProblem(
                 MarketRejectCodes.ID_INVALID,
-                "包 id 只能用小写字母、数字、点、下划线、连字符（如 my.kojo.pack）",
+                "包 id 只能用小写字母、数字、点、下划线、连字符（如 my.example.pack）",
                 MarketPackBuilder.DraftProblem.Reason.ID,
                 MarketPackBuilder.DraftProblem.Field.ID,
             )

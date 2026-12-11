@@ -11,6 +11,7 @@ import com.eratw.port.core.host.CBG_SLOT
 import com.eratw.port.core.host.CbgPool
 import com.eratw.port.core.host.GRAPHICS_SLOT
 import com.eratw.port.core.host.GraphicsPool
+import com.eratw.port.core.host.MemoryBudget
 import com.eratw.port.core.host.RuntimeAux
 import com.eratw.port.core.host.SpriteEvictScratch
 import com.eratw.port.core.host.SpritePool
@@ -35,7 +36,9 @@ import kotlin.math.roundToInt
  *   View 侧缓存只许主线程收；
  * * **跨线程安全**：池本体（SpritePool / GraphicsPool）自带 `@Synchronized` regime（见
  *   `GraphicsBuffer` 类 KDoc「回收侧会从 UI 线程遍历这张表」）；[releaseResourceImagePixels]
- *   在两种线程都会被调，非 VM 线程时只登记 [gfxSweepRequested]、由 VM 侧下一拍兑现。
+ *   的 sprite 像素 deferred 回收在**调用线程内直接执行**（池锁串行、scratch 仅锁内复用，
+ *   VM/UI 两线程均可），其中 graphics 池 deferred 回收（[releaseGfxDeferredPixels]）仅 VM
+ *   线程执行——UI 线程调用时只登记 [gfxSweepRequested]，由 VM 侧下一拍兑现。
  *
  * ## 与宿主的接缝
  * 宿主注入 [currentAux] / [graphicsFrames] / [heartbeat] / [saveCheckpointSignal] /
@@ -78,6 +81,13 @@ internal class MemoryGovernor(
 
     private var lastImageReleaseAtMs = -1L
     private var lastUnusedReleaseAtMs = -1L
+
+    /** W3：上一次落地的 native 缩比（per-mille）；`-1` = 还没落地过。只在 band 变化时才动额度。 */
+    @Volatile
+    private var lastNativeScalePermille = -1
+
+    /** W3 读数：当前落地的 native 缩比（`-1` = 本进程还没落地过，等价于没缩）。 */
+    internal fun nativeScalePermilleReadout(): Int = lastNativeScalePermille
 
     private val foregroundFootprintHits = AtomicLong(0L)
     private val backgroundFootprintHits = AtomicLong(0L)
@@ -213,6 +223,11 @@ internal class MemoryGovernor(
             return 0L
         }
         val budgetLabel = if (budget == Long.MAX_VALUE) "不可知" else "${bytesToMiB(budget)}MiB"
+        // native 像素额度（2026-12-08）：这一档的「先搬 native」成不成，取决于额度还剩多少。
+        // 不把这两个数打出来，现场只能看到「无可逐出」而不知道是被额度闸拦下的。
+        val nativeMiB = bytesToMiB(gfx.nativeResidentBytes())
+        val nativeBudget = gfx.nativeBudgetBytes()
+        val nativeBudgetLabel = if (nativeBudget == Long.MAX_VALUE) "不可知" else "${bytesToMiB(nativeBudget)}MiB"
         // `sprites == 0` 不再等于「什么都没做」：2026-12-08 起这一档先搬 native（像素离开
         // Java 堆、名字不摘），那种收场是 names=0 而 freed>0 —— 判据要两条一起看，
         // 否则报告上会把「这一档刚救了 149 MiB」写成「无可逐出」。
@@ -220,17 +235,23 @@ internal class MemoryGovernor(
             Log.i(
                 TAG,
                 "trim.sprites 无可逐出（驻留=${bytesToMiB(resident)}MiB 预算=$budgetLabel" +
+                    " native=$nativeMiB/$nativeBudgetLabel MiB" +
                     " 保留 ${keep.guardCount()} 个在引用中的缓冲）",
             )
             return 0L
         }
         val freedBytes = evicted.pixels * BYTES_PER_PIXEL
         val freedMiB = bytesToMiB(freedBytes)
-        Log.i(TAG, "trim.sprites names=${evicted.sprites} freed=${freedMiB}MiB used=${usedMiB}MiB/$maxMiB")
+        Log.i(
+            TAG,
+            "trim.sprites names=${evicted.sprites} freed=${freedMiB}MiB used=${usedMiB}MiB/$maxMiB" +
+                " native=$nativeMiB/$nativeBudgetLabel MiB",
+        )
         RunWatch.forceSample(
             context,
             "trim.sprites n=${evicted.sprites} freed=${freedMiB}MiB" +
-                " used=${usedMiB}MiB/$maxMiB resident=${bytesToMiB(resident)}MiB budget=$budgetLabel",
+                " used=${usedMiB}MiB/$maxMiB resident=${bytesToMiB(resident)}MiB budget=$budgetLabel" +
+                " native=$nativeMiB/$nativeBudgetLabel MiB",
             heartbeat(),
         )
         return freedBytes
@@ -307,6 +328,12 @@ internal class MemoryGovernor(
                 )
                 journalEvict(freed)
             }
+            // W3 的唯一「常驻心跳」：回合边界这一发已经付过 PSS 与总内存的读数成本，
+            // 顺手落一次跨域水位（档未变时 `applyNativeWaterLevel` 直接返回，零动作）。
+            // 不挂在这里的话，`pressureCheckpointReclaim` / `onTrim` 只在堆紧或系统压力时
+            // 才被调用 ⇒ 「堆还空、PSS 已贴线」那一相位（native 位图涨满）永远看不到缩比。
+            runCatching { applyNativeWaterLevel(pssMiB, totalRamMiB) }
+                .onFailure { Log.w(TAG, "跨域水位落地失败（回合回收不受影响）", it) }
         }
 
         val (used, max) = heapSnapshotMiB()
@@ -458,7 +485,84 @@ internal class MemoryGovernor(
                 )
             }
         }
+        // W3：同一拍顺带落一次跨域水位（band 没变就零成本返回，见 applyNativeWaterLevel）。
+        runCatching { applyNativeWaterLevel() }
+            .onFailure { Log.w(TAG, "跨域水位落地失败（回收不受影响）", it) }
     }
+
+    /**
+     * W3 跨域总账的**宿主接线**：把进程 PSS 水位换成一份 [MemoryBudget.Reading]，
+     * 由 `MemoryBudget.nativeScaleFor` 出缩比，落到两个 native owner：
+     * [GraphicsPool.applyNativeScale]（像素住所）与 [SpriteBitmapSource.applyNativeScale]
+     * （两张大位图缓存）。
+     *
+     * ## 分母从哪来（这是「不拍脑袋」的唯一出处）
+     *
+     * 分母**不是**我们编的比例，而是平台自己给这台机器上的可见进程定的 PSS 上限：取 OEM 的
+     * lmkd 档位表（`/vendor/etc/memory-limiter-config.xml`，读不到回 `/system/etc/...`，由
+     * [MemoryLimiterConfig] 解析）里按总内存选中的那一档，与 `turn.pssfootprint` 判式**同一个
+     * 入口**（[visiblePssBudgetMiB] → `RunTrail.memoryLimiterBudgetMiB(visible = true)`）。
+     * 读不到档位表 / 这一档不适用 ⇒ `pssCalibrated = false` ⇒ [MemoryBudget.pssFillOf] 返回
+     * `-1` ⇒ 缩比恒 1000，**机制不生效**（与 W3 之前逐字相同），绝不拿假分母制造
+     * 「看起来在治理」的动作。
+     *
+     * ## 为什么只看 PSS、不看 Java 堆
+     *
+     * 见 `MemoryBudget.nativeScaleFor` 的 KDoc：Java 堆紧的时刻恰恰要把像素**搬去** native，
+     * 缩 native 额度就是把唯一的降级出口堵死（0.2.488 映姫 那批 514 张正是这个形状）。
+     *
+     * ## 频次
+     *
+     * band 未变 ⇒ 直接返回（`lastNativeScalePermille` 比对），不碰任何缓存；band 变了才
+     * `resize` + 日志 + 采样。调用点三处：**回合边界** [releaseImagePixelsIfHeapHigh]
+     * （复用那一发已经付过成本的 PSS / 总内存读数，是唯一常驻心跳 —— 否则「堆还空、PSS
+     * 已贴线」那一相位永远看不到缩比）、页中检查点 [pressureCheckpointReclaim]、`onTrim`
+     * 的 [trimGraphicsCaches]。
+     *
+     * @return 本次生效的缩比（per-mille，1000 = 原样）
+     */
+    internal fun applyNativeWaterLevel(
+        pssMiB: Long = processPssMiB(),
+        totalRamMiB: Long = deviceTotalRamMiB(),
+    ): Int {
+        val ceilingMiB = visiblePssBudgetMiB(totalRamMiB)?.takeIf { it > 0L }
+        val reading = MemoryBudget.Reading(
+            heapUsed = -1L,
+            heapMax = -1L,
+            pssBytes = if (pssMiB > 0L) pssMiB * BYTES_PER_MIB else -1L,
+            processCeilingBytes = ceilingMiB?.let { it * BYTES_PER_MIB } ?: -1L,
+            pssCalibrated = ceilingMiB != null,
+        )
+        val permille = MemoryBudget.nativeScaleFor(MemoryBudget.pssFillOf(reading))
+        if (permille == lastNativeScalePermille) return permille
+        lastNativeScalePermille = permille
+        val pool = currentAux()?.peek<GraphicsPool>(GRAPHICS_SLOT)
+        val pixelBudget = runCatching { pool?.applyNativeScale(permille) }.getOrNull()
+        val caches = runCatching { graphicsFrames()?.applyNativeScale(permille) }.getOrNull()
+        val line = "native.scale p=$permille" +
+            " pss=${pssMiB}MiB/${ceilingMiB?.let { "${it}MiB" } ?: "未标定"}" +
+            " px=${pixelBudget?.let { "${bytesToMiB(it)}MiB" } ?: "?"}" +
+            " sheet=${caches?.let { "${bytesToMiB(it.first.toLong())}MiB" } ?: "?"}" +
+            " demoted=${caches?.let { "${bytesToMiB(it.second.toLong())}MiB" } ?: "?"}"
+        Log.i(TAG, "trim.water $line")
+        RunWatch.forceSample(context, line, heartbeat())
+        return permille
+    }
+
+    /**
+     * 进程级 PSS 的**分母**：平台给本进程（前台可见态）的可驻留上限。
+     *
+     * 与 [releaseImagePixelsIfHeapHigh] 里那条 `turn.pssfootprint` 判式**同一个入口**
+     * （[RunTrail.memoryLimiterBudgetMiB]，`visible = true`）：设备档位表读得到就用厂商值，
+     * 读不到回落 AOSP 标准档；`null` = 这一档不适用（RAM 落在表外或无配置），此时
+     * W3 水位**不生效**（缩比恒满分），不拿估算分母制造假动作。
+     *
+     * 为什么不写成 `totalRam - memVisible`：`memVisible` 是**平台对单个可见进程的 PSS 上限**
+     * （同一张表的 `memNotVisible` 就是切后台那一相位用的），不是「留给系统的剩余量」；
+     * 拿总内存减它得出的分母动辄是 5–6 GB，填充率永远趋 0 ⇒ 机制等于关掉。
+     */
+    private fun visiblePssBudgetMiB(totalRamMiB: Long): Long? =
+        RunTrail.memoryLimiterBudgetMiB(totalRamMiB, visible = true, config = memoryLimiterDevice?.sets)
 
     internal fun trimGraphicsCaches(deep: Boolean): NativeTrimReadout {
         val before = nativeCacheSnapshot()
@@ -468,6 +572,9 @@ internal class MemoryGovernor(
         // 缩略图表与帧表 / 本屏位图相互独立（各有预算，见 SpriteThumbCache 类 KDoc）：
         // 只收已建实例；currentOrNull 不懒建，内存压力时刻绝不再要一份新预算。
         NativeTrimPlan.trimThumbs(SpriteThumbCacheHolder.currentOrNull())
+        // W3：`onTrim` 也落一次跨域水位（深收之后 band 往往已经变了，早一拍缩比能少一次抖动）。
+        runCatching { applyNativeWaterLevel() }
+            .onFailure { Log.w(TAG, "跨域水位落地失败（回收不受影响）", it) }
         val readout = NativeTrimReadout(before, nativeCacheSnapshot(), deep)
         Log.i(TAG, "trim.graphics deep=$deep viewFreed=${readout.viewFreedMiB()}MiB${readout.suffix()}")
         return readout

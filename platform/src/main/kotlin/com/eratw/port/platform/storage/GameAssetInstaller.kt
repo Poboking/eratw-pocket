@@ -484,6 +484,17 @@ class GameAssetInstaller(
             UpdatePolicy.unpackSuppressedByNewerDiskData(diskDataVersion, recordDataVersion)
 
     /**
+     * 本轮读到的玩家资产所有权清单（[UserAssetOwnership]）；[installLocked] 开头装一次。
+     *
+     * 放在字段而不是 plan 的参数里，是为了让「谁都不许忘」这条纪律只有一处兑现点：
+     * 所有落盘裁决都经 [plan] 一处收口，见 [applyOwnership]。
+     */
+    private var ownership: UserAssets = UserAssets(emptySet())
+
+    /** 本轮因在册而**没有**被自愈打回的条目数（[Result.ownedKeptFiles]）。 */
+    private var ownedKeptFiles: Int = 0
+
+    /**
      * 逐文件「本轮要不要重拷」的唯一裁决口（CONTRACT-BOOTUNPACK）。
      *
      * [shapeStale] 是首启档的形状判据（长度不符 / 压缩条目为空 / 内容对账不符 / 配对联动），
@@ -529,8 +540,13 @@ class GameAssetInstaller(
      * @param programSha256Verified program 是否按侧车声明核对通过（没有 program 可拷时为 false）
      * @param deletedFiles **差量档**按删除表真正删掉的盘上文件数（全量/首启档恒 0）
      * @param blockedDeletions 删除表里**没执行**的行数：越出资产范围、撞保护名单、
-     *   指向目录、或包内自己也带了这条。非 0 说明这张表与发布侧的口径不符，
+     *   指向目录、包内自己也带了这条、**盘上内容已被玩家改动**（与 [DataDigest] 的 sha 不符）、
+     *   或该路径在 [UserAssetOwnership] 在册。非 0 说明这张表与盘上真实状态不符，
      *   调用方**必须记日志并回传**（数据照样是好的，只是该删的旧文件还留在盘上）
+     * @param ownedKeptFiles 本轮**因在册而没有自愈**的文件数（[UserAssetOwnership] 的可见读数；
+     *   老盘无清单时恒 0，与加这条读数之前逐字相同）
+     * @param warnings 需要调用方记一行 WARN 的可读原因（清单不可用、删除被所有权挡住等）；
+     *   空表 = 这一轮没有任何需要玩家/上报面知道的事
      * @param recordProblem 文件级摘要**没写下去**的原因（null = 写好了，或本轮没要求写）；
      *   非空不影响本轮数据的正确性，只影响下一轮能不能走差量
      */
@@ -541,6 +557,8 @@ class GameAssetInstaller(
         val programSha256Verified: Boolean,
         val deletedFiles: Int = 0,
         val blockedDeletions: Int = 0,
+        val ownedKeptFiles: Int = 0,
+        val warnings: List<String> = emptyList(),
         val recordProblem: String? = null,
     )
 
@@ -565,6 +583,10 @@ class GameAssetInstaller(
 
     /** [install] 的本体（此时已持有跨进程锁；规划与落盘全在锁内）。 */
     private fun installLocked(onProgress: (Progress) -> Unit): Result {
+        // 所有权清单在**规划之前**装一次（见 [UserAssetOwnership]）：它只影响「已在位的目标
+        // 要不要重拷」，不影响任何路径形状判据。读不出来就是空表 + 一条 WARN = 旧行为。
+        ownership = UserAssetOwnership.read(gameRoot)
+        ownedKeptFiles = 0
         // 差量档的资格在**动盘之前**就问完：包里只带半对产物（有 program 没侧车）就整包拒掉，
         // 这时候一个字节都还没落，失败是「什么都没发生」而不是「装坏了一版」（见 KDoc）。
         val deltaDeletions = deltaDeletionsOrNull()
@@ -651,6 +673,9 @@ class GameAssetInstaller(
             deletedPaths = deletions.deletedPaths,
             isDelta = deltaDeletions != null,
         )
+        val warnings = ArrayList<String>()
+        ownership.problem?.let { warnings += "玩家资产清单不可用，本轮按旧口径全量自愈：$it" }
+        warnings += deletions.warnings
         return Result(
             copiedFiles = copiedFiles,
             skippedFiles = steps.size - copiedFiles,
@@ -658,6 +683,8 @@ class GameAssetInstaller(
             programSha256Verified = verified,
             deletedFiles = deletions.deletedCount,
             blockedDeletions = deletions.blockedCount,
+            ownedKeptFiles = ownedKeptFiles,
+            warnings = warnings,
             recordProblem = recordProblem,
         )
     }
@@ -906,6 +933,7 @@ class GameAssetInstaller(
         val deletedCount: Int,
         val blockedCount: Int,
         val deletedPaths: List<String>,
+        val warnings: List<String> = emptyList(),
     )
 
     /**
@@ -927,42 +955,114 @@ class GameAssetInstaller(
      * 是目录 ⇒ 不做递归删除，计受阻；**删不下去 ⇒ 抛**（`File.delete()` 返回 false 是真故障：
      * 只读挂载、被别的进程占着，那必须让屏上看得到）。
      *
+     * ## 第五、六关：盘上内容是谁的（2026-12-10，ASSET-OWN-1 L3）
+     *
+     * 前四关全是「路径」判据，一条都不看内容 —— 于是一张点名的删除表能直接抹掉玩家刚换的图。
+     * 每装一次都写一份文件级 sha256 摘要（[readDataDigest]），判据现成，只是没接：
+     *
+     * 5. **摘要在册且盘上 sha ≠ 摘要 sha** ⇒ 计受阻 + 一条 WARN，不删。这是「玩家改过」的
+     *    硬证据（摘要记的是解包器自己落下去的那一版）；摘要读不出/盘上读不出时按「不改」处理，
+     *    宁留勿删（删除表的语义是清理官方旧文件，不是清理玩家文件）。
+     * 6. **路径在 [UserAssetOwnership] 在册** ⇒ 计受阻，不删。所有权比 baseline 优先：素材包
+     *    导入的图哪怕字节恰好等于旧官方版（摘要对得上），也不该被数据包顺手清掉。
+     *
      * 空目录不收拾：删完文件留下的空目录对装载侧无意义（读的是文件路径，不是目录清单），
      * 而「顺手回收空父目录」要再判一遍「这目录是不是别人还有用」，赔进去的复杂度不值。
      */
     private fun applyDeltaDeletions(paths: List<String>?): DeletionOutcome {
-        if (paths.isNullOrEmpty()) return DeletionOutcome(0, 0, emptyList())
         val rootPath = canonicalRootPath()
+        val digest = readDataDigest(gameRoot)
+        val owned = ownership.entries
         val deleted = ArrayList<String>()
+        val warnings = ArrayList<String>()
         var blocked = 0
-        for (rel in paths) {
-            if (deletionIsProtected(rel) || !deletionWithinAssetUniverse(rel)) {
-                blocked++
-                continue
+        for (rel in paths.orEmpty()) {
+            when (val verdict = deleteVerdict(rel, rootPath, digest, owned)) {
+                DeleteVerdict.Skip -> {}
+                DeleteVerdict.Delete -> deleted += rel
+                is DeleteVerdict.Blocked -> {
+                    blocked++
+                    verdict.warning?.let { warnings += it }
+                }
             }
-            if (assets.fileSize(rel) != null) continue
-            if (rel == PROGRAM_ASSET || rel == META_ASSET) {
-                blocked++
-                continue
-            }
-            val target = File(gameRoot, rel)
-            val canonical = runCatching { target.canonicalFile }.getOrNull()
-            if (canonical == null || !isInsideRoot(rootPath, canonical.absolutePath)) {
-                blocked++
-                continue
-            }
-            if (!target.exists()) continue
-            if (!target.isFile) {
-                blocked++
-                continue
-            }
-            if (!target.delete()) {
-                throw AssetInstallException("无法删除差量表指出的旧文件：${target.absolutePath}")
-            }
-            deleted += rel
         }
-        return DeletionOutcome(deleted.size, blocked, deleted)
+        return DeletionOutcome(deleted.size, blocked, deleted, warnings)
     }
+
+    /** 单条删除裁决的结果（[applyDeltaDeletions] 的唯一判据口）。 */
+    private sealed interface DeleteVerdict {
+        /** 盘上本来就没有 / 包内自己也带了：幂等，不算受阻也不算删掉。 */
+        data object Skip : DeleteVerdict
+
+        /** 真删。 */
+        data object Delete : DeleteVerdict
+
+        /** 不删；`warning` 非空时由调用方记一行（越界/保护/内容被改/在册都要能说出理由）。 */
+        data class Blocked(val warning: String? = null) : DeleteVerdict
+    }
+
+    /**
+     * 一条路径的六关（[applyDeltaDeletions] 的 KDoc 逐关对应）。
+     *
+     * 单条成函数是为了让「每一关为什么挡」只有一处：调用方那个循环只做计数与拼读数，
+     * 判据改动不会再散回循环体里（detekt 的「一个循环里超过一个 continue」正是这种散落的症状）。
+     */
+    private fun deleteVerdict(
+        rel: String,
+        rootPath: String,
+        digest: DataDigest?,
+        owned: Set<String>,
+    ): DeleteVerdict {
+        val target = File(gameRoot, rel)
+        val canonical = runCatching { target.canonicalFile }.getOrNull()
+        val insideRoot = canonical != null && isInsideRoot(rootPath, canonical.absolutePath)
+        return staticBlock(rel, insideRoot)
+            ?: stateBlock(target)
+            ?: contentBlock(rel, target, digest?.entries?.get(rel), owned)
+            ?: deleteNow(target)
+    }
+
+    /** 不读盘的前四关：保护名单、资产宇宙、随包资产（assets 里有就得留）、越界与程序产物。 */
+    private fun staticBlock(rel: String, insideRoot: Boolean): DeleteVerdict? = when {
+        deletionIsProtected(rel) || !deletionWithinAssetUniverse(rel) -> DeleteVerdict.Blocked()
+        assets.fileSize(rel) != null -> DeleteVerdict.Skip
+        rel == PROGRAM_ASSET || rel == META_ASSET -> DeleteVerdict.Blocked()
+        !insideRoot -> DeleteVerdict.Blocked()
+        else -> null
+    }
+
+    /** 盘上形态：不存在当「没什么可删」，不是普通文件一律不动。 */
+    private fun stateBlock(target: File): DeleteVerdict? = when {
+        !target.exists() -> DeleteVerdict.Skip
+        !target.isFile -> DeleteVerdict.Blocked()
+        else -> null
+    }
+
+    /** 内容关：摘要在册而字节不符 / 玩家资产清单在册 ⇒ 都按所有权留住并给出理由。 */
+    private fun contentBlock(
+        rel: String,
+        target: File,
+        recorded: DataDigestEntry?,
+        owned: Set<String>,
+    ): DeleteVerdict? = when {
+        recorded != null && !contentMatchesDigest(target, recorded) ->
+            DeleteVerdict.Blocked("差量删除表点名了内容已被改动（或读不出）的文件，按所有权保留：$rel")
+        rel in owned ->
+            DeleteVerdict.Blocked("差量删除表点名了玩家资产清单在册的文件，按所有权保留：$rel")
+        else -> null
+    }
+
+    private fun deleteNow(target: File): DeleteVerdict =
+        if (target.delete()) DeleteVerdict.Delete else throw AssetInstallException(
+            "无法删除差量表指出的旧文件：${target.absolutePath}",
+        )
+
+    /**
+     * 盘上字节是否仍等于摘要在册的那一版；读不出按「不等于」处理（宁留勿删，见
+     * [applyDeltaDeletions] 第五关）。
+     */
+    private fun contentMatchesDigest(file: File, entry: DataDigestEntry): Boolean =
+        file.length() == entry.bytes && (sha256OfFile(file)?.equals(entry.sha256Hex, ignoreCase = true) == true)
 
     /** 游戏根的 canonical 形态；根还不存在时退回绝对路径（此时任何删除目标都必然「盘上没有」）。 */
     private fun canonicalRootPath(): String =
@@ -1198,7 +1298,30 @@ class GameAssetInstaller(
             walkTree(dir, steps, compressedStale && dir != BAD_FRAMES_DIR)
         }
         planBuiltinRt2Manifests(steps)
+        ownedKeptFiles = applyOwnership(steps)
         return steps
+    }
+
+    /**
+     * 所有权漏斗：**规划完成后**统一把在册条目的 `needed` 改成 false（ASSET-OWN-1 L3）。
+     *
+     * 为什么在这里而不在 [needsCopy]：同一轮规划有七八个调用点（产物对、配置、walkTree、
+     * RT2 两件套），每个都各自算形状判据；把所有权塞进 [needsCopy] 只能盖住其中一路，
+     * 「每个调用点都得记得问一次」正是本波要消掉的耦合泄漏。放在漏斗里，新增任何一类规划
+     * 都自动获得「在册即不覆盖」。
+     *
+     * 三条不许越过的边界：
+     * - **目标不存在照旧补装**（`target.isFile` 为假 ⇒ 不跳）：删了玩家那张图不是「恢复默认」，
+     *   而是让游戏缺图；
+     * - 产物对（`erbc.v1` 目录）与 `emuera.config`：清单 [UserAssetOwnership.normalize] 已按
+     *   根段（`resources`/`sound`）拒收，这里不重复判，也不给白名单开后门；
+     * - 空表（老盘/坏清单）⇒ 一个 Step 都不碰，逐字节零变化。
+     */
+    private fun applyOwnership(steps: List<Step>): Int {
+        val owned = ownership.entries
+        val kept = steps.filter { it.needed && it.target.isFile && it.relPath in owned }
+        kept.forEach { it.needed = false }
+        return kept.size
     }
 
     /**
@@ -1912,7 +2035,12 @@ class GameAssetInstaller(
         val target: File,
         val sources: List<Source>,
         val relPath: String,
-        val needed: Boolean,
+        /**
+         * 本轮要不要落盘。`var` 是因为 [applyOwnership] 要在**全部规划完成之后**统一改判：
+         * 所有权是整件事的最后一道闸（见 [UserAssetOwnership]），散在各个 `needsCopy` 调用点
+         * 判会让「每个调用点都得记得问一次」变成新的漏网形态。
+         */
+        var needed: Boolean,
         val verifyProgram: Boolean = false,
         val pairArtifact: Boolean = false,
     ) {

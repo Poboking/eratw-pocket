@@ -204,10 +204,10 @@ internal object EventJournal {
     fun flushForExit(timeoutMs: Long = EXIT_DRAIN_TIMEOUT_MS): Boolean {
         if (dir == null || !writerAlive) return true
         val deadline = System.nanoTime() + timeoutMs * 1_000_000L
-        while (System.nanoTime() < deadline && (!queue.isEmpty || writerBusy)) {
+        while (System.nanoTime() < deadline && (!queue.isEmpty() || writerBusy)) {
             LockSupport.parkNanos(5_000_000L)
         }
-        if (queue.isEmpty && !writerBusy) return true
+        if (queue.isEmpty() && !writerBusy) return true
         if (!writeGate.tryLock(DRAIN_LOCK_TIMEOUT_MS, TimeUnit.MILLISECONDS)) return false
         try {
             val d = dir ?: return true
@@ -215,7 +215,7 @@ internal object EventJournal {
         } finally {
             writeGate.unlock()
         }
-        return queue.isEmpty
+        return queue.isEmpty()
     }
 
     /** 测试缝：排空队列再断言落盘（口径同 [flushForExit]，等待上限放宽到 [TEST_FLUSH_TIMEOUT_MS]）。 */

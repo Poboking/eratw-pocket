@@ -24,12 +24,18 @@ import com.eratw.port.core.vars.VarDef
 import com.eratw.port.core.vars.VarType
 import com.eratw.port.core.vars.VariableStore
 import com.eratw.port.modapi.EntityId
+import com.eratw.port.modhost.ModHostLog
+import com.eratw.port.platform.storage.ModStore
 import java.io.File
 import java.util.Locale
 // RT2 注册表 bin 与预载 reject 面的文件级助手组：与收口写面（ModRuntimeSession.kt 的
 // writeRegistryBinAtomically）分居两文件、同属「全局注册表 bin」一族。下列 helper 多为
 // 无状态纯过程，不依赖 object 实例；object 内函数数因此不触碰 detekt TooManyFunctions
 // 阈值（源头修，不加 Suppress、不动阈值）。
+
+/** 预载装配诊断日志标签（grantsOf 等无 logSink 的装配辅助走 [ModHostLog]）。 */
+private const val MOD_PRELOAD_TAG = "ModEntityPreload"
+
 /** 全局注册表 bin 落位：gameRoot 根的 [ModRuntimeAssembly.REGISTRY_BIN_NAME]（裁定 1，运行期生成物非随包资产）。 */
 internal fun registryBinOf(gameRoot: File): File = File(gameRoot, ModRuntimeAssembly.REGISTRY_BIN_NAME)
 
@@ -275,7 +281,20 @@ private fun mergeRegistrySource(
     logSink: (String) -> Unit,
 ) {
     try {
-        registry.mergeSnapshot(extract(file.readBytes()))
+        // 有界读（F-E-05）：全局 bin / sidecar 注册表快照属 SidecarSaveBundle 注册表段家族，
+        // 额度复用 SidecarSaveBundle.MAX_REGISTRY_BYTES（8 MiB，SidecarSaveBundle.kt:233）；
+        // 超限跳过该源并留诊断，不把整份吸进堆、不抛穿装配。
+        val raw = file.inputStream().use { input ->
+            UriNames.readBoundedBytes(input, SidecarSaveBundle.MAX_REGISTRY_BYTES.toLong())
+        }
+        if (raw == null) {
+            logSink(
+                "mod.registry warn 跳过超大源 src=${file.name}（超过读取上限 " +
+                    "${SidecarSaveBundle.MAX_REGISTRY_BYTES} 字节）",
+            )
+            return
+        }
+        registry.mergeSnapshot(extract(raw))
         logSink("mod.registry merge ok src=${file.name} count=${registry.count}")
     } catch (_: Exception) {
         // 坏 magic / 容器坏档 / decode 异常 / merge 冲突一律 fail-closed：上日志面 + 跳过该源，
@@ -283,6 +302,17 @@ private fun mergeRegistrySource(
         logSink("mod.registry warn 跳过损坏源 src=${file.name}（坏档或冲突）")
     }
 }
+
+/**
+ * mod manifest 的有界读（F-E-05）：manifest 是导入 mod 包成员，额度复用
+ * [ModStore.MAX_MOD_BYTES]（64 MiB 读取口，ModStore.kt:268）。超限或读失败返回 null，
+ * 调用方按「该 manifest 不可解码 / 不可读」处理（诊断预扫定位坏档名、grant 表跳过）。
+ */
+private fun readBoundedManifestBytes(file: File): ByteArray? = runCatching {
+    file.inputStream().use { input ->
+        UriNames.readBoundedBytes(input, ModStore.MAX_MOD_BYTES)
+    }
+}.getOrNull()
 
 /**
  * 装载前置段（`ModRuntimeAssembly.csvLoadContext` 的 `ManifestLoader.load`）的诊断留痕出口
@@ -340,7 +370,9 @@ internal object ModPreloadTrace {
     private fun badManifestName(gameRoot: File): String {
         val diskNames = all(gameRoot)
         for (file in files(gameRoot)) {
-            if (runCatching { ManifestCodec.decode(file.readBytes()) }.isFailure) return file.name
+            // 有界读（F-E-05）：超限/读失败按「无法解码」定位为坏档名，不再无上限 readBytes。
+            val bytes = readBoundedManifestBytes(file)
+            if (bytes == null || runCatching { ManifestCodec.decode(bytes) }.isFailure) return file.name
         }
         return ModChainAssembly.diskNamesSummary(diskNames)
     }
@@ -369,11 +401,40 @@ internal object ModDx4WriteAssembly {
      * ManifestLoader 消费的同一清单）；解码走 ManifestCodec.decode 的复用作用域（attach 内
      * 同字节缓存命中，零二次真解析）。无授权的包不出键。
      */
-    fun grantsOf(manifests: List<File>): Map<String, List<WriteGrantDeclaration>> =
-        manifests.mapNotNull { file ->
-            val descriptor = ManifestCodec.decode(file.readBytes())
-            if (descriptor.writeGrants.isEmpty()) null else descriptor.packageId to descriptor.writeGrants
-        }.toMap()
+    fun grantsOf(manifests: List<File>): GrantTables {
+        val global = LinkedHashMap<String, List<WriteGrantDeclaration>>()
+        val character = LinkedHashMap<String, List<WriteGrantDeclaration>>()
+        val array = LinkedHashMap<String, List<WriteGrantDeclaration>>()
+        for (file in manifests) {
+            // 三张表共用一次 decode（复用作用域命中同字节缓存，不是三次真解析）。
+            // 有界读（F-E-05）：超限/不可读 manifest 跳过并留 WARN，不把整份吸进堆、不拖垮装配。
+            val bytes = readBoundedManifestBytes(file)
+            if (bytes == null) {
+                ModHostLog.w(
+                    MOD_PRELOAD_TAG,
+                    "跳过超大/不可读 manifest src=${file.name}（上限 ${ModStore.MAX_MOD_BYTES} 字节）",
+                )
+                continue
+            }
+            val d = ManifestCodec.decode(bytes)
+            if (d.writeGrants.isNotEmpty()) global[d.packageId] = d.writeGrants
+            if (d.characterWriteGrants.isNotEmpty()) character[d.packageId] = d.characterWriteGrants
+            if (d.arrayWriteGrants.isNotEmpty()) array[d.packageId] = d.arrayWriteGrants
+        }
+        return GrantTables(global, character, array)
+    }
+
+    /**
+     * 一个会话的三张写授权表（`write-grants` / `character-write-grants` / `array-write-grants`）。
+     *
+     * 分三段而不是混成一张：三者的**判据链不同**（全局首格 / 角色量键 / 数组显式下标 + SAVEDATA），
+     * 混表会让「这个键属于哪种写」变成运行期猜。空段 = 该包没有这类授权，不出键。
+     */
+    class GrantTables(
+        val global: Map<String, List<WriteGrantDeclaration>>,
+        val character: Map<String, List<WriteGrantDeclaration>>,
+        val array: Map<String, List<WriteGrantDeclaration>>,
+    )
 
     /**
      * 受控写的整型落库体：按名寻址形态与读侧（ModRuntimeAssembly.readIntVar）同形 ——
@@ -392,6 +453,21 @@ internal object ModDx4WriteAssembly {
         } else {
             store.writeInt(name, longArrayOf(0L), value)
         }
+    }
+
+    /**
+     * 受控写的**显式下标**落库体（v35 / REQ-2 + REQ-3）：角色量与数组元素共用。
+     *
+     * 与 [applyInt] 的差别只有寻址：这里把 `indices` 原样交给 `VariableStore.writeInt` ——
+     * 角色量的 `indices[0]` 是 charIndex（由 `CharacterKeyAddress` 解好），数组就是各维下标。
+     * 平铺偏移、角色行翻译、越界判定全部由变量层负责（本类不复制第二套尺寸口径）。
+     *
+     * 作者面的范围/个数闸已在调用点判过（`StoreArrayWriteApi` / `CharacterKeyAddress`），
+     * 这里是边界兑现点的**双重防御**：真正写错格时抛 IAE，由调度器的单动作隔离成日志行，
+     * 绝不静默写偏。
+     */
+    fun applyIntAt(store: VariableStore, name: String, indices: LongArray, value: Long) {
+        store.writeInt(name, indices, value)
     }
 
     /** 受控写的字符串落库体：口径同 [applyInt]，走 `writeStr`。 */

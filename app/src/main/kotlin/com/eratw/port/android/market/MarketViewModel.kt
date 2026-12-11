@@ -1124,7 +1124,7 @@ internal object MarketPackageUninstall {
 internal object MarketEndpointUi {
 
     /** 是否处于「自建源」状态（默认值只住契约常量，这里比字面、不复制常量；market-source.ts :40-42）。 */
-    fun isOverridden(endpoint: String): Boolean = endpoint != MarketContract.DEFAULT_INDEX_URL
+    fun isOverridden(endpoint: String): Boolean = endpoint != MarketContract.PREFERRED_INDEX_URL
 
     /** 状态主句：现在用的是默认地址还是自建地址（market-source.ts :130）。 */
     fun endpointStatus(copy: MarketCopy, endpoint: String): String =

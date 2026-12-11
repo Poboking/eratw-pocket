@@ -489,7 +489,12 @@ eq("文本闸：DEL 也算控制字符", textProblem("a\u007fb", 10, "x") !== nu
       new URL("https://eratw-android.asia/vault/tw-bgm-20261105.7z"),
     );
     eq("镜像：源不可达 502", res.status, 502);
-    eq("镜像：BGM 也在白名单内", Object.keys(VAULT_ASSETS).length, 2);
+    // 白名单按「在册资产各有其位」断言，不数条数：2026-12-05 加口上包镜像时这条
+    // 硬编码的 2 红过一次（机制没错，是读数过期）
+    eq("镜像：BGM 也在白名单内", Boolean(VAULT_ASSETS["tw-bgm-20261105.7z"]), true);
+    // 2026-12-09 下架的口上包不许留在白名单里：索引已无此条，镜像再指向被删的 Release
+    // 只会把 CF 边缘的 404 递给玩家（下架 = 三处同时撤：注册表源 / Release / 这里）
+    eq("镜像：已下架的口上包不在白名单内", VAULT_ASSETS["my.kojo.pack-1.0.0.zip"], undefined);
   } finally { globalThis.fetch = original; }
 }
 

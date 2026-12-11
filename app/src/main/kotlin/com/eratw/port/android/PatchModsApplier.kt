@@ -2,6 +2,7 @@ package com.eratw.port.android
 
 import android.content.Context
 import com.eratw.port.core.update.ModPatchChannel
+import com.eratw.port.modhost.ModHostLog
 import java.io.File
 import java.security.MessageDigest
 
@@ -31,6 +32,8 @@ import java.security.MessageDigest
  */
 internal object PatchModsApplier {
 
+    private const val TAG = "PatchModsApplier"
+
     /** 单包应用的终态读数：[applied] = 导入成功且已入队热换装（或包未装载、只落盘）。 */
     data class Outcome(
         val packageId: String,
@@ -46,12 +49,25 @@ internal object PatchModsApplier {
      *   这里再核一次 [ModPatchChannel.artifact] 的 sha/size —— 下载到应用之间隔着队列与进程回收，
      *   与 `applyStagedBundleIfPresent` 的「动盘之前复检」同一理由）
      */
-    fun apply(context: Context, gameRoot: File, zipFile: File, entry: ModPatchChannel): Outcome {
-        val result = runCatching { applyChecked(context, gameRoot, zipFile, entry) }
-        return result.getOrElse {
-            Outcome(entry.packageId, applied = false, message = "补丁应用失败：${it.message ?: it.javaClass.simpleName}")
+    fun apply(context: Context, gameRoot: File, zipFile: File, entry: ModPatchChannel): Outcome =
+        // B-5：补丁落 mods/rt2 与市场桥 / SAF 导入 / 卸载共用进程级写闸，抢不到立刻失败读数，
+        // 不排队（闸严格互斥、非重入）。闸收在本拥有类，下载线程调用点无需各自记得取闸（铁律 11）。
+        RT2_WRITE_GATE.withWriter(
+            ModRt2WriteGate.Writer.PATCH_APPLY,
+            onBusy = {
+                ModHostLog.w(TAG, "补丁应用抢闸失败（另一写链占用 mods/rt2）pkg=${entry.packageId}")
+                Outcome(
+                    entry.packageId,
+                    applied = false,
+                    message = "补丁应用失败：mods/rt2 正被其它导入/卸载占用，请稍后重试",
+                )
+            },
+        ) {
+            val result = runCatching { applyChecked(context, gameRoot, zipFile, entry) }
+            result.getOrElse {
+                Outcome(entry.packageId, applied = false, message = "补丁应用失败：${it.message ?: it.javaClass.simpleName}")
+            }
         }
-    }
 
     private fun applyChecked(context: Context, gameRoot: File, zipFile: File, entry: ModPatchChannel): Outcome {
         val pkg = entry.packageId

@@ -23,7 +23,7 @@ import com.eratw.port.modapi.HeirSelectionBridge
  * ## 口径边界（W2-2D 起物理隔断）
  *
  * 本文件只碰 mod-api 的窄契约 [HeirSelectionBridge]，一个业务 mod 的包都不 import —— app 生产
- * 源集对业务实现 0 依赖由构建期依赖（:himera-runtime 的 implementation）物理拦着。继任语义
+ * 源集对业务实现 0 依赖由构建期依赖（:mod-runtime 的 implementation）物理拦着。继任语义
  * （eldest / youngest / manual 各自的结算时机、手动指定失败条件）全留在实现方，这里不复制、
  * 不改写、不枚举规则；连「哪个模式名算手动」都由桥自己回答（isManualSuccession）。
  */

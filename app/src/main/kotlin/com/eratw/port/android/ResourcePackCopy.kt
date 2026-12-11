@@ -56,6 +56,15 @@ data class ResourcePackCopy(
     /** BGM 卡地点名输入框的说明（何时用、留空去哪）。 */
     val bgmLocationHint: String,
 
+    // ---- 立绘面读数（ASSET-OWN-1 L4：立绘靠 resources 下的 XML `src` 声明消费，不是 CSV） ----
+
+    /** 立绘现状读数：{0}=立绘图片张数 {1}=XML `src` 声明条数。 */
+    val portraitStatusFormat: String,
+    /** 有图无 XML 声明：{0}=张数（图放进去了也不会显示，必须替玩家点出来）。 */
+    val portraitOrphanFormat: String,
+    /** 本次导入落到立绘面并自动记进玩家资产清单的文件数：{0}=个数。 */
+    val ownedRegisteredFormat: String,
+
     /** 导入线程跑起来后的进行态那句（选完包、还没出结果）。 */
     val importingStageText: String,
     /** 进度：正在枚举来源（还没开始写文件）。 */
@@ -209,6 +218,9 @@ data class ResourcePackCopy(
             bgmPickFolder = "选择文件夹",
             bgmLocationLabel = "地点名",
             bgmLocationHint = "直接选择音频文件时，使用这里填写的地点名称；留空则归入「自定义」。",
+            portraitStatusFormat = "立绘：{0} 张图 / {1} 条 XML 声明",
+            portraitOrphanFormat = "有 {0} 张立绘没有任何 XML 声明，放进去也不会显示（确认包里有 resources/ 下的 .xml）",
+            ownedRegisteredFormat = "其中 {0} 个立绘文件已记入玩家资产清单，后续更新不会覆盖",
             importingStageText = "正在导入素材…",
             progressScanningText = "正在扫描来源…",
             progressScanningCountFormat = "已发现 {0} 个文件",
@@ -287,6 +299,11 @@ data class ResourcePackCopy(
             bgmPickFolder = "Choose folder",
             bgmLocationLabel = "Location",
             bgmLocationHint = "Used as the location when picking audio files directly; empty means 自定义",
+            portraitStatusFormat = "Portraits: {0} image(s) / {1} XML reference(s)",
+            portraitOrphanFormat =
+                "{0} portrait image(s) carry no XML reference, so they will not show up (make sure " +
+                    "the .xml files under resources/ are included)",
+            ownedRegisteredFormat = "{0} of them are recorded as player-owned, so updates will not overwrite them",
             importingStageText = "Importing assets...",
             progressScanningText = "Scanning the source...",
             progressScanningCountFormat = "Found {0} files",
@@ -318,7 +335,7 @@ data class ResourcePackCopy(
                 "The CSV file is empty: {0} (the index table is empty, same as no index)",
             structureUnrecognizedText =
                 "The pack layout is not recognized, so nothing was imported. Make sure the pack has " +
-                    "a resources/, sound/, background-image/, or game-BGM/ folder.",
+                    "a resources/, sound/, 背景图/, or 游戏bgm/ folder.",
             autoIndexGeneratedFormat = "Wrote the index from file names: {0}. If this is an official background pack, re-import the whole pack or zip: picking only a subfolder drops BGI.csv, and the auto index names may not match the 地点_季节_时间 keys the game queries.",
             autoRenamedFormat = "{0} file name(s) were not 0-9 and were renumbered",
             bgmFallbackLocationFormat = "These tracks have no location folder, so they went into \"{0}\"",
@@ -373,6 +390,10 @@ data class ResourcePackCopy(
             bgmPickFolder = "フォルダを選択",
             bgmLocationLabel = "地点名",
             bgmLocationHint = "音声を直接選ぶときの地点名。空欄なら「自定义」に入ります",
+            portraitStatusFormat = "立ち絵：{0} 枚 / XML 宣言 {1} 件",
+            portraitOrphanFormat =
+                "XML 宣言の無い立ち絵が {0} 枚あり、導入しても表示されません（resources/ の .xml も含めてください）",
+            ownedRegisteredFormat = "うち {0} 件はプレイヤー所有として記録し、更新でも上書きしません",
             importingStageText = "素材を導入しています…",
             progressScanningText = "ソースを走査しています…",
             progressScanningCountFormat = "{0} 個のファイルを検出",
@@ -401,7 +422,7 @@ data class ResourcePackCopy(
             structureEmptyCsvFormat = "CSV ファイルが空です：{0}（索引が空のため、索引なしと同じです）",
             structureUnrecognizedText =
                 "パックの構成を判別できないため、素材は1つも導入されませんでした。パックに " +
-                    "resources/、sound/、背景図/、ゲームBGM/ のいずれかが入っているか確認してください。",
+                    "resources/、sound/、背景图/、游戏bgm/ のいずれかが入っているか確認してください。",
             autoIndexGeneratedFormat = "ファイル名から索引に書き込みました：{0}。公式の背景パックの場合は、パック全体または zip を選び直してください。サブフォルダだけを選ぶと BGI.csv が欠け、自動索引のファイル名もゲームの問い合わせる「地点_季節_時間」と一致しないことがあります。",
             autoRenamedFormat = "0-9 以外のファイル名 {0} 件に自動で番号を振りました",
             bgmFallbackLocationFormat = "これらの曲には地点フォルダが無いため「{0}」に入れました",

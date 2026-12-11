@@ -608,15 +608,21 @@ export async function handleMarketPublish(request, env) {
 /**
  * 索引镜像面（`GET /market/index.json`）：把注册表 gh-pages 的索引代理出来。
  *
- * 为什么需要：`poboking.github.io` 在大陆不稳，客户端的第一候选是它，第二候选就是这里。
+ * 为什么需要：`poboking.github.io` 在大陆被墙（`Failed to connect …:443`）是常态，
+ * 客户端的**第一候选**（`PREFERRED_INDEX_URL`）就是这里，被墙的那条退第二候选。
  * 只代理**一个固定 URL**（不接受任何参数），所以不存在拿它当通用代理用的口子；
  * 边缘缓存 5 分钟，跟 gh-pages 的发布节奏同量级。
+ *
+ * 仓名从 `MARKET_REPO` 派生（与客户端 `MARKET_REPO_NAME` 同源一处 wrangler 配置），
+ * 不在本函数里再写一份 `owner/repo` 字面量——改仓名漏改一处就是静默 404。
  */
 export async function handleMarketIndex(request, env) {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return jsonResponse({ error: "只接受 GET" }, 405);
   }
-  const origin = env.MARKET_INDEX_ORIGIN || "https://poboking.github.io/eratw-market/index.json";
+  const repoSlug = env.MARKET_REPO || "Poboking/eratw-market";
+  const repoPath = repoSlug.split("/").pop();
+  const origin = env.MARKET_INDEX_ORIGIN || `https://poboking.github.io/${repoPath}/index.json`;
   let res;
   try {
     res = await fetch(origin, { cf: { cacheTtl: 300, cacheEverything: true } });
@@ -658,12 +664,10 @@ export const VAULT_ASSETS = {
     "https://github.com/Poboking/eratw-vault/releases/download/v1.0.0/tw-background-20260807.zip",
   "tw-bgm-20261105.7z":
     "https://github.com/Poboking/eratw-vault/releases/download/v1.0.0/tw-bgm-20261105.7z",
-  // 2026-12-05：口上包镜像 —— 索引里它的 zip.url 还是 GitHub Releases 直链，大陆真机
-  // 直连超时（资源包当年加 vault 是同一个原因，见下）。origin 直接反代 eratw-market
-  // 的既有 Release，zip 不用挪地方；索引侧 zip.url 改指 vault 由注册表仓 pack.json 加
-  // zip 字段走 CI 重建。
-  "my.kojo.pack-1.0.0.zip":
-    "https://github.com/Poboking/eratw-market/releases/download/my.kojo.pack-v1.0.0/my.kojo.pack-1.0.0.zip",
+  // 2026-12-09 撤出：`my.kojo.pack-1.0.0.zip` 曾在这里反代 eratw-market 的 Release
+  // （口上包 zip.url 直链大陆超时）。该包因上游 bug 已从注册表下架、Release 一并删除，
+  // 白名单跟着撤销——留一条指向死资产的条目只会让玩家拿到 CF 边缘的 404。
+  // 重新上架时：注册表 packs/ 放回源 → CI 发新 Release → 这里加回条目 → 客户端索引自更新。
 };
 
 /**

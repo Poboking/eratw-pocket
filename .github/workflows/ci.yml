@@ -45,3 +45,18 @@ jobs:
 
       - name: 徽章数字格式化自检（离线，不依赖端点）
         run: python3 .github/scripts/update_player_badges.py --selftest
+
+  report-endpoint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # 手写 KV/R2 桩，不引 node_modules、不碰线上；两侧口径（指纹全串 / 排序 / 拒因文案）全靠它守。
+      - name: 上报端点对拍（离线）
+        run: |
+          node tools/report-endpoint/worker.test.mjs
+          node tools/report-endpoint/market-publish.test.mjs

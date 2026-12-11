@@ -55,7 +55,7 @@ class EratwApplication : Application() {
         // runCatching 同本文件其余装配步的纪律：这里抛一次就是「装了兜底反而开不了机」。
         runCatching { CrashForensics.install(this) }
             .onFailure { Log.w(CRASH_FORENSICS_TAG, "崩溃取证装配失败（本次会话可能零取证）", it) }
-        // Wave 2A：Mod 领域日志门面（`:himera-runtime` 的 ModHostLog）挂到 logcat。领域代码下沉后
+        // Wave 2A：Mod 领域日志门面（`:mod-runtime` 的 ModHostLog）挂到 logcat。领域代码下沉后
         // 不认识 android.util.Log（铁律 4），「往哪儿写」只能由壳层在进程入口挂一次；不挂的
         // 形态是回落 JUL（System.err 口径，丢掉 tag / 级别 / 栈的原样形态）。装配失败照本文件
         // 其余步骤的纪律只记一行，不许变成「装了日志反而开不了机」。

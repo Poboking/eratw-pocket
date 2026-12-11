@@ -114,7 +114,7 @@ class ZipAssetTree(zipFile: File) : GameAssetTree, DeltaDeletionSource, AutoClos
             // 把这条文件的**整条父链**撑起来：`listDir` 要能列出中间目录，而不只是列出文件。
             // 只登记直接父级的话，`listDir("")` 就只剩根上的散文件，四个语料目录全都看不见 ——
             // 本类的 KDoc 说「与 AndroidAssetTree 同口径」，口径就得连这一条一起成立。
-            var prefix = name
+            var prefix: String = name
             while (true) {
                 val slash = prefix.lastIndexOf('/')
                 val child = if (slash < 0) prefix else prefix.substring(slash + 1)

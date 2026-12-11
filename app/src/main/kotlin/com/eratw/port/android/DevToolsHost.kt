@@ -8,6 +8,7 @@ import com.eratw.port.core.diag.PageFunctionTrail
 import com.eratw.port.core.host.SingleDaemonSlot
 import com.eratw.port.core.proc.ProcessRuntime
 import com.eratw.port.core.proc.QueueInputSink
+import com.eratw.port.core.proc.VmIntrospection
 import com.eratw.port.render.canvas.CanvasConsoleView
 import java.io.File
 import java.text.SimpleDateFormat
@@ -413,7 +414,7 @@ class DevToolsHost private constructor(
     private fun varRead(spec: String): String {
         val session = host.debugSession() ?: return "（未装载）"
         val parts = spec.split(':')
-        val name = parts.firstOrNull()?.trim()?.uppercase().orEmpty()
+        val name = parts.firstOrNull()?.trim()?.uppercase(Locale.ROOT).orEmpty()
         if (name.isEmpty()) return "用法: var NAME[:i[:j]]（如 var DAY / var CFLAG:2:3）"
         for (p in parts.drop(1)) {
             if (p.trim().toLongOrNull() == null) return "下标不是数字: $p"
@@ -434,7 +435,7 @@ class DevToolsHost private constructor(
                 // 帧局部变量（LOCAL/LOCALS/ARG/ARGS）：常规读口只按**当前帧**解析，
                 // VM 没在执行（撞闸回卷 / 暂停）时一律拒读 ⇒ 退回逐帧导出
                 // （core `VariableStore.frameSnapshotLines`，纯只读取证口）。
-                val up = name.uppercase()
+                val up = name.uppercase(Locale.ROOT)
                 val hits = runCatching { session.store.frameSnapshotLines() }
                     .getOrDefault(emptyList())
                     .filter { it.contains(" $up[") }
@@ -450,7 +451,7 @@ class DevToolsHost private constructor(
     /** `vars <前缀>`：枚举变量名（registry 系统面 + allUserVars 用户面，前缀大写匹配，上限 200）。 */
     private fun varsList(prefix: String): String {
         val session = host.debugSession() ?: return "（未装载）"
-        val p = prefix.trim().uppercase()
+        val p = prefix.trim().uppercase(Locale.ROOT)
         val names = sortedSetOf<String>()
         session.store.registry.all().forEach { names.add(it.name) }
         session.store.allUserVars().forEach { names.add(it.spec.name) }
@@ -469,14 +470,12 @@ class DevToolsHost private constructor(
     private fun callstack(): String {
         val session = host.debugSession() ?: return "（未装载）"
         val frames = runCatching {
-            val vf = com.eratw.port.core.proc.ProcessRuntime::class.java.getDeclaredField("vm")
-            vf.isAccessible = true
-            val vm = vf.get(session.runtime) ?: return@runCatching null
-            val fsF = vm.javaClass.getDeclaredField("funcStack").apply { isAccessible = true }
-            val dF = vm.javaClass.getDeclaredField("depth").apply { isAccessible = true }
-            val fs = fsF.get(vm) as IntArray
-            val d = dF.getInt(vm)
-            VmStack.frameLines(fs, d, Int.MAX_VALUE, ErrorReportCollector.functionNameResolver(session.runtime))
+            val vm = VmIntrospection.vmOf(session.runtime) ?: return@runCatching null
+            val live = VmIntrospection.liveFrames(vm) ?: return@runCatching null
+            VmStack.frameLines(
+                live.funcStack, live.depth, Int.MAX_VALUE,
+                ErrorReportCollector.functionNameResolver(session.runtime),
+            )
         }.getOrElse { return "读数不可用：${it.javaClass.simpleName}（字段名变更？）" }
         val javaTop = host.debugVmThread()?.stackTrace?.take(5)
             ?.joinToString("\n") { "  at ${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
@@ -796,7 +795,7 @@ class DevToolsHost private constructor(
                 WRITE_COMMANDS.size + " 条一律拒绝"
             return listOf(
                 "诊断通道档位：" + tier + "；玩家授权位=" + enabled + "；" + moment,
-                "授权档放开面：" + scope + "；唯一落盘=files/" + VARSDUMP_REL +
+                "授权档放开面：" + scope + "；唯一落盘=files/" + VARSDUMP_REL +
                     "（app 私有外部目录，其它 app 读不到，不自动上传）",
             )
         }
@@ -869,13 +868,14 @@ class DevToolsHost private constructor(
  * 3. [longTurnLine]：`longturn` 钉行的唯一拼装口（页中压力检查点与页尾交付两处共用，
  *    格式只此一份）。
  *
- * ## 为什么 attachVm 只能反射
+ * ## VM 取面为什么走适配器反射
  *
- * `ProcessRuntime.vm` 是 private（`ProcessRuntime.kt:298`），core 没开公共取用面，而本路
- * 禁改 `core-vm`。反射在这里不是新发明：`callstack` / `ErrorReportCollector.vmStackLines` /
- * `longTurnFrame` 三处既有调用点读的都是同一个 private 字段（判词见那些 KDoc）。
- * 反射失败（字段改名）只让流水**挂不上**（读数退化成 `#<下标>` 与 `-`），不改任何语义；
- * 字段名由 `PageTrailWireTest` 钉住，改名在桌面单测就红。
+ * `ProcessRuntime.vm` 是 private（`ProcessRuntime.kt:818`），core 没开公共取用面，而本路
+ * 禁改 `core-vm`。VM 取面收口在 [VmIntrospection] 单点反射（`callstack` /
+ * `ErrorReportCollector.vmStackLines` / `longTurnFrame` 三处既有调用点同适配器）；
+ * `pageTrail` 是公开 var，装配侧直读直写，不再反射。反射失败（字段改名）只让流水**挂不上**
+ * （读数退化成 `#<下标>` 与 `-`），不改任何语义；字段名登记在 [VmIntrospection] 登记表，
+ * 改名在适配器自检单测就红。
  *
  * ## 线程口径（读侧两类，core 侧 `PageFunctionTrail` KDoc 同源）
  *
@@ -885,13 +885,6 @@ class DevToolsHost private constructor(
  *   清零 ⇒ 个别槽新旧混合、长度 ±1。只作人工定位，**绝不参与任何判定**。
  */
 internal object PageTrailWire {
-
-    /**
-     * `VirtualMachine` 上那个挂载点的字段名（`Vm.kt` 的 `var pageTrail: PageFunctionTrail?`）。
-     *
-     * 单测钉住这个名字还在这两个类上；改名 ⇒ 桌面单测红，而不是真机静默降级。
-     */
-    const val VM_FIELD = "pageTrail"
 
     /**
      * 挂到输入队列（页边界清零点在 `QueueInputSink` 的两个等待点结算段）。
@@ -906,13 +899,13 @@ internal object PageTrailWire {
     /**
      * 挂到 VM（进帧记录点：`Vm.run` 入口帧 / `callInto` / `jumpInto` 三处）。
      *
+     * VM 取面经 [VmIntrospection.vmOf] 单点反射；`pageTrail` 是公开 var，装配侧直写。
+     *
      * @return true = 真的挂上了；false = 反射不通（字段改名 / 未装配），调用方只需照实记日志。
      */
     fun attachVm(runtime: ProcessRuntime, trail: PageFunctionTrail): Boolean = runCatching {
-        val vmField = ProcessRuntime::class.java.getDeclaredField("vm").apply { isAccessible = true }
-        val vm = vmField.get(runtime) ?: return@runCatching false
-        val f = vm.javaClass.getDeclaredField(VM_FIELD).apply { isAccessible = true }
-        f.set(vm, trail)
+        val vm = VmIntrospection.vmOf(runtime) ?: return@runCatching false
+        vm.pageTrail = trail
         true
     }.getOrDefault(false)
 

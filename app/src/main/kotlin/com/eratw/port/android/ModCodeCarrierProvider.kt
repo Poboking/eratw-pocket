@@ -606,7 +606,15 @@ private fun readArtifactManifest(
     rt2Dir: File,
     logSink: (String) -> Unit,
 ): ManifestRead {
-    val zipBytes = runCatching { artifactFile.readBytes() }.getOrNull()
+    // F-G-06：装配消费的是已落盘产物，先按导入侧代码产物上限（[MAX_CODE_MOD_BYTES]，导入闸同值）
+    // 做 file.length() 预检：缺失 / 空文件 / 被篡改或异常放大都不整份 readBytes 进堆，直接折成不可读，
+    // 走既有 ARTIFACT_UNREADABLE 归因（与 readBytes 抛 IO 异常同结局）。
+    val artifactLength = artifactFile.length()
+    val zipBytes = if (artifactLength in 1..MAX_CODE_MOD_BYTES) {
+        runCatching { artifactFile.readBytes() }.getOrNull()
+    } else {
+        null
+    }
     val entry = zipBytes?.let { bytes ->
         runCatching { ModZip.fixedEntryBytes(bytes, MANIFEST_ENTRY_NAME, MAX_MANIFEST_BYTES) }
     }

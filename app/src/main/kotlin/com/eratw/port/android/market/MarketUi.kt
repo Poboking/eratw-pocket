@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,7 +20,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,20 +35,22 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.eratw.port.android.ModImportCopy
 import com.eratw.port.android.modImportFailureTitle
+import com.eratw.port.android.RT2_WRITE_GATE
 import com.eratw.port.android.ui.EratwButtonRow
 import com.eratw.port.android.ui.EratwDialogCard
 import com.eratw.port.android.ui.EratwFilledButton
 import com.eratw.port.android.ui.EratwGhostButton
+import com.eratw.port.android.ui.EratwGhostTone
 import com.eratw.port.android.ui.EratwInk
 import com.eratw.port.android.ui.EratwText
 import com.eratw.port.android.ui.EratwTextTone
-import com.eratw.port.android.ui.design.ShellButton
 import com.eratw.port.android.ui.design.ShellDisclosureHeader
 
 import com.eratw.port.android.ui.design.ShellField
 import com.eratw.port.android.ui.design.ShellFilterChip
 import com.eratw.port.android.ui.design.ShellGlyph
 import com.eratw.port.android.ui.design.ShellGroupHeader
+import com.eratw.port.android.ui.design.ShellIconButton
 import com.eratw.port.android.ui.design.ShellListBadge
 import com.eratw.port.android.ui.design.ShellListRow
 import com.eratw.port.android.ui.design.ShellMotion
@@ -354,7 +354,7 @@ private fun MarketInstalledSection(
             EratwGhostButton(
                 text = copy.sweepButton,
                 onClick = onSweep,
-                enabled = MarketBridgeUi.bridgeImportEnabled(state),
+                enabled = MarketBridgeUi.bridgeImportEnabled(state, rt2Busy = RT2_WRITE_GATE.isBusy),
             )
         }
     } else {
@@ -380,10 +380,9 @@ private fun MarketInstalledSection(
     )
     Spacer(Modifier.height(ShellSpace.CardGap))
     if (snap.installed.isEmpty()) {
-        // 空态两句：主句说为什么空着，副句说这一步怎么做；有「浏览」接线时再给一步可点的去处
+        // 空态一句实话 + 有「浏览」接线时的一步去处：下一步是可点的按钮，不是又一句说明
         // （M3：空态要说清下一步，而不是只把玩家留在空白里）。
         EratwText(text = copy.installedEmptyTitle, tone = EratwTextTone.NOTE)
-        EratwText(text = copy.installedEmptyHint, tone = EratwTextTone.MUTED)
         if (onBrowse != null) {
             Spacer(Modifier.height(8.dp))
             EratwGhostButton(text = copy.workshopLibraryEmptyAction, onClick = onBrowse)
@@ -543,8 +542,7 @@ internal object MarketRowParts {
                             color = EratwInk.text(),
                             // 行标题加重一档：一屏十几行里「包名」必须是第一读级，
                             // 与作者 / 体积那行弱读数拉开层级（M3：列表主文本 titleSmall 档）。
-                            // maxLines = 2（2026-12-05）：单行会被 kind/gameId 徽标挤成省略号
-                            // （资源包名 + "resource-pack" 徽标并排必截断），两行放全名。
+                            // maxLines = 2：长包名放全，不靠省略号藏一半。
                             style = ShellType.Body.copy(fontWeight = FontWeight.Medium),
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
@@ -552,10 +550,6 @@ internal object MarketRowParts {
                         )
                         Spacer(Modifier.width(6.dp))
                         MarketBadge(text = copy.kindName(row.entry.kind))
-                        row.entry.gameId?.let { gid ->
-                            Spacer(Modifier.width(4.dp))
-                            MarketBadge(text = gid)
-                        }
                     }
                     Spacer(Modifier.height(2.dp))
                     Text(
@@ -593,19 +587,14 @@ internal object MarketRowParts {
                         Spacer(Modifier.weight(1f))
                         val favorited =
                             MarketContract.favoriteKey(row.entry.kind, row.entry.id) in state.favorites
-                        TextButton(
+                        // 收藏是一枚字形钮：描边 = 没收藏、实心 = 已收藏，状态不只靠颜色交代；
+                        // 语义名仍从文案表取（读屏念得出「收藏 / 已收藏」）。
+                        ShellIconButton(
+                            glyph = if (favorited) ShellGlyph.STAR_FILLED else ShellGlyph.STAR,
+                            label = if (favorited) copy.favoriteAdded else copy.favoriteAdd,
+                            tint = if (favorited) EratwInk.accent() else EratwInk.textDim(),
                             onClick = { actions.onToggleFavorite(row) },
-                            modifier = Modifier.heightIn(min = ShellSpace.RowMinHeight),
-                            contentPadding = ShellButton.CompactPadding,
-                            colors = ShellButton.text(
-                                if (favorited) EratwInk.accent() else EratwInk.textDim(),
-                            ),
-                        ) {
-                            Text(
-                                text = if (favorited) copy.favoriteAdded else copy.favoriteAdd,
-                                style = ShellType.Label,
-                            )
-                        }
+                        )
                     }
                 }
                 Spacer(Modifier.width(8.dp))
@@ -689,7 +678,7 @@ internal object MarketRowParts {
             row.installed && pending != null -> EratwFilledButton(
                 text = copy.bridgeInstallButton,
                 onClick = { actions.onBridgeImport(pending) },
-                enabled = MarketBridgeUi.bridgeImportEnabled(state),
+                enabled = MarketBridgeUi.bridgeImportEnabled(state, rt2Busy = RT2_WRITE_GATE.isBusy),
             )
             row.installed -> Text(
                 // 资源包没有游戏侧开关台账，落「已导入游戏」而不是「已启用」（那是口上/Mod 包的状态）。
@@ -719,7 +708,7 @@ internal object MarketRowParts {
         )
     }
 
-    /** 详情展开区：license / summary / sourceUrl / 文件计数（机器读数只进这一层）。 */
+    /** 详情展开区：license / summary / sourceUrl / gameId / 文件计数（机器读数只进这一层）。 */
     @Composable
     fun MarketRowDetails(row: MarketViewModel.MarketRow, copy: MarketCopy) {
         Column {
@@ -731,6 +720,8 @@ internal object MarketRowParts {
             row.entry.sourceUrl?.let {
                 EratwText(text = copy.fill(copy.detailSourceFormat, it), tone = EratwTextTone.MUTED)
             }
+            // gameId 是多游戏包才有的机器值：行卡上只给名与种类，展开才读得到它。
+            row.entry.gameId?.let { EratwText(text = it, tone = EratwTextTone.MUTED) }
             EratwText(
                 text = copy.fill(
                     copy.detailFilesFormat,
@@ -829,20 +820,26 @@ internal object MarketRowParts {
                     EratwFilledButton(
                         text = copy.bridgeInstallButton,
                         onClick = { actions.onBridgeImport(row) },
-                        enabled = MarketBridgeUi.bridgeImportEnabled(state),
+                        enabled = MarketBridgeUi.bridgeImportEnabled(state, rt2Busy = RT2_WRITE_GATE.isBusy),
                     )
                 }
                 Spacer(Modifier.weight(1f))
                 EratwGhostButton(
                     text = copy.uninstallConfirmOk,
                     onClick = { actions.onUninstallRequest(row) },
-                    enabled = MarketBridgeUi.bridgeImportEnabled(state),
+                    enabled = MarketBridgeUi.bridgeImportEnabled(state, rt2Busy = RT2_WRITE_GATE.isBusy),
+                    // 卸载不可逆：字与描边一起点红，与同行的「启用」拉开性质（M3：破坏性动作
+                    // 不与常规主行动同形），确认弹窗里的确认钮是同一个 danger 档。
+                    tone = EratwGhostTone(
+                        content = EratwInk.danger(),
+                        border = EratwInk.danger().copy(alpha = 0.55f),
+                    ),
                 )
             }
         }
     }
 
-    /** 小徽章（kind / gameId 只作展示不过滤；字符不当图标用，框里只有文字）。骨架在 `ShellListBadge`。 */
+    /** 小徽章（kind 只作展示不过滤；字符不当图标用，框里只有文字）。骨架在 `ShellListBadge`。 */
     @Composable
     private fun MarketBadge(text: String) {
         ShellListBadge(text = text)
@@ -906,8 +903,8 @@ internal object MarketBridgeUi {
      * [bridgeImportAllowed]（跟着写者走），行按钮 disabled 与宿主入口（marketBridgeImport 的
      * 第二道挡）同一函数单源，进行中重复点击进不到第二次 import。
      *
-     * [rt2Busy] 暂给默认 false：宿主调用点（`SettingsActivity:1865`）归 A3 第二段，接线时
-     * 必须传闸读数 —— 本段只落地纯判据与单测，不改现有行为。
+     * [rt2Busy] 由四个行按钮调用点传进程级活闸读数 [RT2_WRITE_GATE.isBusy]（F-H-01）：
+     * 组合重组时刷新置灰；点击的权威兜底仍在宿主 marketBridgeImport 与桥内写闸。
      */
     fun bridgeImportEnabled(
         state: MarketViewModel.MarketUiState,

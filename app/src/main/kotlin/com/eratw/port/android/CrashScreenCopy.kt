@@ -96,12 +96,26 @@ internal data class CrashScreenCopy(
     /** 崩溃屏「关闭」。 */
     val closeButton: String,
 
+    /** 第三方归属坐实时的补充行：{0} 包 ID 并列串（分隔符见 [thirdPartyPackageSeparator]）。 */
+    val thirdPartyRelatedFormat: String,
+    /** 第三方归属坐实时的主按钮（替换 [restartButton] 那一颗；按钮数不变）。 */
+    val thirdPartyUninstallRestartButton: String,
+    /** 归因只命中内置载体（随包内容不可卸载）时的主按钮：只停用，不卸载。 */
+    val thirdPartyDisableRestartButton: String,
+    /** 补充行与重启提示里包 ID 并列串的连接词（顿号随语言）。 */
+    val thirdPartyPackageSeparator: String,
+
     /** 下次启动兜底横幅的标题。 */
     val bannerTitle: String,
     /** 下次启动兜底横幅正文：{0} 异常类型、{1} 一句人间话。 */
     val bannerBodyFormat: String,
     /** 下次启动兜底横幅的关闭按钮。 */
     val bannerAck: String,
+
+    /** 待卸载标记消费成功后的横幅标题。 */
+    val uninstalledBannerTitle: String,
+    /** 待卸载标记消费成功后的横幅正文：{0} 包 ID 并列串（契约 §4.6「重启提示」定稿）。 */
+    val uninstalledBannerBodyFormat: String,
 
     /** 崩溃屏版本号小字：{0} 版本名、{1} versionCode。截图反馈要带上。 */
     val versionLineFormat: String,
@@ -151,9 +165,15 @@ internal data class CrashScreenCopy(
             reportMissing = "未能保存完整错误记录，可能是手机存储空间不足。",
             restartButton = "重新启动",
             closeButton = "关闭",
+            thirdPartyRelatedFormat = "本次故障与以下附加内容有关：{0}。",
+            thirdPartyUninstallRestartButton = "卸载导致崩溃的内容并重新启动",
+            thirdPartyDisableRestartButton = "停用导致崩溃的内容并重新启动",
+            thirdPartyPackageSeparator = "、",
             bannerTitle = "上次游戏出错了",
             bannerBodyFormat = "上次游戏发生错误：{0}（{1}）。错误记录已保存在手机中，可以分享给开发者。",
             bannerAck = "知道了",
+            uninstalledBannerTitle = "附加内容已卸载",
+            uninstalledBannerBodyFormat = "已卸载以下附加内容：{0}。游戏存档未受影响。",
             versionLineFormat = "版本 {0}（build {1}）",
         )
 
@@ -179,9 +199,16 @@ internal data class CrashScreenCopy(
             reportMissing = "The full record could not be saved this time (the phone may be low on storage).",
             restartButton = "Restart",
             closeButton = "Close",
+            thirdPartyRelatedFormat = "This failure is related to the following add-on content: {0}.",
+            thirdPartyUninstallRestartButton = "Uninstall the crashing add-on content and restart",
+            thirdPartyDisableRestartButton = "Disable the crashing add-on content and restart",
+            thirdPartyPackageSeparator = ", ",
             bannerTitle = "The game errored last time",
             bannerBodyFormat = "Last time the game stopped with: {0} ({1}). The record is saved on this phone and can be shared with the developer.",
             bannerAck = "Got it",
+            uninstalledBannerTitle = "Add-on content uninstalled",
+            uninstalledBannerBodyFormat =
+                "The following add-on content has been uninstalled: {0}. Saved games are not affected.",
             versionLineFormat = "Version {0} (build {1})",
         )
 
@@ -208,9 +235,16 @@ internal data class CrashScreenCopy(
             reportMissing = "詳細な記録は今回保存できませんでした（スマートフォンの空き容量が不足している可能性があります）。",
             restartButton = "再起動",
             closeButton = "閉じる",
+            thirdPartyRelatedFormat = "今回の障害は以下の追加コンテンツに関係しています：{0}。",
+            thirdPartyUninstallRestartButton = "クラッシュの原因となった追加コンテンツをアンインストールして再起動",
+            thirdPartyDisableRestartButton = "クラッシュの原因となった追加コンテンツを無効化して再起動",
+            thirdPartyPackageSeparator = "、",
             bannerTitle = "前回ゲームでエラーが発生しました",
             bannerBodyFormat = "前回ゲームが停止した原因：{0}（{1}）。記録はスマートフォンに保存済みで、次回開発者へ共有できます。",
             bannerAck = "了解",
+            uninstalledBannerTitle = "追加コンテンツをアンインストールしました",
+            uninstalledBannerBodyFormat =
+                "以下の追加コンテンツをアンインストールしました：{0}。セーブデータへの影響はありません。",
             versionLineFormat = "バージョン {0}（ビルド {1}）",
         )
     }

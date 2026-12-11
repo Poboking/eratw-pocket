@@ -2,10 +2,10 @@ package com.eratw.port.android.dbg
 
 import com.eratw.port.core.code.CallStackOverflow
 import com.eratw.port.core.code.StepLimitExceeded
-import com.eratw.port.core.code.VirtualMachine
 import com.eratw.port.core.err.CodeEE
 import com.eratw.port.core.proc.FuncMeta
 import com.eratw.port.core.proc.ProcessRuntime
+import com.eratw.port.core.proc.VmIntrospection
 import java.io.RandomAccessFile
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -192,14 +192,11 @@ object FunctionSweeper {
     }
 
     /**
-     * 单次 run 的实际步数（PASS 行的 steps）：反射读 `ProcessRuntime.vm`（private，与桌面
-     * StepReader 同口径），`executedSteps` 是 VM 公开属性。取不到时 -1，不影响台账。
+     * 单次 run 的实际步数（PASS 行的 steps）：反射面收口在 [VmIntrospection]，
+     * `executedSteps` 是 VM 公开属性。取不到时 -1，不影响台账。
      */
-    private fun executedStepsOf(runtime: ProcessRuntime): Long = runCatching {
-        val field = ProcessRuntime::class.java.getDeclaredField("vm")
-        field.isAccessible = true
-        (field.get(runtime) as? VirtualMachine)?.executedSteps ?: -1L
-    }.getOrDefault(-1L)
+    private fun executedStepsOf(runtime: ProcessRuntime): Long =
+        VmIntrospection.executedStepsOf(runtime) ?: -1L
 
     /** 侧车里 erbcc 合成事件入口的 position 标记（与桌面 CmdSweep 的过滤字面量一致）。 */
     private const val EVENT_ENTRY_A = "·event-entry·"

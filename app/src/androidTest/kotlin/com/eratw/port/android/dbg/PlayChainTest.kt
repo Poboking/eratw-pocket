@@ -2,11 +2,11 @@ package com.eratw.port.android.dbg
 
 import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
-import com.eratw.port.core.code.VirtualMachine
 import com.eratw.port.core.err.CodeEE
 import com.eratw.port.core.proc.BeginType
 import com.eratw.port.core.proc.GameSession
 import com.eratw.port.core.proc.ProcessRuntime
+import com.eratw.port.core.proc.VmIntrospection
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -284,12 +284,9 @@ object PlayDriver {
         return !vmThread.isAlive
     }
 
-    /** 单 run 步数（反射读 ProcessRuntime.vm.executedSteps；与清扫同口径）。 */
-    private fun executedSteps(runtime: ProcessRuntime): Long = runCatching {
-        val field = ProcessRuntime::class.java.getDeclaredField("vm")
-        field.isAccessible = true
-        (field.get(runtime) as? VirtualMachine)?.executedSteps ?: -1L
-    }.getOrDefault(-1L)
+    /** 单 run 步数（反射面收口在 [VmIntrospection]；与清扫同口径）。 */
+    private fun executedSteps(runtime: ProcessRuntime): Long =
+        VmIntrospection.executedStepsOf(runtime) ?: -1L
 
     private fun rowOf(
         index: Int,

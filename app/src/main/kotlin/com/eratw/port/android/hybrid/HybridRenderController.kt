@@ -104,7 +104,19 @@ class HybridRenderController(
     private val nanoClock: () -> Long = System::nanoTime,
 ) {
 
-    private val surfaces = LinkedHashMap<String, SurfaceAdapter>()
+    /**
+     * 已登记接管面（包名 → 适配器）。
+     *
+     * 并发口径（F-E-01）：VM 线程经 [SinkBridge] 写、UI 帧泵遍历，旧实现是普通 LinkedHashMap，
+     * 帧泵迭代与 VM 线程 put/remove 并发会抛 CME 并被 syncFrame 吞成静默降级。这里改成
+     * **写时复制不可变 Map + [Volatile] 发布**：写侧在 [sinkLock] 内复制一份 LinkedHashMap、
+     * 改完整体替换（[registerSurface] / [unregisterSurface] / [removeSurfaceEntry]），读侧
+     * （帧泵 [recomputeFrame]、[declaredTakeoverPackages]、[deriveOverlayTheme]、
+     * [deliveredBaseOf]、[surfaceCount]）直接读引用并遍历，拿到的是永不被原地修改的快照，
+     * 零锁、无 CME。保留 LinkedHashMap 插入序（帧泵按登记序 updateClaims，顺序即交付序）。
+     */
+    @Volatile
+    private var surfaces: Map<String, SurfaceAdapter> = LinkedHashMap()
 
     private var cachedState: HybridOverlayState = HybridOverlayState.OFF
     private var gate: FragmentHitGate? = null
@@ -221,10 +233,38 @@ class HybridRenderController(
      */
     fun registerSurface(packageId: String, surface: HybridSlotSurface) {
         val adapter = SurfaceAdapter(surface)
-        surfaces[packageId] = adapter
+        replaceSurfaces { it[packageId] = adapter }
         registry.claim(packageId, adapter, emptyList())
         // 登记即尊重玩家名册：关着的包重新登记（装包 / 重连）也不许偷偷复活。
         if (packageId in disabledPackages) registry.suspend(packageId)
+    }
+
+    /**
+     * 在 [sinkLock] 内复制当前 [surfaces]、交给 [mutate] 改副本、再整体发布。
+     *
+     * 所有 surfaces 写都走这一个口（含 VM 线程 SinkBridge 持锁重入与 UI 线程装配），
+     * 读侧零锁；副本发布后旧 Map 不再被原地改动，帧泵手里的快照始终安全。
+     */
+    private inline fun replaceSurfaces(mutate: (MutableMap<String, SurfaceAdapter>) -> Unit) {
+        synchronized(sinkLock) {
+            val next = LinkedHashMap(surfaces)
+            mutate(next)
+            surfaces = next
+        }
+    }
+
+    /** 仅摘除 map 条目（不动注册表、不作废帧脏键）；返回是否真的摘掉。帧末解绑专用。 */
+    private fun removeSurfaceEntry(packageId: String): Boolean {
+        var removed = false
+        synchronized(sinkLock) {
+            if (packageId in surfaces) {
+                val next = LinkedHashMap(surfaces)
+                next.remove(packageId)
+                surfaces = next
+                removed = true
+            }
+        }
+        return removed
     }
 
     /**
@@ -237,7 +277,7 @@ class HybridRenderController(
      * @return true = 本次真的摘掉了登记或注册表条目
      */
     fun unregisterSurface(packageId: String): Boolean {
-        val removed = surfaces.remove(packageId) != null
+        val removed = removeSurfaceEntry(packageId)
         val released = registry.release(packageId)
         invalidateFrame()
         return removed || released
@@ -500,7 +540,7 @@ class HybridRenderController(
     private fun releaseStaleDeclarationBindings() {
         for ((packageId, surface) in takeoverBindings) {
             if ((surface as? SurfaceTakeoverDeclaring)?.takeover == SurfaceTakeover.FULLSCREEN) continue
-            if (surfaces.remove(packageId) != null) registry.release(packageId)
+            if (removeSurfaceEntry(packageId)) registry.release(packageId)
         }
     }
 
@@ -693,7 +733,10 @@ class HybridRenderController(
         epoch += 1
         // 每帧只构造一次不可变快照：自定义内容与命中的 RenderContext 都读它，不逐字段轮询活屏。
         lastSnapshot = snapshotBuilder.build(screen, functionKey, fragments)
-        for ((packageId, adapter) in surfaces) {
+        // 帧泵一次性快照：VM 线程可能在本帧期间替换 surfaces（写时复制），遍历与槽位回查都用
+        // 这一份不可变快照，既不会 CME，也不会拿到「已被本帧 beginFrame 之外」的新适配器。
+        val frameSurfaces = surfaces
+        for ((packageId, adapter) in frameSurfaces) {
             adapter.beginFrame()
             registry.updateClaims(packageId, adapter, claimsOf(adapter.surface, screenKey, fragments))
         }
@@ -708,7 +751,7 @@ class HybridRenderController(
         val active = activeClaims(report, screen.viewport.atBottom)
         val slots = mutableListOf<HybridFragmentSlot>()
         for (entry in active) {
-            val adapter = surfaces[entry.claim.packageId] ?: continue
+            val adapter = frameSurfaces[entry.claim.packageId] ?: continue
             for (staged in adapter.staged[entry.claim.fragmentId].orEmpty()) {
                 slots += normalizeBase(staged, metrics)
             }

@@ -3,7 +3,9 @@ package com.eratw.port.platform.image
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
+import com.eratw.port.core.fn.ImageLoadTrace
 import com.eratw.port.core.host.FileOps
+import com.eratw.port.core.mod.EraA3AssetOverlay
 import com.eratw.port.platform.async.assets.ResourceNameResolver
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -48,6 +50,15 @@ class GameImageFiles(
     private val gameRoot: File,
     @Suppress("unused") private val fileOps: FileOps? = null,
     private val maxSide: Int = DEFAULT_MAX_SIDE,
+    /**
+     * 路径级覆盖表（v2 `FILE`，ASSET-OWN-1 L2）。
+     *
+     * 与 VM 侧 `RootedBuiltinHost.readFileBytes` 拿到的是**同一个实例**（生产由
+     * `GameHost.assetOverlayFor` 唯一装配点传入）：同一路径的两条读字节通道必须同源，
+     * 只接一条 = 「有的屏换了、有的屏没换」，比不生效更难排查（契约 §0.3）。
+     * [EraA3AssetOverlay.AssetMap.EMPTY]（缺省）= 与本参数加入前逐字节相同。
+     */
+    private val assetOverlay: EraA3AssetOverlay.AssetMap = EraA3AssetOverlay.AssetMap.EMPTY,
 ) : ResourceNameResolver {
 
     /** 只量尺寸不分配像素（`<img>` 缺 `width` 时推纵横比用）；见 [resourceNameSize] 的建实例理由。 */
@@ -175,12 +186,25 @@ class GameImageFiles(
     fun decodeFileByPath(path: String): Bitmap? {
         val key = path.trim()
         if (key.isEmpty() || key.contains("..")) return null
+        // 路径级覆盖先于盘上读：与 VM 侧 `readFileBytes` 同一解析口（见构造参数 KDoc）。
+        // 查不到/不安全（闸内 WARN 留痕）⇒ 走原路，一个分支都不变。
+        val overridden = assetOverlay.file(key)?.resolveSafeFile(gameRoot)
         val direct = File(key)
-        val file = if (direct.isAbsolute) direct else File(gameRoot, key)
-        if (!file.isFile) return null
+        val file = overridden ?: if (direct.isAbsolute) direct else File(gameRoot, key)
+        if (!file.isFile) {
+            ImageLoadTrace.countNoBytes()
+            return null
+        }
         return try {
-            BitmapFactory.decodeFile(file.absolutePath, newDecodeOptions())
+            BitmapFactory.decodeFile(file.absolutePath, newDecodeOptions())?.also {
+                ImageLoadTrace.countHit()
+            } ?: run {
+                ImageLoadTrace.countDecoderNull()
+                Log.i(TAG, "按路径解码返回 null（坏图/不支持编码）$key")
+                null
+            }
         } catch (t: Throwable) {
+            ImageLoadTrace.countThrow()
             Log.i(TAG, "按路径解码失败 $key: ${t.javaClass.simpleName}")
             null
         }

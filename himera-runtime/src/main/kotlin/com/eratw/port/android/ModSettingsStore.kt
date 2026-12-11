@@ -4,8 +4,11 @@ import com.eratw.port.core.mod.ModSettingsSnapshot
 import com.eratw.port.core.patch.ManifestCodec
 import com.eratw.port.core.save.SaveDiagnostics
 import com.eratw.port.platform.storage.AtomicFiles
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
@@ -202,7 +205,11 @@ object ModSettingsStore {
         val enabled = ModEnablement.enabledOnly(rt2Dir, manifests.toList())
         val snapshots = LinkedHashMap<String, ModSettingsSnapshot>()
         for (file in enabled) {
-            val descriptor = ManifestCodec.decode(file.readBytes())
+            // 有界读取：manifest 是 attach 装载相位的包成员文件，超限 / IO 失败直接整抛
+            // （与本函数 KDoc「坏 manifest 整抛不半装」同口径），不静默截断。
+            val descriptor = ManifestCodec.decode(
+                readBoundedSidecarBytes(file, ModZipGuard.MAX_ENTRY_BYTES, "包 manifest"),
+            )
             snapshots[descriptor.packageId] = ModSettingsSnapshot(
                 packageId = descriptor.packageId,
                 declarations = descriptor.settings,
@@ -216,6 +223,60 @@ object ModSettingsStore {
     private fun moveAtomically(tmp: File, target: File) {
         AtomicFiles.moveIntoPlace(tmp, target)
     }
+}
+
+/**
+ * mod-runtime 各 `mods/rt2/` 侧车文件**唯一的有界读取原语**（F-M-06b/c/d/e 收敛）。
+ *
+ * 四处同族「无上限读 / 一次性全量读进堆」——媒体清单 [ModMediaReclaim.readLedger]、崩溃事务
+ * journal [ModArtifactJournal.replayPending]、包 manifest [ModSettingsStore.snapshotsFor]、
+ * 已释放包台账 [ModStorageReclaim.releasedPackageIds]——统一走这里，不再各自
+ * `readBytes / readText / readLines`。
+ *
+ * ## 上限来源（复用既有常量，不新增魔法数）
+ *
+ * 上限统一取 [ModZipGuard.MAX_ENTRY_BYTES]（8 MiB）：它是本模块既有的「单个包成员文件」读取尺
+ * （口上 zip 单条目解压字节闸，见 [ModZipGuard] 类 KDoc「为什么是这些值」）。上述侧车都是
+ * `mods/rt2/` 下按包落盘的成员文件（媒体清单 / 事务 journal / 包 manifest / 释放台账），
+ * 语义等同 zip 条目，故共用同一把尺。合法侧车均为 KB 级文本：媒体清单受 zip 512 条目上限
+ * 约束、journal 仅数件成员名、manifest 是包声明、台账每行一个 packageId，8 MiB 留足余量；
+ * 真越过它的只可能是坏文件 / 恶意构造。
+ *
+ * ## 失败语义（不静默截断、不吞异常）
+ *
+ * 先 `file.length()` 预检（超大立即拒，一个字节都不收），再流式读取并逐块累计计数（防预检后
+ * 文件增长的 TOCTOU）；累计越过 [maxBytes] 或读盘 IO 失败一律抛 [IOException]，消息带文件名 /
+ * 实际字节 / 上限。本原语不替调用方吞异常：各调用点按既有口径决定 fail-closed（媒体清单、
+ * journal 回放）、attach 整抛（包 manifest）或 fail-open 但留诊断（已释放台账）。
+ *
+ * @param maxBytes 单文件字节上限；生产调用统一传 [ModZipGuard.MAX_ENTRY_BYTES]。
+ * @param what 诊断里的文件类别名（如「媒体清单」），仅用于异常消息。
+ */
+internal fun readBoundedSidecarBytes(file: File, maxBytes: Long, what: String): ByteArray {
+    require(maxBytes > 0L) { "读取上限必须为正数：$maxBytes" }
+    val declared = file.length()
+    if (declared > maxBytes) {
+        throw IOException(
+            "${what}体积 $declared 字节超过读取上限 $maxBytes（${file.name}），拒绝整份读入",
+        )
+    }
+    val out = ByteArrayOutputStream()
+    FileInputStream(file).use { input ->
+        val buffer = ByteArray(ModZipGuard.READ_CHUNK_BYTES)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > maxBytes) {
+                throw IOException(
+                    "${what}读取累计 $total 字节超过上限 $maxBytes（${file.name}），已中止且不返回半截内容",
+                )
+            }
+            out.write(buffer, 0, read)
+        }
+    }
+    return out.toByteArray()
 }
 
 /**
