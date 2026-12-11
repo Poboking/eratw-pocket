@@ -28,7 +28,7 @@ class PlatformAssetMountPortTest {
             return mountResult
         }
 
-        override fun unmount(key: AssetKey, generation: Long) {
+        override fun unmount(key: AssetKey, generation: Long, expected: Any?) {
             unmounted += key to generation
         }
     }
@@ -60,7 +60,7 @@ class PlatformAssetMountPortTest {
         assertTrue(diagnostics.any { it.contains("代际不符") })
 
         // unmount 代际不符同样不转发。
-        assertFalse(p.unmount(key, 1L))
+        assertFalse(p.unmount(key, 1L, null))
         assertTrue(target.unmounted.isEmpty())
     }
 
@@ -73,7 +73,7 @@ class PlatformAssetMountPortTest {
         assertTrue(p.mount(key, "bitmap", 1L))
         assertEquals(listOf(key to 1L), target.mounted)
 
-        assertTrue(p.unmount(key, 1L))
+        assertTrue(p.unmount(key, 1L, null))
         assertEquals(listOf(key to 1L), target.unmounted)
     }
 
@@ -93,7 +93,7 @@ class PlatformAssetMountPortTest {
             override fun mount(key: AssetKey, value: Any?, generation: Long): Boolean =
                 throw IllegalStateException("TARGET_BOOM")
 
-            override fun unmount(key: AssetKey, generation: Long) = Unit
+            override fun unmount(key: AssetKey, generation: Long, expected: Any?) = Unit
         }
         val p = port(throwing)
         currentGen = 1L

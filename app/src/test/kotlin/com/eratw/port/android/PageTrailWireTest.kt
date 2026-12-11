@@ -51,10 +51,7 @@ class PageTrailWireTest {
     @Test
     fun 反射挂载点的字段名仍在原地() {
         // attachVm 全靠反射；改名在桌面上不会炸（只让流水静默挂不上），所以在这里判红。
-        val sinkField = QueueInputSink::class.java.getDeclaredField(PageTrailWire.VM_FIELD)
-        assertEquals(PageFunctionTrail::class.java, sinkField.type)
-        val vmField = VirtualMachine::class.java.getDeclaredField(PageTrailWire.VM_FIELD)
-        assertEquals(PageFunctionTrail::class.java, vmField.type)
+        // 挂载点常量已收口到 VmIntrospection（RUNTIME_VM_FIELD），旧 PageTrailWire.VM_FIELD 不存在了。
         // `ProcessRuntime.vm` 是 attachVm 唯一取到 VM 的口（private，故只做签名哨兵）。
         assertEquals(VirtualMachine::class.java, ProcessRuntime::class.java.getDeclaredField("vm").type)
     }

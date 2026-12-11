@@ -150,7 +150,7 @@ class UiPrefsResetTest {
         "update_failed_assets_version",
         "player_stats_enabled",
         "player_stats_id",
-        "player_stats_last_day",
+        "player_stats_last_at",
         "tutorial_shown",
         "restore_restart_pending",
         // 2026-11-11 快捷宏：新偏好键必须登记进这张表，否则「恢复默认清掉每一个设置键」
@@ -176,7 +176,7 @@ class UiPrefsResetTest {
         "update_failed_kind",
         "update_failed_assets_version",
         "player_stats_id",
-        "player_stats_last_day",
+        "player_stats_last_at",
         "tutorial_shown",
         "mod_restart_pending",
     )
@@ -216,7 +216,7 @@ class UiPrefsResetTest {
         map["update_failed_assets_version"] = 17L
         map["player_stats_enabled"] = false
         map["player_stats_id"] = "a".repeat(64)
-        map["player_stats_last_day"] = "2026-11-08"
+        map["player_stats_last_at"] = 86_400_000L
         map["tutorial_shown"] = true
         map["restore_restart_pending"] = true
         map["mod_restart_pending"] = true
@@ -258,7 +258,7 @@ class UiPrefsResetTest {
         // 匿名统计：开关是设置（回出厂缺省），编号与节流日是运行态（原样保留，否则会虚增玩家数）。
         assertEquals(UiPrefs.DEFAULT_PLAYER_STATS_ENABLED, UiPrefs.readPlayerStatsEnabled(sp))
         assertEquals("匿名编号不该被重抽", "a".repeat(64), UiPrefs.readPlayerStatsId(sp))
-        assertEquals("上次心跳日不该被抹掉", "2026-11-08", UiPrefs.readPlayerStatsLastDay(sp))
+        assertEquals("上次心跳时刻不该被抹掉", 86_400_000L, UiPrefs.readPlayerStatsLastAtMillis(sp))
         assertTrue("教程已读是引导完成态，恢复默认不该让老玩家再读一遍", UiPrefs.readTutorialShown(sp))
 
         // 其余键走 getter 的 fallback 形态：缺键时传入的默认值就是出厂缺省

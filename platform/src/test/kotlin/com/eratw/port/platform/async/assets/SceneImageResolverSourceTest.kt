@@ -53,7 +53,7 @@ class SceneImageResolverSourceTest {
             return true
         }
 
-        override fun unmount(key: AssetKey, generation: Long): Boolean = true
+        override fun unmount(key: AssetKey, generation: Long, expected: Any?): Boolean = true
     }
 
     private fun AssetState.isTerminal(): Boolean =

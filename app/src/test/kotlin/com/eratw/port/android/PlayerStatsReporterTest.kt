@@ -93,27 +93,17 @@ class PlayerStatsReporterTest {
     // -----------------------------------------------------------------
 
     @Test
-    fun `日界按 UTC 且不受本机时区影响`() {
-        assertEquals("1970-01-01", PlayerStatsReporter.utcDay(0L))
-        assertEquals("1970-01-02", PlayerStatsReporter.utcDay(86_400_000L))
-        val before = TimeZone.getDefault()
-        try {
-            TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"))
-            assertEquals("东京时区下仍按 UTC 日界", "1970-01-01", PlayerStatsReporter.utcDay(0L))
-            TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
-            assertEquals("洛杉矶时区下仍按 UTC 日界", "1970-01-02", PlayerStatsReporter.utcDay(86_400_000L))
-        } finally {
-            TimeZone.setDefault(before)
-        }
-    }
-
-    @Test
     fun `三个短路任一命中就不发`() {
-        assertTrue(PlayerStatsReporter.shouldPing(true, ENDPOINT, null, "2026-11-08"))
-        assertFalse("玩家关了", PlayerStatsReporter.shouldPing(false, ENDPOINT, null, "2026-11-08"))
-        assertFalse("端点没配", PlayerStatsReporter.shouldPing(true, "", null, "2026-11-08"))
-        assertFalse("今天已成功发过", PlayerStatsReporter.shouldPing(true, ENDPOINT, "2026-11-08", "2026-11-08"))
-        assertTrue("换了一天该再发", PlayerStatsReporter.shouldPing(true, ENDPOINT, "2026-11-07", "2026-11-08"))
+        // 节流已从「本地时钟推 UTC 日」改成「距上次成功 ≥ 20h 时间窗」（metric-pipeline 审计
+        // 2026-12-10 的修 1/3），故此处按毫秒时间戳断言，不再有 utcDay 字符串日界。
+        val now = 1_000_000_000_000L
+        val window = PlayerStatsReporter.MIN_PING_INTERVAL_MS
+        assertTrue(PlayerStatsReporter.shouldPing(true, ENDPOINT, null, now))
+        assertFalse("玩家关了", PlayerStatsReporter.shouldPing(false, ENDPOINT, null, now))
+        assertFalse("端点没配", PlayerStatsReporter.shouldPing(true, "", null, now))
+        assertFalse("窗口内已发过", PlayerStatsReporter.shouldPing(true, ENDPOINT, now - 1L, now))
+        assertTrue("过了窗口该再发", PlayerStatsReporter.shouldPing(true, ENDPOINT, now - window, now))
+        assertTrue("时钟回拨按很久没发放行", PlayerStatsReporter.shouldPing(true, ENDPOINT, now + window, now))
     }
 
     // -----------------------------------------------------------------

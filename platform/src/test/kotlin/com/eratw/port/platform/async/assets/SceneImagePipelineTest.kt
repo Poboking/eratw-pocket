@@ -78,7 +78,7 @@ class SceneImagePipelineTest {
             return true
         }
 
-        override fun unmount(key: AssetKey, generation: Long): Boolean {
+        override fun unmount(key: AssetKey, generation: Long, expected: Any?): Boolean {
             unmounted += key.keyId
             mounted.remove(key.keyId)
             return true

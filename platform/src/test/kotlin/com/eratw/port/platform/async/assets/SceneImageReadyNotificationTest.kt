@@ -66,7 +66,7 @@ class SceneImageReadyNotificationTest {
                 return true
             }
 
-            override fun unmount(key: AssetKey, generation: Long) = Unit
+            override fun unmount(key: AssetKey, generation: Long, expected: Any?) = Unit
         }
 
         val target = RecordingTarget()
