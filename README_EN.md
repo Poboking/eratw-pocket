@@ -15,6 +15,8 @@
 
 **A native Android port of EraTW — no emulator required.**
 
+<sup>This material is provided for learning and exchange purposes only. Please delete it within 24 hours after downloading. Commercial use is prohibited. The user assumes all responsibility for any consequences arising from its use.</sup>
+
 </div>
 
 ## Download
