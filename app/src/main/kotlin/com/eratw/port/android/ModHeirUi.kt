@@ -3,7 +3,7 @@ package com.eratw.port.android
 /**
  * Mod 继任模式 UI（Wave 2F 自 SettingsActivity.kt 抽出）：三档模式选择、候选列表、结算确认与排队投递。
  *
- * 档位字面量的业务含义归 HeirSelectionBridge，本文件只做「原文 → 文案」映射与弹窗壳。
+ * 档位字面量的业务含义归 SuccessionBridge，本文件只做「原文 → 文案」映射与弹窗壳。
  */
 
 import android.content.Context
@@ -38,7 +38,7 @@ import com.eratw.port.android.ui.design.ShellType
 
 /**
  * 继任模式原文的三档字面量（UI 只负责「原文 → 文案」映射；业务判定（哪个算手动、什么时候结算）
- * 全归实现方，见 HeirSelectionBridge，宿主不解释其含义）。
+ * 全归实现方，见 SuccessionBridge，宿主不解释其含义）。
  */
 internal const val HEIR_MODE_MANUAL: String = "manual"
 

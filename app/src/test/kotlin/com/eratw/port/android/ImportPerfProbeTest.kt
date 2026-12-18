@@ -89,7 +89,7 @@ class ImportPerfProbeTest {
         time("sha256(program.erbc)") { ProductionBaseCompileContextSource.fileSha256Hex(probe.programFile) }
         val program = time("loadMapped(program.erbc)") { ProgramLoader.loadMapped(probe.programFile.toPath()) }
         time("counts") { baseCountsOf(program) }
-        val metadata = time("BootMetadata.read(program.meta)") { BootMetadata.read(probe.metaFile.toPath()) }
+        val metadata = time("BootMetadata.read(program.meta)") { BootMetadata.read(probe.metaFile.toString()) }
         time("knownMethodTypes") { metadata.knownMethodTypes() }
         time("signatureDirectoryOfFile(program.meta)") { ModChainAssembly.signatureDirectoryOfFile(probe.metaFile) }
         time("GameDataLoader.load(CSV)") { GameDataLoader.load(probe.csvDir.toPath()) }
@@ -156,7 +156,7 @@ class ImportPerfProbeTest {
             baseSource = BaseCompileContextSource { root ->
                 val p = ProgramLoader.loadMapped(probe.programFile.toPath())
                 BaseCompileContext(
-                    metadata = BootMetadata.read(probe.metaFile.toPath()),
+                    metadata = BootMetadata.read(probe.metaFile.toString()),
                     baseCounts = baseCountsOf(p),
                     baseSha256 = ProductionBaseCompileContextSource.fileSha256Hex(probe.programFile),
                     csvDir = File(root, "CSV"),
@@ -193,3 +193,4 @@ class ImportPerfProbeTest {
         return out
     }
 }
+

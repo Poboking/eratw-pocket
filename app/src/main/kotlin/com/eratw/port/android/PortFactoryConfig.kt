@@ -184,16 +184,17 @@ internal object PortFactoryConfig {
         val out = HashSet<String>()
         // 目录名不能写死：语料实际是 `CSV`，Windows 开发根也可能叫 `CsvDir`/`csv`。
         // 解析口径与装载链同源（`Process.cs:207` 的字面 "csv" + 大小写不敏感定位）。
-        val csvDir = EmueraConfigParser.resolveCsvDir(gameRoot)
-        val files = ArrayList<Path>()
+        val csvDir = EmueraConfigParser.resolveCsvDir(gameRoot.toString())
+        val files = ArrayList<String>()
         EmueraConfigParser.locateFirstExisting(csvDir, DEFAULT_CONFIG_CANDIDATES)?.let(files::add)
-        files.add(gameRoot.resolve(EMUERA_CONFIG_FILE_NAME))
+        files.add(gameRoot.resolve(EMUERA_CONFIG_FILE_NAME).toString())
         EmueraConfigParser.locateFirstExisting(csvDir, FIXED_CONFIG_CANDIDATES)?.let(files::add)
         for (f in files) {
+            val p = Path.of(f)
             val text = try {
-                if (!Files.isRegularFile(f)) continue
+                if (!Files.isRegularFile(p)) continue
                 // `Files.readString` 需要 API 26+；这里走最保守的一条读法（真机 minSdk 更低）。
-                String(Files.readAllBytes(f), Charsets.UTF_8)
+                String(Files.readAllBytes(p), Charsets.UTF_8)
             } catch (_: IOException) {
                 continue
             } catch (_: java.nio.charset.CharacterCodingException) {

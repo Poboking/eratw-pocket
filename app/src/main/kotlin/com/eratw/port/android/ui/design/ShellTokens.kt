@@ -111,6 +111,34 @@ object ShellSpace {
 
     /** 发丝线厚度（1dp 是能上屏的最小实线，再细在低密度屏会消失）。 */
     val Hairline = 1.dp
+
+    // ---- TOUHOU 新增的版式 token（design/ui-touhou.md §4.3）----
+    // 既有 16 枚保持原值不动（CLASSIC 零视觉回归）；下面 8 枚只是加法，由
+    // ShellSpaceSet 末尾字段引用，旧主题构造点不需要逐个传参。
+
+    /** 横屏页面边距（Compact 竖屏用 [ScreenMarginPort]）。 */
+    val ScreenMarginLand = 24.dp
+
+    /** 竖屏页面边距。 */
+    val ScreenMarginPort = 16.dp
+
+    /** 大分区间距。 */
+    val SectionGap = 24.dp
+
+    /** 栅格槽宽。 */
+    val Gutter = 12.dp
+
+    /** 朱印边长（视觉块 28dp，不替代 [TouchMin] 的触控热区）。 */
+    val SealSize = 28.dp
+
+    /** 选中条宽度 / 进度端点 2dp 刻度。 */
+    val RuleWidth = 2.dp
+
+    /** 面板顶部高光厚度。 */
+    val SheenHeight = 1.dp
+
+    /** 分区标签条高度。 */
+    val TabBarHeight = 44.dp
 }
 
 /**

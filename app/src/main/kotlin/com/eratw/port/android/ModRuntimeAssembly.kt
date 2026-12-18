@@ -823,7 +823,7 @@ object ModRuntimeAssembly {
             store,
             SidecarSaveWiring(
                 port,
-                transactionRoot = gameRoot.toPath(),
+                transactionRoot = gameRoot.absolutePath,
                 csvPlan = csvPlan,
                 csvKeywordIndex = csvKeywordIndex,
             ),
@@ -831,7 +831,7 @@ object ModRuntimeAssembly {
         // RT2 C-RES1：global 侧车接线（SAVEGLOBAL/LOADGLOBAL 配对面）装同一个端口——
         // mod GLOBAL 分片与槽档分片同源于会话 ModStorageStore，SaveService 也共用同一份；
         // 消费点 FileSystemOps 的 saveGlobal/loadGlobal 晚装现读（aux 槽，同槽档先例）。
-        GlobalSidecarSaveWiring.install(store, GlobalSidecarSaveWiring(port, transactionRoot = gameRoot.toPath()))
+        GlobalSidecarSaveWiring.install(store, GlobalSidecarSaveWiring(port, transactionRoot = gameRoot.absolutePath))
 
         // ---- W1-ENTRT：BuiltinHost.entityRuntime 会话级回填（CONTRACT-RT2-ENTRT 判据 1）----
         // 放在 attach 收尾（全部侧车接线成功之后）：装配中途失败原样上抛（整包拒绝语义），
@@ -1406,5 +1406,5 @@ private fun mergeCarrierProviders(
  */
 private fun attachEmbeddedResourceModules(resourceStore: ModResourceStore, store: VariableStore) {
     val modules = store.aux.peek<ModEmbeddedModules>(MOD_EMBEDDED_MODULES_SLOT)?.modules.orEmpty()
-    for (module in modules) resourceStore.attachEmbeddedResources(module)
+    for (module in modules) resourceStore.attachEmbeddedResources(module.packageId, module.resources)
 }

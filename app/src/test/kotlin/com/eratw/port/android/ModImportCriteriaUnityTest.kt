@@ -25,7 +25,7 @@ import org.junit.Test
  * `:tools:modgen` 是构建期工具，**不依赖运行期实现**（避免方向闸倒过来），所以对运行期常量
  * 一律「构建期副本 + 文本哨兵」。本类延续这个做法：modgen 的旁挂资源白名单必须与真源**逐值
  * 相等**，否则红——漂移照样抓得住，但不去破那条既有的依赖方向。要改成真依赖需组长裁定
- * （一行 `implementation(project(":himera-runtime"))`），不在本 lane 单方面改架构。
+ * （一行 `implementation(project(":mod-runtime"))`），不在本 lane 单方面改架构。
  */
 class ModImportCriteriaUnityTest {
 
@@ -177,9 +177,9 @@ class ModImportCriteriaUnityTest {
         }.filter { it.isNotEmpty() }.toList()
 
     private companion object {
-        const val WHITELIST_FILE = "himera-runtime/src/main/kotlin/com/eratw/port/android/ModImportMediaAssets.kt"
+        const val WHITELIST_FILE = "mod-runtime/src/main/kotlin/com/eratw/port/android/ModImportMediaAssets.kt"
         const val CONFLICT_FILE = WHITELIST_FILE
-        const val IDENTITY_FILE = "himera-runtime/src/main/kotlin/com/eratw/port/android/ModPackageIds.kt"
+        const val IDENTITY_FILE = "mod-runtime/src/main/kotlin/com/eratw/port/android/ModPackageIds.kt"
         const val MODGEN_WHITELIST_FILE = "tools/modgen/src/main/kotlin/com/eratw/port/modgen/PackModResources.kt"
         const val PREVIEW_FILE = "app/src/main/kotlin/com/eratw/port/android/ModImportPreview.kt"
         const val CONTROLLER_FILE = "app/src/main/kotlin/com/eratw/port/android/ModImportController.kt"

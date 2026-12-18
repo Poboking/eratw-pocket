@@ -6,7 +6,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
 /**
- * 一条导入失败记录（B5 失败台账，设计见 docs/agent/RECON-B5-FAILURE-LEDGER.md）。
+ * 一条导入失败记录（B5 失败台账，设计见 docs/RECON-B5-FAILURE-LEDGER.md）。
  *
  * 键不覆盖：每次失败都是独立事件，append 序即时间序；[batchId] 非 null 表示 batch 里的一项，
  * 同批多行共享该 id（定位全部失败项，不只首个）。[message] 是失败全文（不截断，I7 可定位）。

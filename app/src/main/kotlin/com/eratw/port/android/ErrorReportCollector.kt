@@ -20,14 +20,15 @@ import android.system.Os
 import android.system.OsConstants
 import android.util.Log
 import com.eratw.port.core.code.InfiniteLoopAlert
+import com.eratw.port.core.code.VirtualMachine
 import com.eratw.port.core.diag.ErrorReport
 import com.eratw.port.core.diag.ErrorReportUpload
 import com.eratw.port.core.diag.FileReadTrail
 import com.eratw.port.core.err.CodeEE
 import com.eratw.port.core.host.DaemonFailure
 import com.eratw.port.core.host.SingleDaemonSlot
-import com.eratw.port.core.proc.FunctionTable
 import com.eratw.port.core.proc.ProcessRuntime
+import com.eratw.port.core.proc.VmIntrospection
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -75,6 +76,9 @@ import java.util.Locale
 object ErrorReportCollector {
 
     private const val TAG = "ErrorReport"
+
+    /** 时区偏移毫秒 → 秒（对齐 core ClockPort.zoneOffsetSeconds 的单位）。 */
+    private const val MILLIS_PER_SECOND = 1000
 
     /** 报告目录名（filesDir 下）。 */
     const val REPORT_DIR_NAME = "eratw-reports"
@@ -658,12 +662,16 @@ object ErrorReportCollector {
             // 轻量路也要带逐帧诊断：玩家点「分享诊断」时走哪条路由参数与堆况决定，不确定；
             // 只在一处接线就等于「有一半的分享里没有现场」。口径与完整路同一份小节。
             extraSectionLines = extraLines + FrameTraceChannel.reportLines(FrameTraceChannel.enabled(context)) +
+                // 慢帧的帧内分解快照（2026-12-11 补齐读数）：纯读 UI 线程存下的不可变快照，
+                // 不碰 View、不碰 debugStats()，崩溃/daemon 线程都能安全取。
+                RenderDiagChannel.reportLines() +
                 // 授权档位两行（判词 9 接线）：轻量路也带这两行，口径与完整路逐字同源。
                 DevToolsHost.authorizationReportLines(context),
         )
         val dir = reportDir(context)
         if (!dir.isDirectory) dir.mkdirs()
-        var file = File(dir, ErrorReport.fileNameAt(now, java.util.TimeZone.getDefault().toZoneId()))
+        val zoneOffsetSeconds = java.util.TimeZone.getDefault().getOffset(now) / MILLIS_PER_SECOND
+        var file = File(dir, ErrorReport.fileNameAt(now, zoneOffsetSeconds))
         if (file.exists()) file = File(dir, "eratw-report-" + now + ".txt")
         file.writeText(report.render(), Charsets.UTF_8)
         prune(dir)
@@ -728,6 +736,10 @@ object ErrorReportCollector {
                 // 排在守护死因之后：core 侧这一节是 takeLast 尾部保留，越靠后越活得下来，
                 // 而崩溃报告最需要「崩前那几帧怎么摆」。
                 FrameTraceChannel.reportLines(FrameTraceChannel.enabled(context)) +
+                // 慢帧的帧内分解快照（2026-12-11 补齐读数）：把「8438 ms 慢在哪一段」从猜测变成
+                // 读数。纯读 UI 线程存下的不可变快照，不碰 View / debugStats()，任意线程安全。
+                // 排在授权尾行之前：core 侧这一节 takeLast 尾部保留，授权两行仍是最尾一格。
+                RenderDiagChannel.reportLines() +
                 // 授权档位两行（判词 9 接线，2026-11-26）：报告里第一问往往是「这份现场是不是
                 // 玩家手动授权跑出来的、授权位什么时候拨的」。两行取自 DevToolsHost 同一纯函数，
                 // 垫在补充现场最尾 = core 侧 takeLast 尾部保留段里最活得下来的一格。
@@ -741,7 +753,8 @@ object ErrorReportCollector {
         )
         val dir = reportDir(context)
         if (!dir.isDirectory) dir.mkdirs()
-        var file = File(dir, ErrorReport.fileNameAt(now, java.util.TimeZone.getDefault().toZoneId()))
+        val zoneOffsetSeconds = java.util.TimeZone.getDefault().getOffset(now) / MILLIS_PER_SECOND
+        var file = File(dir, ErrorReport.fileNameAt(now, zoneOffsetSeconds))
         if (file.exists()) {
             // 同一秒内的第二份（罕见）：毫秒后缀避让，不覆盖前一份。
             file = File(dir, "eratw-report-" + now + ".txt")
@@ -798,7 +811,8 @@ object ErrorReportCollector {
         )
         val dir = reportDir(context)
         if (!dir.isDirectory) dir.mkdirs()
-        var file = File(dir, ErrorReport.fileNameAt(now, java.util.TimeZone.getDefault().toZoneId()))
+        val zoneOffsetSeconds = java.util.TimeZone.getDefault().getOffset(now) / MILLIS_PER_SECOND
+        var file = File(dir, ErrorReport.fileNameAt(now, zoneOffsetSeconds))
         if (file.exists()) file = File(dir, "eratw-report-" + now + ".txt")
         file.writeText(text, Charsets.UTF_8)
         runCatching { prune(dir) }
@@ -1176,7 +1190,7 @@ private fun arithmeticSceneLines(error: Throwable?): List<String> = runCatching 
      * ① 把 VM 线程正在用的缓冲踩掉 ⇒ VM 线程接着死第二次、这份报告也写不完；
      * ② 把两条记录的串字节混成同一个名字 ⇒ 报告里是一个不存在的函数名（比没名字更坏）。
      *
-     * 现在只读运行期函数表：[FunctionTable.byFunctionIndex] 是一次数组读 + 一次 final 字段读，
+     * 现在只读运行期函数表：`FunctionTable.byFunctionIndex` 是一次数组读 + 一次 final 字段读，
      * 那张表由会话装配期从侧车整体建好（`GameSession` 用 `FunctionTable(metadata.functions)`），
      * 不碰映射页、不分配、不加锁。名字口径不变：`FuncMeta.name` 就是「源码书写名（报错用）」，
      * erbcc 把同一个符号名同时写进产物段 4（`FunctionInfo.name`）与侧车（`FuncMeta.name`）。
@@ -1229,16 +1243,13 @@ private fun arithmeticSceneLines(error: Throwable?): List<String> = runCatching 
             // 传 frameBudget - 1：VmStack 截断时会额外补一行省略说明，算进同一预算。
             val fallbackBudget = maxOf(1, frameBudget - 1)
             runCatching {
-                val vf = ProcessRuntime::class.java.getDeclaredField("vm")
-                vf.isAccessible = true
-                val vm = vf.get(runtime) ?: return@runCatching emptyList()
-                val fs = vm.javaClass.getDeclaredField("funcStack").apply { isAccessible = true }
-                    .get(vm) as IntArray
-                val depth = vm.javaClass.getDeclaredField("depth").apply { isAccessible = true }
-                    .getInt(vm)
+                val vm = VmIntrospection.vmOf(runtime) ?: return@runCatching emptyList()
+                val live = VmIntrospection.liveFrames(vm) ?: return@runCatching emptyList()
                 val resolve = functionNameResolver(runtime)
-                VmStack.frameLines(fs, depth, fallbackBudget, resolve)
-                    .ifEmpty { if (error == null) emptyList() else throwPointFrames(vm, depth, resolve, fallbackBudget) }
+                VmStack.frameLines(live.funcStack, live.depth, fallbackBudget, resolve)
+                    .ifEmpty {
+                        if (error == null) emptyList() else throwPointFrames(vm, live.depth, resolve, fallbackBudget)
+                    }
             }.getOrElse {
                 listOf("（ERB 调用栈读数不可用：${it.javaClass.simpleName}）")
             }
@@ -1263,31 +1274,26 @@ private fun arithmeticSceneLines(error: Throwable?): List<String> = runCatching 
      * [VmStack.frameLines]，把 `depth` 交回 `size - 1`（= 帧数 - 1）即可。
      */
     private fun throwPointFrames(
-        vm: Any,
+        vm: VirtualMachine,
         liveDepth: Int,
         resolve: (Int) -> String?,
         maxFrames: Int = ErrorReport.STACK_MAX_LINES,
     ): List<String> {
         if (liveDepth >= 0) return emptyList()
-        val mirror = vm.javaClass.getMethod("funcStackAtThrow").invoke(vm) as? IntArray
+        val mirror = VmIntrospection.throwFrames(vm)
         if (mirror == null || mirror.isEmpty()) return emptyList()
         return listOf(THROW_MIRROR_MARK) +
             VmStack.frameLines(mirror, mirror.size - 1, maxFrames, resolve)
     }
 
     /**
-     * 函数下标 → 名字：只走 [FunctionTable]（见 [vmStackLines] 的并发口径）。
+     * 函数下标 → 名字：走 [ProcessRuntime.functionNameAt] 公开读口（见 [vmStackLines] 的并发口径）。
      *
-     * 表拿不到（字段改名、会话没装配完）返回「恒 null」的解析器，帧行退化成带下标的
-     * 「名不可读」；单个下标读失败也只当读不到，不抛。
+     * 会话没装配完 / 表拿不到时返回「恒 null」的解析器，帧行退化成带下标的「名不可读」；
+     * 单个下标读失败也只当读不到，不抛。
      */
-    internal fun functionNameResolver(runtime: ProcessRuntime): (Int) -> String? {
-        val table = runCatching {
-            val tf = ProcessRuntime::class.java.getDeclaredField("table").apply { isAccessible = true }
-            tf.get(runtime) as? FunctionTable
-        }.getOrNull() ?: return { null }
-        return { index -> runCatching { table.byFunctionIndex(index)?.name }.getOrNull() }
-    }
+    internal fun functionNameResolver(runtime: ProcessRuntime): (Int) -> String? =
+        { index -> runtime.functionNameAt(index) }
 
     /**
      * 系统取证（[ExitForensics] 的 Android 侧接线）：本轮 PSS/RSS + 上一轮退出记录。

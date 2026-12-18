@@ -81,6 +81,17 @@ internal class LoadTrace(
     private var lastAllocBytes: Long = gcStat("art.gc.bytes-allocated")
 
     /**
+     * 上一次真实回收之后的已用堆基线（MiB），[govern] 的「净增长」判据用它。
+     *
+     * 缺了它，间隔判据只剩「距上次采样」——而采样是每段一次，隔一段就够 [MIN_GAP_MIB]，
+     * 等于关掉了间隔闸。**只有真的收了才前进**：阈值未达而跳过的那些段必须继续累积，
+     * 否则「173 MiB 收不到东西却白付 443 ms」就会以另一种形态回来。两个推进点分别是
+     * [forceGc]（判据恒真，前进到收完的读数）与 [gcHint]（收没收不可回读，只在堆真的
+     * 掉下来时前进）。
+     */
+    private var collectedAtMiB: Long = usedMiB()
+
+    /**
      * 采样表的加锁快照：**读侧统一入口**（2026-11-03 真机 CME 的修复点）。
      *
      * `samples` 的写侧（[mark]）本来就挂在本对象的 monitor 里，但读侧原先裸奔 ——
@@ -156,17 +167,59 @@ internal class LoadTrace(
     @Synchronized
     fun mark(stage: String): Sample {
         val sample = sample(stage)
+        record(sample)
+        govern(sample)
+        return sample
+    }
+
+    /** 落一枚采样：入表 + 日志 + 结构化监听。异常就地吞（埋点坏了不许拖死装载）。 */
+    private fun record(sample: Sample) {
         samples += sample
         if (logEnabled) {
             Log.i(
                 tag,
-                "load.$stage used=${sample.usedMiB}MiB max=${sample.maxMiB}MiB " +
+                "load.${sample.stage} used=${sample.usedMiB}MiB max=${sample.maxMiB}MiB " +
                     "native=${sample.nativeMiB}MiB t=${sample.atMs}ms " +
                     "dgc=${sample.gcMs}ms dgcN=${sample.gcCount} dalloc=${sample.allocMiB}MiB",
             )
         }
         onSample?.let { listener -> runCatching { listener(sample) } }
-        return sample
+    }
+
+    /**
+     * **段边界的垃圾预算**（2026-12-13 立）：任何 `mark`（含 1/8 块、含会话子段）之后，
+     * 只要「已用堆 ≥ 水位线」且「距上次回收的净增长 ≥ 一道小账」，就当场收一次。
+     *
+     * ## 为什么必须长在这里，而不是继续手工点交界
+     *
+     * 装载链原来只有三个强制回收点（`decode` / `meta` / `session`）与四个 65% 阈值的
+     * `gcHint`；阈值（512 MiB 档 333 MiB）在解码期**从未触发**，于是「哪一段的垃圾何时被收」
+     * 全由 ART 自发的 GC 时机决定 —— 同一份产物、同一台机，两趟导出的峰值分别是 395 与
+     * 444 MiB，而常驻面只有 100 MiB。手点交界另有位置承重：`session` 交界被放在 mod 链
+     * 装配**之前**，而 mod 档真正的 344 MiB 分配在它**之后**（报告 0x2026-12-12）。
+     *
+     * 本函数把判据收在唯一的**段边界**上：新增重段/新打点自动获得回收，不需要任何调用点
+     * 记得再加一次 `forceGc`（AGENTS 铁律 11 的「新增调用点必须自动获得正确行为」）。
+     * 判据本身是纯函数 [LoadGcPolicy.collectOnGrowth]，单测直接钉。
+     *
+     * 收了就再采一枚 `gc.auto.<stage>`：它的 `dgc/dgcN/dalloc` 直接读出这一刀付了多少钱，
+     * 也让「谁收的」在 logcat / DevTools `loadtrace` 里可归因（`gc.` 前缀不参与进度折算，
+     * 见 [LoadPhaseProgress]）。
+     */
+    private fun govern(sample: Sample) {
+        // `boot.*` 是 UI 线程投递的采样、`fail` 是 catch 里那枚读数：两者都不在装载链的
+        // 分配节奏上，且前者在 UI 线程上收一刀就是一次肉眼可见的停顿 ⇒ 一概不碰。
+        // `gc.*` 是**交界采样自己**（回收之后落的读数）：再判一次就是自激，还可能是递归。
+        if (sample.stage.startsWith("boot.") || sample.stage.startsWith("gc.") ||
+            sample.stage == FAIL_STAGE
+        ) {
+            return
+        }
+        val since = sample.usedMiB - collectedAtMiB
+        if (!LoadGcPolicy.collectOnGrowth(sample.usedMiB, sample.maxMiB, since)) return
+        // 判据到这里已经拍板「该收」⇒ 交给 [forceGc]（它才是唯一持有显式 GC 的地方，
+        // 收完顺带落 `gc.auto.<stage>`，`dgc/dgcN` 就是这一刀的成本，与交界采样同形）。
+        forceGc("auto.${sample.stage}")
     }
 
     /**
@@ -183,12 +236,16 @@ internal class LoadTrace(
     fun gcHint(stage: String) {
         if (LoadGcPolicy.collectIntraDecode(usedMiB(), maxMiB())) Runtime.getRuntime().gc()
         mark("gc.$stage")
+        // 上面那一刀收没收无法回读 ⇒ 只在**堆真的掉下来**时前进基线（保守：宁可多收一次，
+        // 不把「什么都没收」记成一次回收）。
+        val after = usedMiB()
+        if (after < collectedAtMiB) collectedAtMiB = after
     }
 
     /**
      * 装载链**交界**专用：不问阈值、逢交界必收（2026-10-28 引入，2026-10-30 起也是缺省档的口径）。
      *
-     * 两个调用族：
+     * 三个调用族：
      *
      * 1. **兼容装载档**（2026-10-28）：逢段必收。兼容档的任务就是**用装载时间换堆余量** ——
      *    同一份产物的高水位读数在纯 GC 时机噪声下能从 342 摆到 725 MiB
@@ -197,6 +254,9 @@ internal class LoadTrace(
      * 2. **缺省档的装载链交界**（`meta` 前、`session` 前，2026-10-30 从 [gcHint] 换过来）：
      *    一次装载只走这两次，付得起；而它俩后面紧跟的是本链最大的两笔分配（49 MiB 侧车解析
      *    ≈170 MiB 分配、会话装配 ≈130 MiB 分配）。判据见 [LoadGcPolicy.collectAtSeam]。
+     * 3. **段边界的自动回收**（[govern]，2026-12-13）：判据在 [LoadGcPolicy.collectOnGrowth]，
+     *    判真后交给本函数执行，落成 `gc.auto.<stage>`。**显式 GC 只留在这里**（加上 [gcHint]
+     *    那条历史口径），于是「谁在收」全链只有两处，改动判据不会散出第三个副本。
      *
      * 收完照常落 `gc.<stage>`，失败屏/日志口径不变。
      *
@@ -206,6 +266,8 @@ internal class LoadTrace(
     fun forceGc(stage: String) {
         if (LoadGcPolicy.collectAtSeam(usedMiB(), maxMiB())) Runtime.getRuntime().gc()
         mark("gc.$stage")
+        // 交界判据恒真 ⇒ 这一刀一定收过，基线就是收完的读数（[govern] 的「净增长」从这里重新起算）。
+        collectedAtMiB = usedMiB()
     }
 
     /** 只在 Debug 版落一条 warn（release 静默）；用于「余量薄但仍继续」这类不致命读数。 */
@@ -376,6 +438,30 @@ internal class LoadTrace(
         const val GC_TRIGGER_PERCENT_GENEROUS = 65L
 
         /**
+         * **段边界自动回收**的水位线（已用堆 / 堆上限）：70%。
+         *
+         * 与上面两条 `gcTriggerPercent` 档位是两回事：那两条管「解码期重复交界」（一次装载
+         * 会走十几遍，所以门槛要贴近顶），本条管[LoadTrace.mark] 这个**唯一的段边界漏斗** ——
+         * 它的职责是「让峰值不再由 ART 的自发 GC 时机决定」，所以线要压低到离顶还有一次
+         * 大段的余量：512 MiB 挡 ⇒ **358 MiB**。
+         *
+         * 为什么是 70 而不是更低的 55：普通（无 mod）装载的峰值就在 225 MiB 附近，70% 线
+         * 让那批装载**一次都不多收**（白拿）；而 0.2.490 带 mod 的两趟实测峰值 395 / 444 MiB
+         * 都已经越过 358 线，一律在此收住。85% 是判读/闪退线，不拿它当工作水位。
+         */
+        const val HIGH_WATER_PERCENT = 70L
+
+        /**
+         * 段边界自动回收的**最小净增长**（自上次真实回收起算）：低于它不白付一刀全量 GC。
+         *
+         * 直接继承 2026-10-24 的教训（「173 MiB 什么都收不到却付 443 ms」）与
+         * [GC_MIN_USED_MIB] 的量级：水线之上每段都收一次会把装载时间打回去，而段边界
+         * 常常只有 5–10 MiB 的净分配（`program.* 1/8` 块）。24 MiB 正好是「这一刀至少
+         * 能收回一枚小采样」的下限，也是上一版 `GC_MIN_USED_MIB` 的历史口径。
+         */
+        const val MIN_GAP_MIB = 24L
+
+        /**
          * 本档的 `gcHint` 阈值：放开档读 [GC_TRIGGER_PERCENT_GENEROUS]，其余读
          * [GC_TRIGGER_PERCENT]（没落性质的桌面装置与单测 ⇒ 一律保守档，与加本刀前逐字相同）。
          *
@@ -425,6 +511,24 @@ internal class LoadTrace(
  * 「阈值被谁重新套回交界」这一种改法当场判红。
  */
 internal object LoadGcPolicy {
+
+    /** 百分比展开的分母（`x * pct / PERCENT_SCALE`）。 */
+    private const val PERCENT_SCALE = 100L
+
+    /**
+     * 段边界（[LoadTrace.mark] 的漏斗）：已用堆过 [LoadTrace.HIGH_WATER_PERCENT] **且**
+     * 距上次真实回收的净增长不薄于 [LoadTrace.MIN_GAP_MIB] 才收。
+     *
+     * 两个条件各管一种白付：只有水位线 ⇒ 水线之上每段（含 1/8 块）都收一刀；只有净增长
+     * ⇒ 低水位（普通装载 225 MiB）也会因为累计分配够多而白收。合取才既「贴着水线自动
+     * 回收」又「普通装载零成本」。
+     *
+     * `sinceCollectedMiB` 由调用侧按「已用堆 − 上次回收后的基线」现算（基线只在真收了
+     * 之后前进，见 [LoadTrace] 的 `collectedAtMiB`）。
+     */
+    fun collectOnGrowth(usedMiB: Long, maxMiB: Long, sinceCollectedMiB: Long): Boolean =
+        usedMiB >= maxMiB * LoadTrace.HIGH_WATER_PERCENT / PERCENT_SCALE &&
+            sinceCollectedMiB >= LoadTrace.MIN_GAP_MIB
 
     /** 解码期重复交界：已用堆达到阈值才收（阈值口径见 [LoadTrace.gcTriggerPercent]，两档读数见 [LoadTrace.GC_TRIGGER_PERCENT] 与 [LoadTrace.GC_TRIGGER_PERCENT_GENEROUS]）。档位判式用的就是传进来的这同一个 `maxMiB`，不另读一次堆。 */
     fun collectIntraDecode(usedMiB: Long, maxMiB: Long): Boolean =

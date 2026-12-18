@@ -676,7 +676,9 @@ internal object MarketRowParts {
                 enabled = state.installingKey == null,
             )
             row.installed && pending != null -> EratwFilledButton(
-                text = copy.bridgeInstallButton,
+                // 与下载按钮同一条单飞闸：别的行动占闸时按钮禁用，文案也要说出口，
+                // 否则玩家点「启用」只看到灰按钮、以为工坊坏了（2026-12-12）。
+                text = if (busyElsewhere) copy.actionEnabling else copy.bridgeInstallButton,
                 onClick = { actions.onBridgeImport(pending) },
                 enabled = MarketBridgeUi.bridgeImportEnabled(state, rt2Busy = RT2_WRITE_GATE.isBusy),
             )
@@ -817,8 +819,10 @@ internal object MarketRowParts {
             // 不弹框）。已生效时只留卸载 —— 没有下一步可走，不摆一颗点不动的灰钮。
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (live != true) {
+                    // 别的行动占闸时文案换成「启用中…」，不让玩家对着灰按钮猜（2026-12-12）。
+                    val busyElsewhere = state.installingKey != null && !enabling
                     EratwFilledButton(
-                        text = copy.bridgeInstallButton,
+                        text = if (busyElsewhere) copy.actionEnabling else copy.bridgeInstallButton,
                         onClick = { actions.onBridgeImport(row) },
                         enabled = MarketBridgeUi.bridgeImportEnabled(state, rt2Busy = RT2_WRITE_GATE.isBusy),
                     )
@@ -879,20 +883,26 @@ internal object MarketBridgeUi {
         outcome: MarketBridgeOutcome,
         hotQueued: Boolean = false,
     ): String {
-        if (hotQueued && outcome is MarketBridgeOutcome.Ok) {
-            return copy.fill(copy.bridgeHotOkFormat, outcome.packageId)
+        val base = if (hotQueued && outcome is MarketBridgeOutcome.Ok) {
+            copy.fill(copy.bridgeHotOkFormat, outcome.packageId)
+        } else {
+            when (outcome) {
+                is MarketBridgeOutcome.Ok -> copy.fill(copy.bridgeOkFormat, outcome.packageId)
+                MarketBridgeOutcome.NotFound -> copy.bridgeNotFound
+                MarketBridgeOutcome.EmptyPack -> copy.bridgeEmptyPack
+                is MarketBridgeOutcome.ImportFailed -> copy.fill(
+                    copy.bridgeFailedFormat,
+                    name,
+                    modImportFailureTitle(outcome.failure.kind, ModImportCopy.of(copy.lang)),
+                )
+                is MarketBridgeOutcome.LedgerFailed -> copy.bridgeLedgerFailed
+            }
         }
-        return when (outcome) {
-            is MarketBridgeOutcome.Ok -> copy.fill(copy.bridgeOkFormat, outcome.packageId)
-            MarketBridgeOutcome.NotFound -> copy.bridgeNotFound
-            MarketBridgeOutcome.EmptyPack -> copy.bridgeEmptyPack
-            is MarketBridgeOutcome.ImportFailed -> copy.fill(
-                copy.bridgeFailedFormat,
-                name,
-                modImportFailureTitle(outcome.failure.kind, ModImportCopy.of(copy.lang)),
-            )
-            is MarketBridgeOutcome.LedgerFailed -> copy.bridgeLedgerFailed
-        }
+        // 运行时总闸关着：导入链只落盘不装载，成功句必须补一句「开总闸才生效」。提示单源 =
+        // 导入详情自带的 modRuntimeOffHint（ModImportCopy 生成），这里不另写第二份文案。
+        // 失败/占位态没有这条（detail 只在 Ok 上），不会误拼到错误句里。
+        val offHint = (outcome as? MarketBridgeOutcome.Ok)?.detail?.modRuntimeOffHint
+        return if (offHint.isNullOrBlank()) base else "$base $offHint"
     }
 
     /**

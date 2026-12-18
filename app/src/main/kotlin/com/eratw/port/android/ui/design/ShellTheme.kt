@@ -37,6 +37,13 @@ enum class ShellThemeId {
 
     /** 现代化档：抬高的卡面、更大的圆角与字阶、更亮的强调色；墨色仍全部取自 [EratwInk]。 */
     MODERN,
+
+    /**
+     * TOUHOU 档（「幻想郷」）：墨绿底 + 朱强调、锐利小圆角、和风字阶的第三主题
+     * （design/ui-touhou.md）。既可由 mod 包声明 `theme=touhou` 生效，也可由玩家在设置页
+     * 主题选择里显式选中；默认档仍为 [CLASSIC]，未知/空值回落 [CLASSIC]。
+     */
+    TOUHOU,
 }
 
 /**
@@ -61,6 +68,33 @@ class ShellTheme(
  */
 val ClassicShellTheme: ShellTheme = ShellTheme(ShellThemeId.CLASSIC, DefaultShellTokenSet)
 
+/** 现代档的洗色强度：比经典档略重一档（抬高的卡面需要更明确的分区归属）。 */
+private const val MODERN_WASH_ALPHA = 0.06f
+
+/** 现代档的分区描边强度：比经典档更明显，配 [EratwInk.hairline] 的中间灰。 */
+private const val MODERN_HAIRLINE_ALPHA = 0.45f
+
+/** 现代档的按压叠色强度：按压区更大（圆角更圆），叠色稍重才看得见。 */
+private const val MODERN_PRESS_ALPHA = 0.14f
+
+/** 现代档的卡角：18dp（经典 14dp）。 */
+private val MODERN_CARD_RADIUS = 18.dp
+
+/** 现代档的嵌块角：12dp（经典 10dp）。 */
+private val MODERN_INSET_RADIUS = 12.dp
+
+/** 现代档的芯片 / 行内小按钮角：12dp（经典 9dp，凑到整圆一侧）。 */
+private val MODERN_CHIP_RADIUS = 12.dp
+
+/** 现代档的细条角：3dp（经典 2dp）。 */
+private val MODERN_BAR_RADIUS = 3.dp
+
+/** 现代档的小签角：6dp（经典 4dp）。 */
+private val MODERN_TAG_RADIUS = 6.dp
+
+/** 现代档的弹层角：28dp（经典 24dp）。 */
+private val MODERN_SHEET_RADIUS = 28.dp
+
 /**
  * 现代主题：同一批墨色重新组合出的「抬高、更圆、更大一号」。
  *
@@ -73,6 +107,17 @@ val ClassicShellTheme: ShellTheme = ShellTheme(ShellThemeId.CLASSIC, DefaultShel
 val ModernShellTheme: ShellTheme = ShellTheme(ShellThemeId.MODERN, modernShellTokenSet())
 
 /**
+ * TOUHOU 主题（「幻想郷」）：19 色参考色板经 [touhouShellTokenSet] 映射成既有语义槽，
+ * 间距沿用 [ShellSpace] 并追加 8 枚版式 token，形状为 4/2/2/1/2/8dp，动效 13 枚新档
+ * 加 5 枚未定义档回落经典值（见 [touhouShellTokenSet] 的 TODO）。
+ *
+ * 可作为第三档被玩家在设置页选中（也仍可由 mod 包 `theme=touhou` 声明）：[shellThemeOf]
+ * 显式传 [ShellThemeId.TOUHOU] 才返回本实例，null 与未知身份仍回落 [ClassicShellTheme]；
+ * 构造只发生一次。
+ */
+val TouhouShellTheme: ShellTheme = ShellTheme(ShellThemeId.TOUHOU, touhouShellTokenSet())
+
+/**
  * 按身份取主题；null 与未知身份一律回落经典主题（开关没接上 / 存档里是旧值时不炸）。
  *
  * @param id 目标身份，null = 没指定。
@@ -80,6 +125,7 @@ val ModernShellTheme: ShellTheme = ShellTheme(ShellThemeId.MODERN, modernShellTo
  */
 fun shellThemeOf(id: ShellThemeId?): ShellTheme = when (id) {
     ShellThemeId.MODERN -> ModernShellTheme
+    ShellThemeId.TOUHOU -> TouhouShellTheme
     ShellThemeId.CLASSIC, null -> ClassicShellTheme
 }
 
@@ -145,33 +191,6 @@ fun ProvideShellTheme(theme: ShellTheme, content: @Composable () -> Unit) {
         content = content,
     )
 }
-
-/** 现代档的洗色强度：比经典档略重一档（抬高的卡面需要更明确的分区归属）。 */
-private const val MODERN_WASH_ALPHA = 0.06f
-
-/** 现代档的分区描边强度：比经典档更明显，配 [EratwInk.hairline] 的中间灰。 */
-private const val MODERN_HAIRLINE_ALPHA = 0.45f
-
-/** 现代档的按压叠色强度：按压区更大（圆角更圆），叠色稍重才看得见。 */
-private const val MODERN_PRESS_ALPHA = 0.14f
-
-/** 现代档的卡角：18dp（经典 14dp）。 */
-private val MODERN_CARD_RADIUS = 18.dp
-
-/** 现代档的嵌块角：12dp（经典 10dp）。 */
-private val MODERN_INSET_RADIUS = 12.dp
-
-/** 现代档的芯片 / 行内小按钮角：12dp（经典 9dp，凑到整圆一侧）。 */
-private val MODERN_CHIP_RADIUS = 12.dp
-
-/** 现代档的细条角：3dp（经典 2dp）。 */
-private val MODERN_BAR_RADIUS = 3.dp
-
-/** 现代档的小签角：6dp（经典 4dp）。 */
-private val MODERN_TAG_RADIUS = 6.dp
-
-/** 现代档的弹层角：28dp（经典 24dp）。 */
-private val MODERN_SHEET_RADIUS = 28.dp
 
 /**
  * 现代档的完整令牌集。

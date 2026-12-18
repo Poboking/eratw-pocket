@@ -38,7 +38,7 @@ class ModImportControllerSplitTest {
             File("src/main/kotlin/com/eratw/port/android/$name"),
             File("../app/src/main/kotlin/com/eratw/port/android/$name"),
             // E3 语义去重后，身份派生的唯一实现在 :himera-runtime（同一包名，调用点零改动）。
-            File("../himera-runtime/src/main/kotlin/com/eratw/port/android/$name"),
+            File("../mod-runtime/src/main/kotlin/com/eratw/port/android/$name"),
         )
         return candidates.firstOrNull { it.isFile }?.readText()
             ?: error("找不到 $name（试了 ${candidates.map { it.path }}）")

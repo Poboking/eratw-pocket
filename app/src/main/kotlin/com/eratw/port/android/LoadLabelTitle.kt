@@ -25,12 +25,12 @@ import java.io.File
 internal fun loadLabelTitle(gameRoot: File, fallback: String): String {
     val store = runCatching {
         val s = ConfigStore()
-        val chain = EmueraConfigParser.loadChainFromDisk(gameRoot.toPath(), s)
+        val chain = EmueraConfigParser.loadChainFromDisk(gameRoot.absolutePath, s)
         // REPLACE 组键只从 CSV/_Replace.csv 来（spec: Process.cs:240-246 的
         // `Config.UseReplaceFile` 守卫 + `ConfigData.cs:594-639`）——只读三层主链会永远
         // 停在缺省 "Now Loading..."，语料覆盖值读不到。
         if (s.itemOf(ConfigKey.UseReplaceFile).bool()) {
-            EmueraConfigParser.loadReplaceFromDisk(gameRoot.toPath(), s, chain.csvDir)
+            EmueraConfigParser.loadReplaceFromDisk(gameRoot.absolutePath, s, chain.csvDir)
         }
         s
     }.getOrNull() ?: return fallback

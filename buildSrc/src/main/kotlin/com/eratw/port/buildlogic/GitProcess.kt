@@ -7,7 +7,7 @@ import org.gradle.api.logging.Logger
 /**
  * git 进程面：找可执行文件、跑命令、算仓库根与 diff 基线。
  *
- * 找 git 为什么要一条解析链：本机（开发机 B）没装 Git for Windows，`git` 只以
+ * 找 git 为什么要一条解析链：本机（开发机）没装 Git for Windows，`git` 只以
  * DSH 会话内的 niubash 垫片存在（`%USERPROFILE%/.dsh/dsh-ops/shells/niubash-prepared/<hash>/winuxcmd/usr/bin/git.exe`），
  * Gradle daemon 的 PATH 解析不到它 ⇒ `ProcessBuilder("git")` 直接抛 IOException，闸门静默失效。
  * 顺序是「显式指定（-PdetektGit / GIT_EXECUTABLE）→ PATH → 常见安装位置 → 本机会话垫片」，
@@ -77,12 +77,12 @@ private fun gitCandidates(explicit: String?): List<String> {
 /**
  * 常见 Git for Windows 安装位置 + 本仓自带的便携 git。
  *
- * 2026-11-28：本机 开发机 B 没有装 Git for Windows，会话里只有 DSH 垫片里的 git
- * （路径带会话 hash，换会话就变）。已落一份 MinGit 到 `/nonexistent/work-root/git`（纯 ASCII、免安装、
+ * 2026-11-28：本机 开发机 没有装 Git for Windows，会话里只有 DSH 垫片里的 git
+ * （路径带会话 hash，换会话就变）。已落一份 MinGit 到 `tooling/git`（纯 ASCII、免安装、
  * 不写注册表），因此它排在最前，垫片只作兜底。
  */
 private val GIT_INSTALL_PATHS: List<String> = listOfNotNull(
-    "/nonexistent/work-root\\git\\cmd\\git.exe",
+    "D:\\DSH\\git\\cmd\\git.exe",
     "C:\\Program Files\\Git\\cmd\\git.exe",
     "C:\\Program Files (x86)\\Git\\cmd\\git.exe",
     "C:\\ProgramData\\chocolatey\\bin\\git.exe",

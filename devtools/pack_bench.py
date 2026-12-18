@@ -38,9 +38,9 @@ from pathlib import Path
 APP_ROOT = Path(__file__).resolve().parent.parent          # eratw-android
 REPO_ROOT = APP_ROOT.parent
 
-GRADLE_USER_HOME = Path(r"C:/DSH/eratw-安卓移植计划/.tooling/gradle-home")
-TOOLING = Path(r"C:/DSH/eratw-安卓移植计划/.tooling")
-GAME_ROOT = Path(r"C:/DSH/eratw-安卓移植计划/eraTW4.981-261116-EAGLOV3")
+GRADLE_USER_HOME = Path(r"tooling/gradle-home")
+TOOLING = Path(r"tooling")
+GAME_ROOT = Path(r"../eratw-game")
 
 # 冷档要删的构建目录：只删产物，不删源码与 fixture。
 def toolchain_env() -> dict:
@@ -51,7 +51,7 @@ def toolchain_env() -> dict:
                 env["JAVA_HOME"] = str(TOOLING / name)
                 break
     env.setdefault("GRADLE_USER_HOME", str(GRADLE_USER_HOME))
-    env.setdefault("ANDROID_HOME", r"C:\DSH\android-sdk")
+    env.setdefault("ANDROID_HOME", r"android-sdk")
     env.setdefault("ANDROID_SDK_ROOT", env["ANDROID_HOME"])
     env.setdefault("ERATW_GAMEDIR", str(GAME_ROOT))
     env.setdefault("ERATW_CORPUS", str(GAME_ROOT / "ERB"))

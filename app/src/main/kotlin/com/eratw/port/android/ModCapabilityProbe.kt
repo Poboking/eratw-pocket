@@ -1,15 +1,15 @@
 package com.eratw.port.android
 
 import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.HeirSelectionBridge
-import com.eratw.port.modapi.HeirSelectionCapable
+import com.eratw.port.modapi.SuccessionBridge
+import com.eratw.port.modapi.SuccessionCapable
 import com.eratw.port.modapi.OuterRoundDomainProvider
 
 /**
  * 宿主侧能力探测（ADR-015 S3 / 铁律 11 的壳层唯一解耦点）。
  *
  * 壳层从此只问「谁有这个能力」，不问「哪个包实现了什么类」：家督继任、嵌套仲裁驱动、外轮域声明
- * 三件事分别走 [HeirSelectionCapable] / [OuterRoundDomainProvider]，于是 app 生产源集对业务 mod
+ * 三件事分别走 [SuccessionCapable] / [OuterRoundDomainProvider]，于是 app 生产源集对业务 mod
  * 的包 0 import（构建期由 :mod-runtime 的 implementation 依赖物理拦着）。
  *
  * 全部函数按 packageId 字典序处理 ⇒ 同一装配得同一结果（不依赖 Map 迭代序）；纯过程、无状态
@@ -18,16 +18,16 @@ import com.eratw.port.modapi.OuterRoundDomainProvider
 internal object ModCapabilityProbe {
 
     /**
-     * 本局的家督继任载体：按 packageId 字典序取**首个**实现 [HeirSelectionCapable] 的活跃载体，
+     * 本局的家督继任载体：按 packageId 字典序取**首个**实现 [SuccessionCapable] 的活跃载体，
      * 返回「包名 + 桥」。
      *
      * 只看 [ModRuntimeSession.activePackages]（装载成功且已启用）⇒ 停用 / 装载失败 / 未装的包
      * 天然被排除；本局一个都没有时返回 null（调用方据此清快照、丢弃请求）。
      */
-    fun heirSelectionCarrier(session: ModRuntimeSession): Pair<String, HeirSelectionBridge>? =
+    fun successionCarrier(session: ModRuntimeSession): Pair<String, SuccessionBridge>? =
         session.activePackages.sorted().firstNotNullOfOrNull { packageId ->
-            (session.carrierModOf(packageId) as? HeirSelectionCapable)
-                ?.let { capable -> packageId to capable.heirSelectionBridge }
+            (session.carrierModOf(packageId) as? SuccessionCapable)
+                ?.let { capable -> packageId to capable.successionBridge }
         }
 
     /**
@@ -37,7 +37,7 @@ internal object ModCapabilityProbe {
      */
     fun heirSelectionPackages(session: ModRuntimeSession): Set<String> =
         session.activePackages.sorted()
-            .filter { session.carrierModOf(it) is HeirSelectionCapable }
+            .filter { session.carrierModOf(it) is SuccessionCapable }
             .toSet()
 
     /**

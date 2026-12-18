@@ -323,6 +323,23 @@ object MarketViewModel {
         /** 装卸失败后的主动重读（零网络；note 原样保留，market-panel.ts:272-275/:300-303）。 */
         data class InstalledRevalidated(val snapshot: MarketSnapshot) : MarketUiEvent
 
+        /**
+         * 回源段以未预期异常收场（2026-12-12）：宿主连快照都读不出时也必须把 [MarketUiState.busy]
+         * 归还——否则「拉取列表」的 `enabled = !busy` 会永久灰掉，玩家只能退出工坊重进自愈。
+         * note 走失败色，回执话说「这次没拉成、看到的还是上次的列表」。
+         */
+        data class ReloadAborted(val note: String) : MarketUiEvent
+
+        /** 零散回执（不碰快照、不动互斥闸）：只写状态行一句话，[warn] 决定是否失败色。 */
+        data class NoteShown(val note: String, val warn: Boolean = true) : MarketUiEvent
+
+        /**
+         * 后台动作半路抛了未预期异常（2026-12-12 兜底）：**必须**归还 [MarketUiState.installingKey]，
+         * 否则所有行按钮与「启用」「卸载」永久灰掉，只有退出工坊才自愈。只在真有闸被占时出声
+         * （见 [reduce]）——没占闸的杂项失败不挤掉已有回执。
+         */
+        data class InstallAborted(val note: String) : MarketUiEvent
+
         /** 过滤 chips 换档（null = 全部）。 */
         data class FilterChanged(val kind: String?) : MarketUiEvent
 
@@ -431,6 +448,14 @@ object MarketViewModel {
         is MarketUiEvent.LocalLoaded -> state.onLocalLoaded(event.snapshot, copy)
         is MarketUiEvent.PullDone -> state.onPullDone(event.snapshot, event.note, copy)
         is MarketUiEvent.InstalledRevalidated -> state.withSnapshot(event.snapshot, copy)
+        is MarketUiEvent.ReloadAborted -> state.copy(busy = false, note = event.note, noteWarn = true)
+        is MarketUiEvent.NoteShown -> state.copy(note = event.note, noteWarn = event.warn)
+        // 闸被占着才出声：没占闸的中断（进度回读、统计等）不该挤掉已有的安装回执。
+        is MarketUiEvent.InstallAborted -> if (state.installingKey == null) {
+            state
+        } else {
+            state.copy(installingKey = null, note = event.note, noteWarn = true)
+        }
         is MarketUiEvent.FilterChanged -> state.onFilterChanged(event.kind, copy)
         is MarketUiEvent.InstallStarted -> state.onInstallStarted(event.key, event.note)
         is MarketUiEvent.InstallProgress -> state.onInstallProgress(event, copy)

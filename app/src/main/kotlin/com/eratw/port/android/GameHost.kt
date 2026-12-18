@@ -77,6 +77,7 @@ import com.eratw.port.core.loader.BootMetadata
 import com.eratw.port.core.loader.ProgramLoader
 import com.eratw.port.core.mod.EraA3AssetOverlay
 import com.eratw.port.core.mod.ErbModuleContainer
+import com.eratw.port.core.mod.ModChainTrace
 import com.eratw.port.core.mod.ModHotAppender
 import com.eratw.port.core.patch.ManifestSource
 import com.eratw.port.core.patch.ModuleLinker
@@ -89,6 +90,9 @@ import com.eratw.port.core.proc.EchoInputMode
 import com.eratw.port.core.proc.EngineFunctionPolicy
 import com.eratw.port.core.proc.EngineStampRead
 import com.eratw.port.core.proc.GameSession
+import com.eratw.port.core.proc.SessionIdentity
+import com.eratw.port.core.proc.SessionRuntime
+import com.eratw.port.core.proc.SessionUi
 import com.eratw.port.core.proc.InputSinkClosedException
 import com.eratw.port.core.proc.LateInputQueue
 import com.eratw.port.core.proc.ProcessRuntime
@@ -766,7 +770,9 @@ class GameHost(
         onTurnReclaimSettled = { usedMiB, maxMiB -> maybePinHeapCensusTrail(usedMiB, maxMiB) },
     )
 
-    private val reportResidentScratch = SpriteEvictScratch()
+    private val reportResidentScratch = SpriteEvictScratch(
+        com.eratw.port.core.host.MemoryGovernor::noteGuardedGid,
+    )
 
     private var lastMidPageCheckAtMs = -1L
     private var lastLongTurnPinAtMs = -1L
@@ -1309,7 +1315,7 @@ class GameHost(
         private fun applyBootFontMetrics(gameRoot: File): BootViewMetrics? {
         val store = ConfigStore()
         val read = runCatching {
-            val host = RootedBuiltinHost(gameRoot.toPath())
+            val host = RootedBuiltinHost(gameRoot.absolutePath)
             val chain = host.applyChainTo(store)
             Triple(host, chain, EffectiveConfig.of(store))
         }.getOrNull() ?: return null
@@ -1489,7 +1495,7 @@ class GameHost(
 
             val forceLoad = File(gameRoot, FORCE_LOAD_MARKER).exists()
             val metaGate = BeginAfterPreflight {
-                ParallelTask(META_THREAD_NAME) { BootMetadata.read(metaFile.toPath()) }.start()
+                ParallelTask(META_THREAD_NAME) { BootMetadata.read(metaFile.absolutePath) }.start()
             }
 
             if (!estimate.sufficient && !forceLoad && !isDebuggable() && !compatLoad) {
@@ -1638,6 +1644,7 @@ class GameHost(
                 view.post { cb() }
             }
             pumpEntered = true
+            startStatementWarmup(fresh)
             drive(fresh)
         } catch (e: InputSinkClosedException) {
             Log.i(TAG, "输入队列已关闭，脚本线程退出")
@@ -1660,6 +1667,59 @@ class GameHost(
     }
 
     /**
+     * 语句物化链的 JIT 预热（PERF-JIT-WARMUP，2026-12-12 设备实测）。
+     *
+     * 病根：ART 上 `readStatement` / `argument` / `child` / `str` 这一串方法要被调用上万次
+     * 才会被 JIT 编译。设备实测（模拟器 API 34，同一份代码、同一台机、档位交错 3 轮）：
+     * **冷态 25~35 µs/条、热态 9~12 µs/条** —— 玩家刚启动就点「睁开眼睛」正好落在冷态上，
+     * 一个日结算回合按 20~30 万条物化一遍，就是「睁开眼睛要等好久」里最实的一段。
+     *
+     * 做法：装载刚完成、玩家还没做第一次操作的这段窗口里，起一条后台线程把**前 N 条语句**
+     * 取一遍（只物化、不执行），喂给 JIT；跑完把物化结果整块还回去
+     * （[com.eratw.port.core.code.Program.releaseRuntimeCodeCaches]），只留编译产物 ——
+     * 堆不涨、JIT 已热。前 N 条本来就是入口段，预热同时等于预填第一回合要用的工作集。
+     *
+     * 为什么 N = [STATEMENT_WARMUP_COUNT]（120,000）：预热长度与单价的关系是 JIT 编译阈值
+     * 而不是覆盖多少语句 —— 实测 66,000 条时同档仍 44 µs，100,000 条才落到 8~12 µs。
+     * 120,000 留余量，后台耗时约 3 s（按冷态单价计）。
+     *
+     * 失败方向：整体 runCatching（预热失败只记一笔，游戏照常）；daemon 线程 + 降优先级，
+     * 与 VM 争 CPU 时让路。若玩家马上就点了，两边争的只是 materializeLock 的**单条**粒度，
+     * 影响上限是「每条物化多等一条预热」—— 毫秒级，远小于预热带来的收益。
+     * 关闭方式：`filesDir/stmt-warmup.off` 存在即跳过（与其它 `*.on/.off` 标记同口径）。
+     */
+    private fun startStatementWarmup(fresh: GameSession) {
+        if (File(view.context.filesDir, STATEMENT_WARMUP_OFF_MARKER).exists()) {
+            Log.i(TAG, "stmt.warmup 已关闭（${STATEMENT_WARMUP_OFF_MARKER} 存在）")
+            return
+        }
+        val program = fresh.program
+        val worker = Thread({
+            val startNs = System.nanoTime()
+            var done = 0
+            val outcome = runCatching {
+                val n = minOf(program.statementCount, STATEMENT_WARMUP_COUNT)
+                while (done < n && !closed) {
+                    program.statement(done)
+                    done++
+                }
+                // 只留 JIT 编译产物：物化出来的语句整块还回去，别把预热吃掉堆。
+                if (!closed) program.releaseRuntimeCodeCaches(1)
+            }
+            val ms = (System.nanoTime() - startNs) / NANOS_PER_MILLI
+            outcome.onFailure { t ->
+                Log.w(TAG, "stmt.warmup 失败（游戏照常）done=$done ms=$ms", t)
+            }
+            if (outcome.isSuccess) Log.i(TAG, "stmt.warmup done=$done ms=$ms")
+        }, "stmt-warmup")
+        worker.isDaemon = true
+        worker.priority = Thread.NORM_PRIORITY - 1
+        runCatching { worker.start() }.onFailure { t ->
+            Log.w(TAG, "stmt.warmup 线程起不来（游戏照常）", t)
+        }
+    }
+
+    /**
      * 回合取指画像（PERF-TURN-PROFILE，2026-12-11）：把**本回合**的代码缓存增量落成一条
      * `turn.end.prof` 事件，随真机报告带出来。
      *
@@ -1671,10 +1731,12 @@ class GameHost(
      * 作为独立事件不破坏任何既有消费面；没有惰性池（编译器档 / 会话缺席）时整条静默跳过。
      *
      * 字段：`mat` = 本回合物化语句条数、`evi` = 本回合语句块逐出数、`nod` = 本回合节点块
-     * 逐出数、`blk` = 快照时刻驻留语句块数、`tch` = 本回合**触及过**的语句块数。
-     * 判读：`mat` 大而 `evi` 小 ⇒ 首次物化为主；`evi` 与 `mat` 同量级 ⇒ 抖动重解；
-     * `tch` ≫ `blk` 且 `evi` 高 ⇒ 工作集超出驻留/块粒度问题（跨文件取指把 4,096 条的块
-     * 每块只用几条），该改块粒度或按条记账；`tch` ≈ `blk` ⇒ 容量够，瓶颈在单价。
+     * 逐出数、`blk` = 快照时刻驻留语句块数、`tch` = 本回合**触及过**的语句块数、
+     * `exe` = 本回合 VM 执行的结构化语句条数。
+     * 判读：`mat ≈ exe` ⇒ 每条语句都是首发物化，处方是降单价（raw 跳过 / 扁平流）；
+     * `mat ≫ exe` ⇒ 抖动重解，处方是抬预算或改聚簇；`tch ≫ blk` 且 `evi` 高 ⇒ 工作集超出
+     * 驻留 / 块粒度问题（跨文件取指把 4,096 条的块每块只用几条）；`tch ≈ blk` ⇒ 容量够，
+     * 瓶颈在单价。
      */
     private fun recordTurnCacheProfile(fresh: GameSession) {
         val now = runCatching { fresh.program.codeCacheSnapshot() }.getOrNull() ?: return
@@ -1693,6 +1755,10 @@ class GameHost(
                 "nod" to (now.nodeEvictions - prev.nodeEvictions).toString(),
                 "blk" to now.statementBlocks.toString(),
                 "tch" to now.statementTouchedBlocks.toString(),
+                // 第 3 轮（PERF-TURN-PROFILE）：闭合判读。`mat ≈ exe` ⇒ 每条语句都是首次物化
+                // （首发贵：降单价 / 上扁平流）；`mat ≫ exe` ⇒ 工作集被逐出后反复重解
+                // （抖动贵：抬预算 / 改聚簇）。没有它，21 秒只能靠猜。
+                "exe" to (now.executedStatements - prev.executedStatements).toString(),
             ),
         )
     }
@@ -1848,7 +1914,7 @@ class GameHost(
         val generation = hotChangePipeline.submit { logSink ->
             ModChainAssembly.assembleWithCatalog(
                 ChainAssemblyInputs(
-                    gameRoot = fresh.gameRoot.toFile(),
+                    gameRoot = java.io.File(fresh.gameRoot),
                     // 会话能跑在尾段函数上 ⇒ 装载期总闸是开的；重建按同一盘面口径。
                     enabled = true,
                     base = fresh.program,
@@ -1968,7 +2034,7 @@ class GameHost(
         requests: List<ModHotChangeRequests.Request.Add>,
     ) {
         val metaFile = File(
-            File(fresh.gameRoot.toFile(), LoadPipeline.ARTIFACT_DIR),
+            File(fresh.gameRoot, LoadPipeline.ARTIFACT_DIR),
             LoadPipeline.META_FILE,
         )
         val baseSignatureOf = ModChainAssembly.signatureDirectoryOfFile(metaFile)
@@ -2054,7 +2120,7 @@ class GameHost(
      * 意图翻成作者面调用，再把作者面真值回写成设置页快照。
      *
      * 早退口径与 [retryRolledBackMod] 一致：请求一次性投递、不回流。载体由 [ModCapabilityProbe]
-     * 按**能力**探测（实现 mod-api 的 HeirSelectionCapable），宿主既不认包名、也不 import 任何
+     * 按**能力**探测（实现 mod-api 的 SuccessionCapable），宿主既不认包名、也不 import 任何
      * 业务 mod 类：本局一个都没有（没装 / 停用 / 装载失败 / 总闸关 / 已收口）⇒ 清空快照并丢弃
      * 请求，设置页整块不显示，不出现「点了没反应」的按钮。活载体实例走
      * [ModRuntimeSession.carrierModOf]（与装进宿主的是同一实例）。
@@ -2065,7 +2131,7 @@ class GameHost(
     private fun drainModHeirBridge() {
         val requests = ModHeirRequests.drain()
         val session = modRuntimeSession
-        val carrier = session?.let { ModCapabilityProbe.heirSelectionCarrier(it) }
+        val carrier = session?.let { ModCapabilityProbe.successionCarrier(it) }
         runCatching { ModHeirBridge.apply(requests, carrier?.first, carrier?.second) }
             .onFailure { t ->
                 ModHeirFeed.clear()
@@ -2365,7 +2431,7 @@ class GameHost(
         }
 
         trace.forceGc("meta")
-        val metadata = metaTask?.await() ?: BootMetadata.read(metaFile.toPath())
+        val metadata = metaTask?.await() ?: BootMetadata.read(metaFile.absolutePath)
         // 导入链性能波：把本会话已算好的产物借给导入链（侧车解析 2.9s + mmap 1.6s 不再重付）。
         // 按文件身份戳借用，换包自动失效；条目随本宿主 close 认主出槽（生命周期与竞态口径
         // 见 BaseArtifactCache 类头与 [publishBaseArtifactCache]）。
@@ -2376,17 +2442,24 @@ class GameHost(
         // message 结构化），此前全仓零生产消费者（BOARD P2 挂账）。GameSession 构造会收走
         // metadata（GameSession.kt:97「装配完成后本类不再持有它」）⇒ 必须在构造**前**把清单
         // 捕获成局部值；上报统一延到下面 sharpWarnings 段的 best-effort 区（装载线程不做网络）。
-        // 堆档自适应的语句条目上界（见 [stmtEntryBudgetFor]）：装载期内部那条 arm 只能拿到
-        // 缺省档（API 24 以前最大内存 -1，装配期刻意保持保守），真实堆上限在会话构造前已知，
-        // 这里按档重设 —— 512 MiB 档 1<<18、≥768 MiB 档 1<<19。条目预算远小于语料 2,051,238 条，
-        // 131,072 条（≈34.6 MiB）的长页工作集必然反复撞逐出闸（0.2.490 现场 turn.end 21 s）。
+        // 堆档自适应的语句条目 / 节点表上界（见 [stmtEntryBudgetFor] 与 [nodeEntryBudgetFor]）：
+        // 装载期内部那条 arm 只能拿到缺省档（API 24 以前最大内存 -1，装配期刻意保持保守），
+        // 真实堆上限在会话构造前已知，这里按档重设 —— 两个函数现在对「≥384 MiB」都返回
+        // 131,072 条 / 1,048,576 条（2026-12-12 热态交错重定档：语句表 32k/64k/131k =
+        // 16.08/17.30/10.88 µs、节点表 524k/1M/2M/4M = 9.79/9.79/10.87/11.27 µs，
+        // 见 docs/PERF-TURN-20261212.md §3）。
         val (tierUsedMiB, tierMaxMiB) = heapSnapshotMiB()
         if (tierMaxMiB > 0L) {
             val stmtEntries = stmtEntryBudgetFor(tierMaxMiB)
-            runCatching { program.applyRuntimeCacheTier(stmtEntries) }
+            val nodeEntries = nodeEntryBudgetFor(tierMaxMiB)
+            runCatching { program.applyRuntimeCacheTier(stmtEntries, nodeEntries = nodeEntries) }
                 .onFailure { t -> Log.w(TAG, "cache.tier 武装失败（沿用装载期缺省档）", t) }
                 .onSuccess {
-                    Log.i(TAG, "cache.tier stmtEntries=$stmtEntries max=${tierMaxMiB}MiB used=${tierUsedMiB}MiB")
+                    Log.i(
+                        TAG,
+                        "cache.tier stmtEntries=$stmtEntries nodeEntries=$nodeEntries " +
+                            "max=${tierMaxMiB}MiB used=${tierUsedMiB}MiB",
+                    )
                 }
         }
 
@@ -2419,6 +2492,11 @@ class GameHost(
         } else {
             null
         }
+        // mod 链的内部步进（decode / load / validate / link / EventRegistry.of）接进装载埋点：
+        // mod 档最重的一段分配（实测 314 MiB，报告 0x2026-12-12）整条落在这里，不接进来就只剩
+        // 「进链 / 出链」两个边界可用。每个步进都是一次 `trace.mark("modchain.<step>")`，
+        // 于是段边界的水位回收（LoadTrace.govern）在链内就有五个粒度点，且新增步进自动获得。
+        val modChainTrace = ModChainTrace().apply { onStep = { step -> trace.mark("modchain.$step") } }
         val modChainOutcome = ModChainAssembly.assembleWithCatalog(
             ChainAssemblyInputs(
                 gameRoot = gameRoot,
@@ -2432,10 +2510,11 @@ class GameHost(
                 // Lane DP：装配期整链拒载的包级留痕与 attach 会话面同一条 sink（同一 λ 实例）。
                 logSink = modLogSink,
             ),
+            trace = modChainTrace,
         )
         // ABI-8 路线 a 的 T1 取数缝：本段 = 上一交界（meta）到 mod 链装配完成的耗时，
         // 只加 mark 不挪语句（上方 :1371-1374 的「位置承重」约束）；关态与空表走旁路，这一段应≈0，
-        // 非零即说明旁路没生效（真机读数表 docs/agent/HANDOFF-PERF.md 的 modchain 列）。
+        // 非零即说明旁路没生效（真机读数表 docs/HANDOFF-PERF.md 的 modchain 列）。
         trace.mark("modchain")
         val modChain = modChainOutcome?.plan
         // ASSET-OWN-1 L2：路径级覆盖表的**唯一装配点**。同一实例随后喂两处消费面 ——
@@ -2449,59 +2528,65 @@ class GameHost(
             EraA3AssetOverlay.AssetMap.EMPTY
         }
         val fresh = GameSession(
-            gameRoot = gameRoot.toPath(),
-            program = program,
-            metadata = metadata,
-            compatProfile = bootProfile,
-            engineSurface = if (compatExplicit) EngineSurface(bootProfile.engineFamily) else null,
-            modsDirectory = metadata.programSha256?.let { ModStore.modsDirFor(gameRoot).toPath() },
-            // CONFIG-OVERLAY（ADR-005 例外登记）：出厂 InfiniteLoopAlertTime 5000→360000
-            //（2026-11-12 主人裁定 360 s）只填空不改写，余量依据见 PortFactoryConfig 类头。
-            configOverlay = PortFactoryConfig.overlayFor(gameRoot.toPath()),
-            baseProgramSha256 = metadata.programSha256?.lowercase(),
-            consoleWidth = screen.clientWidth,
-            maxStepsPerRun = GameSession.PRODUCTION_MAX_STEPS_PER_RUN,
-            maxRunMillis = GameSession.PRODUCTION_MAX_RUN_MILLIS,
-            wallClockMs = { loopGuardClockMs() },
-            backgroundMs = { loopClockBackgroundMs(SystemClock.elapsedRealtime()) },
-            soundSink = sound,
-            inputState = keyInput,
-            writeRoot = gameRoot.toPath(),
-            stageMark = { s -> trace.mark(s) },
-            clientWidthPx = metrics.clientWidthPx,
-            clientHeightPx = metrics.clientHeightPx,
-            deviceFontPixelSize = metrics.deviceFontPixelSize,
-            windowWidthScriptPx = metrics.windowWidthScriptPx,
-            textMeasureRun = { req ->
-                textMeasure.measurePixels(req.text, req.fontName, req.fontSize, req.styleMask, req.charSpace)
-            },
-            frameAvailableOf = { name -> graphicsWiring?.frames?.frameAvailable(name) ?: true },
-            fontWidth = view.fontDisplayWidth,
-            saveMigrationPrompt = uiPrompts.saveMigrationPrompt,
-            infiniteLoopPrompt = uiPrompts.infiniteLoopPrompt,
-            glyphMaskHost = AndroidGlyphMaskHost(view.context),
-            disabledFunctions = if (disableBadApple) EngineFunctionPolicy.DEFAULT_DISABLED else emptySet(),
-            reflowConsole = liveReflow,
-            echoInputMode = if (echoInput) EchoInputMode.REPLICA else EchoInputMode.SUPPRESSED,
-            // COMEND-WAIT（2026-11-22）：指令收尾按键等待的总闸，玩家侧缺省开 = 原版口径。
-            waitAfterCommand = commandEndWait,
-            // RT2 G2 波：链接产物三视图（program / FunctionTable / dispatch 同源）非 null 时
-            // GameSession 三处取值只从这里来；null = 完全旁路（今天生产恒此态）。
-            modChain = modChain,
-            // ERA-W1：随包角色模板的链接序真源 = plan.catalog.candidates 的 ownerPackageId
-            // 首现序（候选列表序即链接序，SymbolCatalog 类 KDoc）；空表 = 既有目录名序逐位不变。
-            modLinkOrderIds = linkOrderIds,
-            functionDispatch = null,
-            modCsvContext = csvContext,
-            assetOverlay = sessionAssetOverlay,
-            bootViewMetrics = bootMetrics,
-            sqlDriver = driver,
-            // 会话段 CSV 总装细步（LOADPROGRESS）：逐槽比例 → 覆盖层进度条。`session.csv`
-            // 到达前的几十秒（基准 CSV 总装 + 有注入计划时的第二趟）在这里推进，不再停在上一格。
-            csvProgress = { ratio ->
-                trace.noteCsvProgress(ratio)
-                loadPhaseSink?.invoke(trace.currentProgress())
-            },
+            sessionIdentity = SessionIdentity(
+                gameRoot = gameRoot.toString(),
+                program = program,
+                metadata = metadata,
+                compatProfile = bootProfile,
+                engineSurface = if (compatExplicit) EngineSurface(bootProfile.engineFamily) else null,
+                modsDirectory = metadata.programSha256?.let { ModStore.modsDirFor(gameRoot).toString() },
+                baseProgramSha256 = metadata.programSha256?.lowercase(),
+                modChain = modChain,
+                functionDispatch = null,
+                modLinkOrderIds = linkOrderIds,
+                modCsvContext = csvContext,
+                bootViewMetrics = bootMetrics,
+                assetOverlay = sessionAssetOverlay,
+            ),
+            sessionRuntime = SessionRuntime(
+                maxStepsPerRun = GameSession.PRODUCTION_MAX_STEPS_PER_RUN,
+                maxRunMillis = GameSession.PRODUCTION_MAX_RUN_MILLIS,
+                wallClockMs = { loopGuardClockMs() },
+                backgroundMs = { loopClockBackgroundMs(SystemClock.elapsedRealtime()) },
+                soundSink = sound,
+                // CONFIG-OVERLAY（ADR-005 例外登记）：出厂 InfiniteLoopAlertTime 5000→360000
+                //（2026-11-12 主人裁定 360 s）只填空不改写，余量依据见 PortFactoryConfig 类头。
+                configOverlay = PortFactoryConfig.overlayFor(gameRoot.toPath()),
+                disabledFunctions = if (disableBadApple) EngineFunctionPolicy.DEFAULT_DISABLED else emptySet(),
+                sqlDriver = driver,
+            ),
+            sessionUi = SessionUi(
+                consoleWidth = screen.clientWidth,
+                inputState = keyInput,
+                writeRoot = gameRoot.toString(),
+                stageMark = { s -> trace.mark(s) },
+                clientWidthPx = metrics.clientWidthPx,
+                clientHeightPx = metrics.clientHeightPx,
+                deviceFontPixelSize = metrics.deviceFontPixelSize,
+                windowWidthScriptPx = metrics.windowWidthScriptPx,
+                textMeasureRun = { req ->
+                    textMeasure.measurePixels(req.text, req.fontName, req.fontSize, req.styleMask, req.charSpace)
+                },
+                frameAvailableOf = { name -> graphicsWiring?.frames?.frameAvailable(name) ?: true },
+                fontWidth = view.fontDisplayWidth,
+                saveMigrationPrompt = uiPrompts.saveMigrationPrompt,
+                infiniteLoopPrompt = uiPrompts.infiniteLoopPrompt,
+                glyphMaskHost = AndroidGlyphMaskHost(view.context),
+                reflowConsole = liveReflow,
+                echoInputMode = if (echoInput) EchoInputMode.REPLICA else EchoInputMode.SUPPRESSED,
+                // COMEND-WAIT（2026-11-22）：指令收尾按键等待的总闸，玩家侧缺省开 = 原版口径。
+                waitAfterCommand = commandEndWait,
+                // RT2 G2 波：链接产物三视图（program / FunctionTable / dispatch 同源）非 null 时
+                // GameSession 三处取值只从这里来；null = 完全旁路（今天生产恒此态）。
+                // ERA-W1：随包角色模板的链接序真源 = plan.catalog.candidates 的 ownerPackageId
+                // 首现序（候选列表序即链接序，SymbolCatalog 类 KDoc）；空表 = 既有目录名序逐位不变。
+                // 会话段 CSV 总装细步（LOADPROGRESS）：逐槽比例 → 覆盖层进度条。`session.csv`
+                // 到达前的几十秒（基准 CSV 总装 + 有注入计划时的第二趟）在这里推进，不再停在上一格。
+                csvProgress = { ratio ->
+                    trace.noteCsvProgress(ratio)
+                    loadPhaseSink?.invoke(trace.currentProgress())
+                },
+            ),
         )
         trace.mark("session")
 
@@ -3011,7 +3096,20 @@ class GameHost(
         submitInternal(text, mesSkip = false, clickIntent = true, mouseButton = 1)
     }
 
-    fun submitSkip(text: String) = submitInternal(text, mesSkip = true)
+    /**
+     * 触屏「跳过」手势（双击/长按/跳过开关）= 原版 **Esc**。原版 Esc 在窗口层同时做两件事：
+     * 置 `MesSkip`（`MainWindow.cs:1604-1610` → `PressEnterKey(keySkip: true)`）并让键位进
+     * WinInput（`MainWindow.cs:1530` `WinInput.SetKeyPressed((int)e.KeyCode)`，Esc=27；
+     * 读点 `GETKEY(0x1B)` / `GETKEYTRIGGERED(27)` = `FunctionMethodCreator.cs` 的 GetKeyState）。
+     * 移植侧此前只补了 `MesSkip` 半边：脚本轮询 Esc 的退出口（`DLC/开锁系统.ERB:225` 的
+     * `LOCKPICK_SYSTEM==2` 循环、`TITLE.ERB:166`、`qol_MAP.ERB:1265` 的 LISTEN_ESC）在触屏上
+     * 永不为真 ⇒ 开锁模式 2 被跳过手势打进 `TWAIT 40` 的跳过快路径后 `GETKEY(0x1B)` 恒 0，
+     * 循环不作让出地紧转、画面锁死（玩家反馈的「开锁机制卡死」）。这里补上 Esc 键沿。
+     */
+    fun submitSkip(text: String) {
+        fireVirtualKeyEdge(AndroidKeyCodes.VK_ESCAPE)
+        submitInternal(text, mesSkip = true)
+    }
 
     fun submitMappedColor(color: Long) {
         synchronized(pendingLock) {
@@ -3447,9 +3545,8 @@ class GameHost(
         val startedNs = pageStartNs.get()
         val pageMs = if (startedNs == 0L) 0L else (System.nanoTime() - startedNs) / 1_000_000L
         // 同一拍、同一安全点：代码缓存的堆压回收（跳日期那种长页里崩，就是这里救）。
-        // 判据见 [codeCacheReleaseDue]：95% 水位 + 冷却 + **一页最多一次** + 长页负判据（页已跑
-        // 过 8 s 就不再动它）；动作按 1/4 分片还（整块还会让本页剩下的语句全部冷读重物化，
-        // 0.2.490 现场 turn.end 21 s 的观感来源）。
+        // **页中回收已关**（2026-12-12 撤回，见 [codeCacheReleaseDue]）：设备实测页中开与关
+        // 是 22.06 vs 21.06 µs/条，收益为零，而它把回收闸往后挪了。调用点保留，判据恒 false。
         releaseCodeCachesIfHeapHigh("midpage", midPage = true, pageMs = pageMs)
 
         if (startedNs != 0L && RunTrail.shouldShowBusyIndicator(pageMs, busyIndicator)) {
@@ -4263,17 +4360,14 @@ class GameHost(
     /**
      * 堆压回收运行期代码缓存（语句条目表 + 两张节点表）。
      *
-     * 只在**堆吃紧**时动手，判据全在 [codeCacheReleaseDue]（纯函数，单测
-     * `CodeCacheReleasePolicyTest`）：[CODE_CACHE_RELEASE_HEAP_PERCENT] 水位 + 30 s 冷却 +
-     * **一页最多清一次** + 页中档的长页负判据（页已跑过 [CODE_CACHE_RELEASE_MIDPAGE_MAX_PAGE_MS]
-     * 就不再还）。
+     * 只在**堆吃紧**时动手，判据全在 [codeCacheReleaseDue]（纯函数）：[CODE_CACHE_RELEASE_HEAP_PERCENT]
+     * 水位（88%）+ 30 s 冷却。**页中回收已关**（2026-12-12 撤回）：曾按「真机 480/512 才判死」
+     * 把水位提到 95% 并叠页中 1/4 分片与长页负判据，结果把回收闸整体往后挪 —— 在本项目堆长期
+     * 饱和的前提下是负优化，而设备实测页中开与关是 22.06 vs 21.06 µs/条，收益本就为零。
      *
-     * 为什么页中要更保守（且只还 1/[CODE_CACHE_RELEASE_MIDPAGE_DIVISOR]）：回收只清缓存槽，
-     * 正在执行的语句/表达式实例照旧有效，之后同一下标重解出逐字段相同的新实例；但代价是
-     * 「下一轮逐条重解码」—— 页已结束时只影响下一页起步，页中清掉则让本页剩下每一条语句都从
-     * 400 MiB 产物冷读。0.2.490 现场（组合池的缓存三件套首次真正可还）读到
-     * `cache.code where=midpage 节点块 232` 紧挨着 `turn.end ms=21172`，就是这条自救在日结算
-     * 长页中途开火的样子。
+     * 动作是**整块还**（divisor = 1）。回收只清缓存槽，正在执行的语句/表达式实例照旧有效，
+     * 之后同一下标重解出逐字段相同的新实例；代价是「下一轮逐条重解码」，所以只在回合边界
+     * （页已结束、下一页本来就要重新起步）动手，不在页中途。
      *
      * 动手时刻必须是 VM 指令/语句边界（两个调用点：[midPageCheckpoint] 与回合边界
      * `onTurnBoundaryReached`）；钉住表（CALLSHARP 候选 ∪ 数据节）的条目按槽留下，身份契约不变。
@@ -4295,9 +4389,8 @@ class GameHost(
         val releasedInThisPage =
             midPage && pageStartNsValue != 0L && pageStartNsValue == codeCacheReleasedForPageStartNs
         if (!codeCacheReleaseDue(usedMiB, maxMiB, sinceLast, midPage, releasedInThisPage, pageMs)) return
-        // 页中按 1/4 分片还（见 [CODE_CACHE_RELEASE_MIDPAGE_MAX_PAGE_MS] 的 KDoc）：整块还等于让
-        // 本页剩下的每条语句都冷读重物化；回合边界（页已结束）才整块还。
-        val divisor = if (midPage) CODE_CACHE_RELEASE_MIDPAGE_DIVISOR else 1
+        // 整块还（divisor = 1）：页中已不触发，这里不再有「只还 1/4」的档。
+        val divisor = 1
         val release = runCatching { live.program.releaseRuntimeCodeCaches(divisor) }
             .onFailure { t -> Log.w(TAG, "cache.code $where 回收失败（游戏照常）", t) }
             .getOrNull()
@@ -4550,3 +4643,12 @@ internal fun resolveScreenFunctionKey(currentFunctionKey: String?, pageFunctionK
  * `adb shell run-as <pkg> touch files/mod-watch.on` 就位；debug 构建无需标记，恒开。
  */
 private const val MOD_WATCH_MARKER = "mod-watch.on"
+
+/** 语句 JIT 预热的条数（见 `GameHost.startStatementWarmup` 的 KDoc：JIT 编译阈值决定，实测 10 万才够）。 */
+private const val STATEMENT_WARMUP_COUNT = 120_000
+
+/** 语句 JIT 预热的关闭标记（`filesDir` 下存在即跳过）。 */
+private const val STATEMENT_WARMUP_OFF_MARKER = "stmt-warmup.off"
+
+/** 纳秒 → 毫秒（预热读数用；不引用 core 侧常量，免得为一行除法多一条依赖）。 */
+private const val NANOS_PER_MILLI = 1_000_000L

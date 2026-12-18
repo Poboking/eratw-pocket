@@ -30,7 +30,7 @@ class BootUnpackWireTest {
 
     @Test
     fun `装载相位算让位档并逐文件收敛到唯一裁决口`() {
-        val rel = "platform/src/main/kotlin/com/eratw/port/platform/storage/GameAssetInstaller.kt"
+        val rel = "platform-common/src/main/kotlin/com/eratw/port/platform/storage/GameAssetInstaller.kt"
         val lines = effectiveLines(sourceOf(rel))
         assertTrue(
             "构造参数必须带盘上版本且缺省 -1（老调用点零行为）",

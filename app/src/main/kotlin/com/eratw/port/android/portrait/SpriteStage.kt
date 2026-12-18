@@ -23,7 +23,7 @@ import com.eratw.port.android.UiPrefs
 import androidx.compose.ui.unit.sp
 
 /**
- * 立绘舞台（M1 形态；设计稿 `docs/archive/竖屏布局设计稿.md` §3.6.3 的**分期边界**）：
+ * 立绘舞台（M1 形态；设计稿 `docs/竖屏布局设计稿.md` §3.6.3 的**分期边界**）：
  *
  *   * **M1 只做标题条 + 折叠**。立绘本体仍在正文 canvas 流内渲染（render 已实现立绘
  *     图片行几何，BOARD 2026-10-26），壳层**不碰**、不做任何图片裁剪/重排——那需要

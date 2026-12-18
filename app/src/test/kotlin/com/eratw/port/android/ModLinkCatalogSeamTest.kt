@@ -158,7 +158,7 @@ class ModLinkCatalogSeamTest {
         val probe = SeamProbeMod()
 
         /** 生产宿主在 attach 之前构造（复刻 GameSession 装配序）。 */
-        val consoleHost = ConsoleBuiltinHost(root, audioStore = store)
+        val consoleHost = ConsoleBuiltinHost(root.toString(), audioStore = store)
         val session: ModRuntimeSession
 
         init {
@@ -276,7 +276,7 @@ class ModLinkCatalogSeamTest {
         val root: Path = Files.createTempDirectory("rt2-supcat-off")
         val store = VariableStore()
         store.aux.slot(MOD_LINK_CATALOG_SLOT) { catalog }
-        val consoleHost = ConsoleBuiltinHost(root, audioStore = store)
+        val consoleHost = ConsoleBuiltinHost(root.toString(), audioStore = store)
         val session = ModRuntimeAssembly.attach(
             gameRoot = root.toFile(),
             store = store,
@@ -297,3 +297,4 @@ class ModLinkCatalogSeamTest {
         assertEquals("判据 2：关态 HAS_SUPER 旁路 0", 0L, seamIv(seamCall(ctx, "HAS_SUPER")))
     }
 }
+

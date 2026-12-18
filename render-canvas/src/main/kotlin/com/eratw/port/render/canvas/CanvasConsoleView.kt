@@ -8,6 +8,7 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Looper
 import android.util.AttributeSet
@@ -39,6 +40,7 @@ import com.eratw.port.render.sprite.AnimeRepaintPlan
 import com.eratw.port.render.sprite.planAnimeRepaint
 import com.eratw.port.core.host.BusyIndicator
 import com.eratw.port.core.host.CbgLayerSnapshot
+import com.eratw.port.core.host.CbgFrameGeometry
 import com.eratw.port.core.host.FontDisplayWidth
 import com.eratw.port.render.view.CbgDrawOrder
 import com.eratw.port.render.view.ConsoleScreen
@@ -47,11 +49,34 @@ import com.eratw.port.render.view.BackgroundBakeGuard
 import com.eratw.port.render.view.GraphicGeometry
 import com.eratw.port.render.view.GraphicTapAnchor
 import com.eratw.port.render.view.GraphicsLayer
+import com.eratw.port.render.view.ScreenScene
+import com.eratw.port.render.view.ShapePositionShift
 import com.eratw.port.render.view.hitRowForCell
 import com.eratw.port.render.view.ImageFrame
 import com.eratw.port.render.view.ImageFrameSource
 import com.eratw.port.render.view.ImageLayerGeometry
 import com.eratw.port.render.view.OptionButtonScanner
+import com.eratw.port.render.ir.FrameIrBridge
+import com.eratw.port.render.ir.FrameIrEncoder
+import com.eratw.port.render.ir.FrameIrIds
+import com.eratw.port.render.ir.FrameIrSink
+import com.eratw.port.render.ir.FrameImage
+import com.eratw.port.render.ir.FrameImages
+import com.eratw.port.render.ir.FrameIrSceneAssembler
+import com.eratw.port.render.ir.FrameSceneGeometry
+import com.eratw.port.render.ir.FrameSceneRequest
+import com.eratw.port.render.ir.FrameImagePlacement
+import com.eratw.port.render.ir.FrameSceneImageResolver
+import com.eratw.port.render.ir.FrameSceneInline
+import com.eratw.port.render.ir.PixelArea
+import com.eratw.port.render.ir.FloatRect
+import com.eratw.port.render.ir.SceneQuad
+import com.eratw.port.render.ir.SourceBox
+import com.eratw.port.render.ir.TexSize
+import com.eratw.port.render.ir.applyFocusedFore
+// div 覆盖块的几何权威只有一份（S4 §2 P4-5 5e）：共享实现住在 :render-ir 的 scene 包，
+// 蓝图式写法（`DivScenePlanner.*`）在此文件里一律指向它，不再有 render-canvas 私有副本。
+import com.eratw.port.render.ir.scene.DivScenePlanner
 import com.eratw.port.render.view.RowRasterCache
 import com.eratw.port.render.view.RunChrome
 import com.eratw.port.render.view.RowLayout
@@ -2306,6 +2331,11 @@ class CanvasConsoleView @JvmOverloads constructor(
     fun detachGraphics() {
         graphicsLayer = null
         frameSource = null
+        // 图片通道的缓存全绑在「这一套图形会话」上：留着只会在下一会话里拿旧身份判「没变」
+        // 而漏传像素（渲染核心那头早随会话重建，纹理表已是空的）。
+        frameImageIdentities.clear()
+        frameImagePixels.clear()
+        frameImageLastSent.clear()
         invalidate()
     }
 
@@ -2716,6 +2746,7 @@ class CanvasConsoleView @JvmOverloads constructor(
         bakeGuard.invalidate()
         // 离窗后整屏几何都交还：再附着时 rebuildScreen 会重建，度量快照不必留着。
         invalidateGridMetrics()
+        frameBridge?.stop()
         super.onDetachedFromWindow()
     }
 
@@ -2728,6 +2759,82 @@ class CanvasConsoleView @JvmOverloads constructor(
         }
     }
 
+    /**
+     * `feed 已挂` 那一支的整段（尺寸/度量换代 + LIVE-REFLOW 询问 + 折行列宽冻结）。
+     *
+     * 从 [rebuildScreen] 里抽出来的唯一理由是那个函数的三条出口让它成了「三返回」；
+     * 各自的判据与注释都留在原位，这里只是把它们按同一条顺序串起来 —— 行为逐字未改。
+     */
+    private fun rebuildAttached(w: Int, h: Int, attached: ConsoleFeed, contentHeight: Int) {
+        // **几何与度量必须同代**：`MainActivity` 声明了
+        // `configChanges="orientation|screenSize|…"` ⇒ 旋转/分屏**不重建 Activity**，
+        // 只经 onSizeChanged 走到本分支；而 feed 已挂时下面只改行数就 return。若不在这里
+        // 重解一次版面几何，[resolvedLayoutWidthPx] / [resolvedContentInsetLeftPx] 会停在
+        // 旧屏宽 —— drawScreen 的内容右沿已改成 `contentLeftPx() + layoutWidthPx()`（不再是
+        // 活读 `width - paddingRight`），窗口调窄过的玩家一转屏就会按旧屏宽的偏移画。
+        //
+        // 但只刷几何、不刷度量就是「一页两套宽」：[publishLayoutGeometry] 把版面宽改成新值后，
+        // [windowColumns] = `新版面宽 / halfCellPx`，而 [halfCellPx] 还停在会话构造期那一代。
+        // 真机 2272→1704px 实测 `1704 / 16.64 = 102` 列，可 [ConsoleScreen.clientWidth] 与
+        // sink 折行宽仍是 136 ⇒ 文字/按钮按 136 列折行，绘制右沿与命中上界按 102 列裁，
+        // `DRAWLINE` 和按钮列区间被硬裁掉右侧 34 列（玩家反馈的「补丁页面 UI 错位」）。
+        //
+        // [ScreenLayout.resolve] 的列数守护本来就会在窄屏把字号压到刚好铺下 136 列
+        // （真机同一次实测 32→24px、halfCell 16.64→12.48px），只是那一代度量过去在会话期
+        // 被丢掉了。这里补一次 [applyMetrics]：**只换渲染度量，不重排文字** ——
+        // [ConsoleScreen.clientWidth]、sink 折行宽、日志、revision 一个字都不动；
+        // 列数守护保证 136 列在窄屏仍铺得下，绘制 / 命中 / 折行回到同一把尺。
+        // 只有**宽度**变化会让 [ScreenLayout.resolve] 换代（字号/行高只由可绘制宽反推，
+        // 高度不参与）⇒ 输入栏 / 键盘显隐这种纯高度变化连 [applyMetrics] 都早退，零副作用。
+        val layout = resolveFor(w, h)
+        applyMetrics(layout.metrics)
+        // LIVE-REFLOW（契约 §5 L4）：宽度变了就**不许**再走下面的 rows-only 路径 ——
+        // 旧路径的前提是「会话期宽度冻结」，还按旧宽折行会让 sink 折行、本类绘制、
+        // 命中几何三套坐标系一起错位（列号漂、按钮点不中）。这里只负责把新列数/新行数
+        // **问出去**，真正的重排是宿主的链：`session.resizeConsole(...)`（先让核心
+        // `sink.resize`）→ [reflowAttachedFeed]（再换屏）。
+        //
+        // 关态（liveReflow=false）永不回调：「关态永不回调」的判据本体仍带开关
+        // （[LiveReflowPlan.viewportNeedsReflow]），这样那条不变量本身可以在纯 JVM 单测里
+        // 直接钉住。上面的 [resolveFor] + [applyMetrics] 只做「几何/度量同代」，
+        // 不产生任何宿主回调 / 换屏 / 文字重排。
+        //
+        // 宽度比对读 `feed.screen.clientWidth`（当前**显示中**的那只屏）：本判据问的是
+        // 「画面配不配得上新版面」，换屏没补做时旧屏宽照样不等于新解算列数 ⇒ 下次继续问。
+        // 而 [reflowAttachedFeed] 那一支（宿主→视口）读的是 `feed.sinkClientWidth`——
+        // 两支读数在交接窗口里必然不同，口径与理由见 [LiveReflowPlan] 两个判据的 KDoc。
+        if (liveReflow) {
+            val notify = onViewportChange
+            if (notify != null &&
+                LiveReflowPlan.viewportNeedsReflow(liveReflow, attached.screen.clientWidth, layout.columns)
+            ) {
+                // 像素口径 = **版面容区**宽高（与 [resolveFor] 的入参、[applyMetrics] 的那一套
+                // 读数同源），不是 View 全高（含系统栏/状态栏），也不是 sink 的逻辑格宽。
+                // 宽读 [ScreenLayout.layoutWidthPx]（窗口宽窄于物理屏时它才是客户区宽，与
+                // [clientWidthPx] / MouseState 的 clientWidth 同一读数）；未布局解不出宽时
+                // 回落本次的物理内容宽。字号取本次 layout 的解算值（[applyMetrics] 已在
+                // 上面把 [cellMetrics] 换成同一代，两者逐值一致）。
+                val physicalContentWidth = (w - paddingLeft - paddingRight).coerceAtLeast(0)
+                val contentWidth = layout.layoutWidthPx.takeIf { it > 0 } ?: physicalContentWidth
+                notify(
+                    layout.columns,
+                    layout.rows,
+                    contentWidth,
+                    contentHeight,
+                    layout.metrics.fontPixelSize,
+                )
+                return
+            }
+        }
+        // 会话期**折行列宽冻结**：ConsoleFeed 的 sink 宽与 [ConsoleScreen.clientWidth] 是
+        // 会话构造期定死的，改它们才会让折行与绘制分叉。上面的 [applyMetrics] 只换渲染
+        // 度量（列数守护保证列数不变），不碰这两个读数 ⇒ 这里仍只需按高度改可见行数。
+        // 可见行数必须跟着高度走（输入栏/系统栏显隐就是这个维度）；「显示过的文字按新
+        // 宽度重新折行」始终是 [reflowAttachedFeed] 那条可选项，不是这里的职责。
+        resizeFeedScreen(attached.screen, rowsFor(contentHeight))
+        syncFeedLayout()
+    }
+
     private fun rebuildScreen(w: Int, h: Int) {
         // 尺寸/度量/可见行数都可能在这一趟里变；键只覆盖读数，不覆盖「重排过一次」这件事，
         // 所以入口先作废一次，代价只是下一帧重算一次行顶表。
@@ -2736,78 +2843,7 @@ class CanvasConsoleView @JvmOverloads constructor(
         val contentHeight = (h - paddingTop - paddingBottom).coerceAtLeast(0)
         val attached = feed
         if (attached != null) {
-            // **几何与度量必须同代**：`MainActivity` 声明了
-            // `configChanges="orientation|screenSize|…"` ⇒ 旋转/分屏**不重建 Activity**，
-            // 只经 onSizeChanged 走到本分支；而 feed 已挂时下面只改行数就 return。若不在这里
-            // 重解一次版面几何，[resolvedLayoutWidthPx] / [resolvedContentInsetLeftPx] 会停在
-            // 旧屏宽 —— drawScreen 的内容右沿已改成 `contentLeftPx() + layoutWidthPx()`（不再是
-            // 活读 `width - paddingRight`），窗口调窄过的玩家一转屏就会按旧屏宽的偏移画。
-            //
-            // 但只刷几何、不刷度量就是「一页两套宽」：[publishLayoutGeometry] 把版面宽改成新值后，
-            // [windowColumns] = `新版面宽 / halfCellPx`，而 [halfCellPx] 还停在会话构造期那一代。
-            // 真机 2272→1704px 实测 `1704 / 16.64 = 102` 列，可 [ConsoleScreen.clientWidth] 与
-            // sink 折行宽仍是 136 ⇒ 文字/按钮按 136 列折行，绘制右沿与命中上界按 102 列裁，
-            // `DRAWLINE` 和按钮列区间被硬裁掉右侧 34 列（玩家反馈的「补丁页面 UI 错位」）。
-            //
-            // [ScreenLayout.resolve] 的列数守护本来就会在窄屏把字号压到刚好铺下 136 列
-            // （真机同一次实测 32→24px、halfCell 16.64→12.48px），只是那一代度量过去在会话期
-            // 被丢掉了。这里补一次 [applyMetrics]：**只换渲染度量，不重排文字** ——
-            // [ConsoleScreen.clientWidth]、sink 折行宽、日志、revision 一个字都不动；
-            // 列数守护保证 136 列在窄屏仍铺得下，绘制 / 命中 / 折行回到同一把尺。
-            // 只有**宽度**变化会让 [ScreenLayout.resolve] 换代（字号/行高只由可绘制宽反推，
-            // 高度不参与）⇒ 输入栏 / 键盘显隐这种纯高度变化连 [applyMetrics] 都早退，零副作用。
-            val layout = resolveFor(w, h)
-            applyMetrics(layout.metrics)
-            // LIVE-REFLOW（契约 §5 L4）：宽度变了就**不许**再走下面的 rows-only 路径 ——
-            // 旧路径的前提是「会话期宽度冻结」，还按旧宽折行会让 sink 折行、本类绘制、
-            // 命中几何三套坐标系一起错位（列号漂、按钮点不中）。这里只负责把新列数/新行数
-            // **问出去**，真正的重排是宿主的链：`session.resizeConsole(...)`（先让核心
-            // `sink.resize`）→ [reflowAttachedFeed]（再换屏）。
-            //
-            // 关态（liveReflow=false）永不回调：「关态永不回调」的判据本体仍带开关
-            // （[LiveReflowPlan.viewportNeedsReflow]），这样那条不变量本身可以在纯 JVM 单测里
-            // 直接钉住。上面的 [resolveFor] + [applyMetrics] 只做「几何/度量同代」，
-            // 不产生任何宿主回调 / 换屏 / 文字重排。
-            //
-            // 宽度比对读 `feed.screen.clientWidth`（当前**显示中**的那只屏）：本判据问的是
-            // 「画面配不配得上新版面」，换屏没补做时旧屏宽照样不等于新解算列数 ⇒ 下次继续问。
-            // 而 [reflowAttachedFeed] 那一支（宿主→视口）读的是 `feed.sinkClientWidth`——
-            // 两支读数在交接窗口里必然不同，口径与理由见 [LiveReflowPlan] 两个判据的 KDoc。
-            if (liveReflow) {
-                val notify = onViewportChange
-                if (notify != null &&
-                    LiveReflowPlan.viewportNeedsReflow(liveReflow, attached.screen.clientWidth, layout.columns)
-                ) {
-                    // 像素口径 = **版面容区**宽高（与 [resolveFor] 的入参、[applyMetrics] 的那一套
-                    // 读数同源），不是 View 全高（含系统栏/状态栏），也不是 sink 的逻辑格宽。
-                    // 宽读 [ScreenLayout.layoutWidthPx]（窗口宽窄于物理屏时它才是客户区宽，与
-                    // [clientWidthPx] / MouseState 的 clientWidth 同一读数）；未布局解不出宽时
-                    // 回落本次的物理内容宽。字号取本次 layout 的解算值（[applyMetrics] 已在
-                    // 上面把 [cellMetrics] 换成同一代，两者逐值一致）。
-                    val physicalContentWidth = (w - paddingLeft - paddingRight).coerceAtLeast(0)
-                    val contentWidth = layout.layoutWidthPx.takeIf { it > 0 } ?: physicalContentWidth
-                    notify(
-                        layout.columns,
-                        layout.rows,
-                        contentWidth,
-                        contentHeight,
-                        layout.metrics.fontPixelSize,
-                    )
-                    return
-                }
-            }
-            // 会话期**折行列宽冻结**：ConsoleFeed 的 sink 宽与 [ConsoleScreen.clientWidth] 是
-            // 会话构造期定死的，改它们才会让折行与绘制分叉。上面的 [applyMetrics] 只换渲染
-            // 度量（列数守护保证列数不变），不碰这两个读数 ⇒ 这里仍只需按高度改可见行数。
-            // 可见行数必须跟着高度走（输入栏/系统栏显隐就是这个维度）；「显示过的文字按新
-            // 宽度重新折行」始终是 [reflowAttachedFeed] 那条可选项，不是这里的职责。
-            val rows = if (contentHeight > 0) {
-                (contentHeight / lineHeightPx).toInt().coerceAtLeast(1)
-            } else {
-                1
-            }
-            resizeFeedScreen(attached.screen, rows)
-            syncFeedLayout()
+            rebuildAttached(w, h, attached, contentHeight)
             return
         }
         val layout = resolveFor(w, h)
@@ -2847,6 +2883,9 @@ class CanvasConsoleView @JvmOverloads constructor(
      * 放大到超过初次布局的容量时（分屏/折叠屏让可见高变大）读数会被夹住，画面仍是
      * 「多画到容量为止」，但不再像早先那样直接 return、尺寸永久冻结。
      */
+    /** 内容区高 → 可见行数（输入栏/系统栏显隐的唯一换算；不足一行按 1 行）。 */
+    private fun rowsFor(contentHeight: Int): Int =
+        if (contentHeight > 0) (contentHeight / lineHeightPx).toInt().coerceAtLeast(1) else 1
     private fun resizeFeedScreen(console: ConsoleScreen, rows: Int) {
         // 显示列表的容量是构造期按**首帧行高**定的（`ConsoleScreen.kt:159`）。窗口变高
         // （系统栏/输入栏收起）后可见行数会变多（真机 28 行 → 34 行），不放容量就会在
@@ -3084,7 +3123,10 @@ class CanvasConsoleView @JvmOverloads constructor(
      *   那一趟的累计（**不含**任何落笔）
      * - `f.bakeNs` — `drawBackgrounds` 的累计（重烘帧含 `repaintBacking` 的重采样；
      *   有背景时**每重画一行都会调一次**，所以这个数会按重画行数放大）
-     * - `f.textNs` / `f.textCalls` / `f.textUsPerFrame` — `canvas.drawText` 的累计耗时 / 次数 / 每帧均值
+     * - `f.textNs` / `f.textCalls` / `f.textUsPerFrame` — **文字铺绘**的累计耗时 / drawText 次数 /
+     *   每帧均值。`f.textNs` 自 2026-12-11 起按**命令级**计时（一条命令一次 `nanoTime` 对），
+     *   含该命令的度量查表与 paint 设置，不再只包住单次 `drawText`；量级与旧口径同级，
+     *   但省掉了每字形两次 `System.nanoTime()` 的热路径开销（KDoc 见 [drawCmdText]）。
      * - `f.cmds` — `drawCmd` 实际执行的次数（可见性闸之后，不含行外早退）
      * - `f.rows` — 真正重画的行数累计（整屏图形路径按行数计）
      *
@@ -3160,7 +3202,6 @@ class CanvasConsoleView @JvmOverloads constructor(
         width: Int,
         height: Int,
         layers: List<GraphicsLayer.BgPlacement>,
-        source: ImageFrameSource,
     ): Boolean {
         dbgRepaintCount++
         var bmp = backing
@@ -3193,7 +3234,7 @@ class CanvasConsoleView @JvmOverloads constructor(
         if (bc != null && bmp != null) {
             // 0 = Color.TRANSPARENT：透清对齐 `:941` 的 Clear(Color.Transparent)
             bmp.eraseColor(0)
-            for (placement in layers) drawBackingLayer(bc, placement, source, width, height)
+            for (placement in layers) drawBackingLayer(bc, placement, width, height)
             paint.alpha = OPAQUE_ALPHA
         }
         return bc != null
@@ -3208,37 +3249,11 @@ class CanvasConsoleView @JvmOverloads constructor(
     private fun drawBackingLayer(
         bc: Canvas,
         placement: GraphicsLayer.BgPlacement,
-        source: ImageFrameSource,
         width: Int,
         height: Int,
     ) {
-        val frame = source.frame(placement.resource)
-        val bitmap = frame?.handle as? Bitmap
-        if (frame != null && bitmap != null) {
-            val bw = (if (frame.srcW > 0) frame.srcW else bitmap.width).toFloat()
-            val bh = (if (frame.srcH > 0) frame.srcH else bitmap.height).toFloat()
-            if (bw > 0f && bh > 0f) {
-                // 摆位与源矩形都是纯算式（判据与 C# 行号见 GraphicGeometry）
-                val box = GraphicGeometry.coverBox(width.toFloat(), height.toFloat(), bw, bh)
-                // 上屏必须用夹过的源矩形：`Canvas.drawBitmap` 的 src 越界/空会抛 IllegalArgumentException
-                // （GDI+ 只是看不见），一条坏 SPRITECREATE 就会把整帧绘制打死。夹空 = 这一层没像素可画。
-                val src = GraphicGeometry.sourceRectClipped(
-                    frame.srcX, frame.srcY, frame.srcW, frame.srcH, bitmap.width, bitmap.height,
-                )
-                if (src != null) {
-                    // 解构代替 [0]/[2]/[3] 下标：矩形四个分量的顺序由 GraphicGeometry 的约定给出，
-                    // 这里只按名取用，避免把「第 3 个分量是右边」这种约定散成魔法下标。
-                    // 两个数组的分量约定见 GraphicGeometry：src = [左, 上, 右, 下]，
-                    // box = [左, 上, 宽, 高]（第二分量恒 0 = 顶对齐）。第四分量取 `last()`。
-                    val (srcLeft, srcTop, srcRight) = src
-                    val (boxLeft, boxTop, boxWidth) = box
-                    paint.alpha = placement.opacity.coerceIn(0, OPAQUE_ALPHA)
-                    srcRect.set(srcLeft, srcTop, srcRight, src.last())
-                    dstRect.set(boxLeft, boxTop, boxLeft + boxWidth, box.last())
-                    bc.drawBitmap(bitmap, srcRect, dstRect, paint)
-                }
-            }
-        }
+        val quad = backgroundQuad(placement, ContentArea(0f, 0f, width.toFloat(), height.toFloat()))
+        if (quad != null) drawBitmapQuad(bc, quad, placement.opacity)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -3592,6 +3607,362 @@ class CanvasConsoleView @JvmOverloads constructor(
      */
     private val frameCmds = ArrayList<DrawCmd>()
 
+    /** 本帧行表（`rowTopPx` 的唯一来源）；泵线程读它算行顶，故 `@Volatile`。 */
+    @Volatile
+    private var frameLayout: RowLayout.Plan? = null
+    private var frameGeneration = 0L
+
+    /** wgpu 帧出口；未装 sink 时恒为 null ⇒ 关态零线程、零 surface。 */
+    private var frameBridge: FrameIrBridge? = null
+
+    /**
+     * true = **呈现权已交出**（wgpu surface 在下层出图）：本视图照旧跑扫描段（布局/命中/出帧），
+     * 但**整段跳过落笔**。由装配层（`WgpuConsoleMount`）置位，绘制侧非装配层不许改。
+     *
+     * 置位时连 View 背景一起摘掉：背景由框架在 `onDraw` 之外绘制，不摘的话不透明底色
+     * （`EratwInk.consoleBgArgb` = 0xFF000000）会把下层 SurfaceView 整块盖住，窗口的
+     * 透明孔也随之失效 —— 画面就是黑的。恢复置位时原样装回并整幅作废一次。
+     */
+    var externalPresenting: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value) {
+                presentingBackground = background
+                background = null
+            } else {
+                background = presentingBackground
+                presentingBackground = null
+            }
+            invalidate()
+        }
+
+    /** 交出呈现权前的 View 背景（恢复时原样装回；null = 本来就没有背景）。 */
+    private var presentingBackground: Drawable? = null
+
+
+    /**
+     * 装配 wgpu 帧出口（**唯一接线点**，宿主只调一次；传 `null` 摘除）。
+     *
+     * 装在这里而不是每个绘制调用点：`drawScreen` 是唯一出帧处，装一次即自动获得正确行为
+     * （`AGENTS.md` §2 铁律 11）。关态每帧只多一次可空读。
+     */
+    fun installFrameSink(sink: FrameIrSink?) {
+        frameBridge?.stop()
+        frameBridge = null
+        if (sink == null || width <= 0 || height <= 0) return
+        frameBridge = FrameIrBridge(
+            widthPx = width,
+            heightPx = height,
+            metrics = metrics,
+            // 行顶取本帧行表（内容区坐标，整数截断，与 `InkPainter` 的整数笔位同口径）
+            rowTopPx = { row -> frameLayout?.tops?.getOrNull(row)?.toInt() ?: 0 },
+            entryOf = { key, _ -> glyphCache().get(key) },
+            sink = sink,
+        ).also(FrameIrBridge::start)
+    }
+
+    // ---------------------------------------------------------------------
+    // wgpu 图片通道（M3）：视图侧解析像素，编码器只拿只读快照
+    // ---------------------------------------------------------------------
+
+    /** textureId → 上次取像素时的位图身份；身份变了才重取（`SPRITECREATE` 覆盖/重解码）。 */
+    private val frameImageIdentities = HashMap<Long, Int>()
+
+    /** textureId → 最近一次转好的 RGBA 字节；重传时直接复用，不再每帧分配 MB 级数组。 */
+    private val frameImagePixels = HashMap<Long, ByteArray>()
+
+    /** textureId → 上次把字节交给帧的年轮；超过 [FRAME_IMAGE_RESEND_FRAMES] 重发一次，给显存 LRU 兜底。 */
+    private val frameImageLastSent = HashMap<Long, Long>()
+
+    /**
+     * 一张已定位的位图落笔（Canvas 落笔与 wgpu 图片通道共用的几何产物）。
+     *
+     * @property key 纹理身份键（资源名；gid 路退化成 `#gid<n>`）
+     * @property src **位图坐标系**的裁后矩形
+     * @property dst 内容区坐标的目标矩形
+     * @property flip [FLIP_X] / [FLIP_Y] 的按位或（负尺寸 = 镜像，`ConsoleImagePart.cs:83-92`）
+     */
+    private class BitmapQuad(
+        val key: String,
+        val bitmap: Bitmap,
+        val src: SrcBox,
+        val dst: FloatRect,
+        val flip: Int = FLIP_NONE,
+    )
+
+    /** 位图坐标系的裁后矩形（像素）。 */
+    private class SrcBox(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+        val width: Int get() = right - left
+        val height: Int get() = bottom - top
+    }
+
+    /** 内联图所在行的纵向几何（行顶、行高、纯图行标记）。 */
+    private class RowBox(val top: Float, val height: Float, val pureArt: Boolean)
+
+    /** 竖带块的公共尺寸（目标宽高 + 全部切片源高之和）。 */
+    private class BandBox(val width: Float, val height: Float, val totalSrcH: Int)
+
+    /** 按下态三元组（命中行 + 列区间）：只在 UI 线程内传递，替掉到处传的三个裸 int。 */
+    private class PressBand(val row: Int, val lo: Int, val hi: Int) {
+        fun hits(cmd: DrawCmd): Boolean = InlineGraphic.graphicPressed(cmd, row, lo, hi)
+    }
+
+    /**
+     * 一张位图 → 帧图片快照（[FrameImage]）。
+     *
+     * 像素只在「位图身份变了」或「上次发送超过 [FRAME_IMAGE_RESEND_FRAMES] 帧」时才带 ——
+     * 立绘/CBG 是 MB 级，每帧重传等于每帧白烧一次 memcpy。
+     *
+     * 为什么要周期性重发：渲染核心的独立纹理有显存预算 + LRU，纹理被淘汰后若永远只「触摸」，
+     * 这一层就永远画不出来。重发周期是「淘汰后最多错几秒」与该拷贝开销的折中（缺帧由
+     * Rust 侧 `image_misses` 计数暴露，不静默）。
+     */
+    private fun frameImageOf(quad: BitmapQuad): FrameImage? {
+        val bmp = quad.bitmap
+        if (bmp.width <= 0 || bmp.height <= 0) return null
+        val id = FrameIrIds.textureId(quad.key, bmp.width, bmp.height)
+        val identity = System.identityHashCode(bmp)
+        val lastSent = frameImageLastSent[id] ?: (frameGeneration - FRAME_IMAGE_RESEND_FRAMES)
+        val stale = frameGeneration - lastSent >= FRAME_IMAGE_RESEND_FRAMES
+        val pixels = when {
+            frameImageIdentities[id] != identity -> uploadFrameImage(id, identity, bmp)
+            stale -> {
+                frameImageLastSent[id] = frameGeneration
+                frameImagePixels[id]
+            }
+            else -> null
+        }
+        return FrameImage(
+            quad.key,
+            id,
+            TexSize(bmp.width, bmp.height),
+            SourceBox(quad.src.left, quad.src.top, quad.src.width, quad.src.height),
+            pixels,
+        )
+    }
+
+    /** 新身份（换图/重解码）⇒ 重取像素并缓存；返回本次要传的字节。 */
+    private fun uploadFrameImage(id: Long, identity: Int, bmp: Bitmap): ByteArray {
+        val argb = IntArray(bmp.width * bmp.height)
+        bmp.getPixels(argb, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+        val rgba = FrameIrEncoder.argbToRgba(argb)
+        frameImageIdentities[id] = identity
+        frameImagePixels[id] = rgba
+        frameImageLastSent[id] = frameGeneration
+        return rgba
+    }
+
+    /**
+     * 本帧场景：**画面级**（背景 / CBG / 立绘 / div 覆盖块 / 图像层）由 `:render-ir` 的
+     * [FrameIrSceneAssembler] 装配，与桌面共用同一份代码与同一套 z 序；这里只提供 Android
+     * 平台缝（Bitmap → FrameImage、内容区）并补**内联图**（命令表序，恒 [Z_INLINE_IMAGE]）。
+     *
+     * 内联 `<img>` 的几何仍与 Canvas `inlineQuads` 共用；空表 = 老行为（只有字形/色块）。
+     */
+    private fun frameImages(frameCmds: List<DrawCmd>, input: FrameInputs): FrameImages {
+        // 场景几何的唯一权威在 :render-ir 的 FrameIrSceneAssembler（桌面与 Android 共用）。
+        // 这里只提供平台缝：Bitmap → FrameImage，以及 Android 的 ContentArea。
+        val shared = FrameIrSceneAssembler(
+            geometry = FrameSceneGeometry(
+                widthPx = width,
+                heightPx = height,
+                metrics = metrics,
+                scriptFontPixelSize = sourceFontPixelSize,
+                shapeShiftPx = shapeShiftPx,
+                area = PixelArea(input.area.left, input.area.top, input.area.right, input.area.bottom),
+            ),
+            images = AndroidSceneImages(),
+            // 内联 `<img>` 的**落表**归共享装配器（S4 §2 P4-5 5a）：几何仍在本类（要 Bitmap 与
+            // 帧元数据，见 [inlineQuads]），这里只把那批四边形交出去 —— 于是「内联图在不在
+            // FrameIR 里」由 :render-ir 的同一份装配代码决定，Android 与桌面不再各补一张表。
+            inline = FrameSceneInline { cmds, layout ->
+                val quads = ArrayList<SceneQuad>()
+                addInlineScene(quads, cmds, layout ?: input.layout, input.area.left, input.press)
+                quads
+            },
+        ).build(
+            FrameSceneRequest(
+                scene = ScreenScene(
+                    cbgLayers = graphicsLayer?.cbgLayers.orEmpty(),
+                    pressedCbgButtons = cbgPressedValue?.let { setOf(it) } ?: emptySet(),
+                ),
+                background = graphicsLayer?.background.orEmpty(),
+                div = input.div,
+                imageLayers = graphicsLayer?.imageLayers.orEmpty(),
+                commands = frameCmds,
+                screen = input.console,
+            ),
+            layout = input.layout,
+        )
+        return shared
+    }
+
+    /** Android 侧唯一平台缝：把已定位位图交给共享装配器。 */
+    private inner class AndroidSceneImages : FrameSceneImageResolver {
+        override fun image(resource: String, upload: Boolean): FrameImage? {
+            val located = locatedImage(resource) ?: return null
+            // dst 只用于 Canvas 落笔；帧图片只关心位图身份与源矩形。
+            return frameImageOf(BitmapQuad(resource, located.bitmap, located.src, FloatRect(0f, 0f, 0f, 0f)))
+        }
+
+        /**
+         * div 子行 `<img>` 的带落位元数据取图：与 Canvas `drawDivImage` 同一份帧源
+         * （`frameSource.frame`）与同一份 `sourceBox` 裁剪；落位框由共享装配器按
+         * `GraphicGeometry.spriteDestRect` 计算，保证 Android 与桌面同源。
+         */
+        override fun placedImage(resource: String, upload: Boolean): FrameImagePlacement? {
+            val frame = frameSource?.frame(resource)
+            val bitmap = frame?.handle as? Bitmap
+            val src = if (frame != null && bitmap != null) sourceBox(frame, bitmap) else null
+            val frameImage = if (frame != null && bitmap != null && src != null) {
+                frameImageOf(BitmapQuad(resource, bitmap, src, FloatRect(0f, 0f, 0f, 0f)))
+            } else {
+                null
+            }
+            return if (frame != null && frameImage != null) FrameImagePlacement(frameImage, frame) else null
+        }
+
+        /**
+         * gid 图层（`CBGSETG`）：像素由 `frameSource.frameByGid` 从图形缓冲现取，句柄是 Bitmap
+         * 时走既有 [frameImageOf] 身份键/重发逻辑；键 `#gid<gid>` 与 Canvas 落笔路同式。
+         */
+        override fun imageByGid(gid: Int, upload: Boolean): FrameImage? {
+            val frame = frameSource?.frameByGid(gid)
+            val bitmap = frame?.handle as? Bitmap
+            val src = if (frame != null && bitmap != null) sourceBox(frame, bitmap) else null
+            return if (frame == null || bitmap == null || src == null) {
+                null
+            } else {
+                frameImageOf(BitmapQuad("#gid$gid", bitmap, src, FloatRect(0f, 0f, 0f, 0f)))
+            }
+        }
+    }
+
+    /** 一帧场景的输入（几何 + 覆盖块 + 按下态 + 焦点）：打包成一个，免得到处传五六个参数。 */
+    private class FrameInputs(
+        val layout: RowLayout.Plan,
+        val console: ConsoleScreen,
+        val area: ContentArea,
+        val press: PressBand,
+        val div: DivOverlayFrame,
+    ) {
+        /** 覆盖块的焦点/按下条目（与 [drawDivBlocks] 同一对来源，逐帧现取）。 */
+        val divFocus: DivScenePlanner.Focus
+            get() = DivScenePlanner.Focus(console.focusedDiv(), console.pressedDiv())
+    }
+
+    /** 一帧的内容区（客户端像素；四个量一起传，免得每个几何函数各收一份 left/top/right/bottom）。 */
+    private class ContentArea(val left: Float, val top: Float, val right: Float, val bottom: Float)
+
+    /**
+     * 一条背景层的**几何**（不落笔）—— [drawBackingLayer] 与背景场景共用的唯一一份。
+     *
+     * 摆位 = `GraphicGeometry.coverBox`（等比覆盖 + 水平居中 + 顶对齐，`:947-955`），
+     * 落点加回内容区原点（烘焙坐标系的口径）。
+     */
+    private fun backgroundQuad(placement: GraphicsLayer.BgPlacement, area: ContentArea): BitmapQuad? {
+        val image = locatedImage(placement.resource) ?: return null
+        val box = GraphicGeometry.coverBox(
+            area.right - area.left,
+            area.bottom - area.top,
+            image.naturalWidthPx.toFloat(),
+            image.naturalHeightPx.toFloat(),
+        )
+        return BitmapQuad(
+            placement.resource,
+            image.bitmap,
+            image.src,
+            FloatRect(
+                area.left + box[GraphicGeometry.PLACE_X],
+                area.top + box[GraphicGeometry.PLACE_Y],
+                box[GraphicGeometry.PLACE_W],
+                box[GraphicGeometry.PLACE_H],
+            ),
+        )
+    }
+
+    /** 一张已解析的资源图：位图 + 位图内裁过的源矩形 + 图口给的基图尺寸（`srcW/H` 回落到位图）。 */
+    private class LocatedImage(
+        val bitmap: Bitmap,
+        val src: SrcBox,
+        val naturalWidthPx: Int,
+        val naturalHeightPx: Int,
+    )
+
+    /**
+     * 按 sprite 名解析成「可落笔的一层」（背景层与图层共用的取图段）。
+     *
+     * @return null = 图未就绪 / 句柄不是位图 / 源矩形被裁空 —— 与落笔路径同一组判据
+     */
+    private fun locatedImage(resource: String): LocatedImage? {
+        val frame = frameSource?.frame(resource)
+        val bitmap = frame?.handle as? Bitmap
+        val src = if (frame != null && bitmap != null) sourceBox(frame, bitmap) else null
+        return if (frame == null || bitmap == null || src == null) {
+            null
+        } else {
+            LocatedImage(
+                bitmap,
+                src,
+                if (frame.srcW > 0) frame.srcW else bitmap.width,
+                if (frame.srcH > 0) frame.srcH else bitmap.height,
+            )
+        }
+    }
+
+    /**
+     * 内联图（`<img>` / 竖带块）：正文之下（[Z_INLINE_IMAGE]）。同 z 时次序 = 本表插入序，
+     * 也就是 Canvas 那条逐命令落笔的序（渲染核心按 z 稳定排序）。
+     */
+    private fun addInlineScene(
+        scene: MutableList<SceneQuad>,
+        frameCmds: List<DrawCmd>,
+        layout: RowLayout.Plan,
+        contentLeft: Float,
+        press: PressBand,
+    ) {
+        for (cmd in frameCmds) {
+            val quads = inlineCmdQuads(cmd, layout, contentLeft, press) ?: continue
+            for (q in quads) addInlineQuad(scene, q)
+        }
+    }
+
+    /** 一条内联图命令 → 四边形表（非图形段 / 行号越界 ⇒ null）。 */
+    private fun inlineCmdQuads(
+        cmd: DrawCmd,
+        layout: RowLayout.Plan,
+        contentLeft: Float,
+        press: PressBand,
+    ): List<BitmapQuad>? {
+        val graphic = cmd.graphic as? InlineGraphic.Image ?: return null
+        val row = cmd.row
+        return if (row < 0 || row >= layout.tops.size) {
+            null
+        } else {
+            inlineQuads(
+                graphic,
+                MappingColorGeometry.graphicOriginLeftPx(contentLeft, cmd.colStart, halfCellPx, shapeShiftPx),
+                RowBox(layout.tops[row], layout.heights[row], layout.artOnly[row]),
+                press.hits(cmd),
+            )
+        }
+    }
+
+    /** 一片内联图进场景（像素已在 [frameImageOf] 里按身份去重）。 */
+    private fun addInlineQuad(scene: MutableList<SceneQuad>, quad: BitmapQuad) {
+        val image = frameImageOf(quad) ?: return
+        scene.add(
+            SceneQuad(
+                image,
+                quad.dst,
+                Z_INLINE_IMAGE,
+                flipX = quad.flip and FLIP_X != 0,
+                flipY = quad.flip and FLIP_Y != 0,
+            ),
+        )
+    }
+
     private fun drawScreen(canvas: Canvas, console: ConsoleScreen) {
         val contentLeft = contentLeftPx()
         val contentTop = paddingTop.toFloat()
@@ -3612,6 +3983,8 @@ class CanvasConsoleView @JvmOverloads constructor(
         // 纵布局与 tap / setPointer 同一个来源（逐行行顶表，见 [rowLayout]）。
         // 行表**恒按窗口行数**建行 ⇒ `cmd.row` 直接就是表的下标，无平移。
         val layout = rowLayout(console, frameCmds)
+        frameLayout = layout
+        frameGeneration++
         // div 覆盖块帧（CONTRACT-DIV-WIRE W2）：窗口 + 一屏 margin 扫块，按行顶表规划。
         // 在场（或上一帧在场这一帧退场）都走整幅 —— 块的像素横跨行带，逐行栅格化会把
         // 块擦出洞；div 页面（列表/栏式布局）低频，整幅代价可接受（与含图形帧同一口径）。
@@ -3645,18 +4018,43 @@ class CanvasConsoleView @JvmOverloads constructor(
         var pressedRow = -1
         var pressedLo = 0
         var pressedHi = 0
+        // 本帧高亮目标（**绘制口径**）：Canvas 逐命令落笔（[drawRowPasses] / [drawDivCmd]）与
+        // wgpu 帧出口（`FrameIrBridge`）必须吃同一个值 —— 焦点色的判定只许有一份
+        // （`ScreenComposer.focusForeRgb`），两路各判各的就会「Canvas 亮、wgpu 不亮」。
+        var focusedTarget: HitTarget? = null
         if (pointerDown || pointerHover) {
             val layer = console.buttons
             val target = layer.hit(pointerHitRow, pointerHitCol, pointerAcceptance)
             if (target != null && layer.isHighlighted(target)) {
-                val row = console.hitRowToSnapshotRow(target.row)
-                if (row != null) {
-                    pressedRow = row
-                    pressedLo = target.colStart
-                    pressedHi = target.colEnd
+                // 命中口径 → 绘制口径：行经 [ConsoleScreen.hitRowToSnapshotRow] 折算，列区间原样。
+                val mapped = console.mapToSnapshotRow(target)
+                if (mapped != null) {
+                    pressedRow = mapped.row
+                    pressedLo = mapped.colStart
+                    pressedHi = mapped.colEnd
+                    focusedTarget = mapped
                 }
             }
         }
+        // ---- wgpu 帧出口（M1/M3）：命令表 + 本帧场景一次交出 ----------------------------
+        // 关态是一次可空读（零线程、零 surface）；开态当场把命令表拷一份、把 CBG 位图转成
+        // 只读字节快照交给泵线程 —— 复用缓冲与 Bitmap 都不许跨线程。
+        // 位置必须在按下态之后：按钮图换图（`spriteNameB`）要用本帧的 [pressedRow]；
+        // 焦点字色同理必须在 [focusedTarget] 算出来之后（它改的就是出帧的那份命令表）。
+        frameBridge?.publish(
+            commands = focusForeCommands(frameCmds, focusedTarget),
+            generation = frameGeneration,
+            backgroundColor = console.backgroundArgb or FRAME_CLEAR_OPAQUE_ALPHA,
+            images = frameImages(
+                frameCmds,
+                FrameInputs(
+                    layout, console,
+                    ContentArea(contentLeft, contentTop, contentRight, contentBottom),
+                    PressBand(pressedRow, pressedLo, pressedHi),
+                    divOverlay,
+                ),
+            ),
+        )
         // ---- 按行签名跳过重画（2026-10-24 抖动收口）--------------------------------
         // 全屏重绘 p99 仍有 ~48 ms（~3000 次 drawText），而一次输出通常只动 1-2 行。
         // 给每个可见行算「内容签名」，签名没变就**跳过**（像素保留上一帧）；版面几何
@@ -3670,6 +4068,14 @@ class CanvasConsoleView @JvmOverloads constructor(
         // 顺序假设不成立时只是退回逐条查表，不影响正确性。
         var lastRowKey = Int.MIN_VALUE
         var lastRowList: ArrayList<DrawCmd>? = null
+        // 含内联图形的行不能逐行裁剪：图片/色块的高度可以超过行高、并有意溢出到相邻行
+        // （标题图 16px 横带按 40px 行高铺就是这样），逐行 clipRect 会把它切出带状断层
+        // （2026-10-24 真机实证：标题图出现错位横带）。有图形 ⇒ 回整屏绘制路径。
+        // 只看**可见窗口**：窗口外的行这两条路都不会落笔（行索引闸加可见性闸），它却会让
+        // 之后每一帧都退回整幅 —— 滚动离开一张立绘后，增量路径就再也接不上。
+        // 判定并进下面这一趟按行分组（`cmd.row` 已在此）：省掉旧实现**第二趟**全表扫描。
+        var hasGraphic = false
+        val rowLimit = layout.tops.size
         for (cmd in frameCmds) {
             var list = if (cmd.row == lastRowKey) lastRowList else null
             if (list == null) {
@@ -3678,6 +4084,9 @@ class CanvasConsoleView @JvmOverloads constructor(
                 lastRowList = list
             }
             list.add(cmd)
+            if (!hasGraphic && cmd.graphic != null && cmd.row in 0 until rowLimit) {
+                hasGraphic = true
+            }
         }
         val hasBackground = !graphicsLayer?.background.isNullOrEmpty()
         // SETIMAGELAYERL 图层在**行带之外**且画在文字之上 ⇒ 在场即整幅（与图形的口径一致）：
@@ -3686,22 +4095,6 @@ class CanvasConsoleView @JvmOverloads constructor(
         // CBG 图层（CBGSETG / CBGSETSPRITE）：整屏层、depth 降序、不随滚动。与 SETIMAGELAYERL
         // 同理：它画在行带之外（depth<0 还压正文），逐行重绘会擦出陈迹 ⇒ 在场即走整屏路。
         val hasCbg = !graphicsLayer?.cbgLayers.isNullOrEmpty()
-        // 含内联图形的行不能逐行裁剪：图片/色块的高度可以超过行高、并有意溢出到相邻行
-        // （标题图 16px 横带按 40px 行高铺就是这样），逐行 clipRect 会把它切出带状断层
-        // （2026-10-24 真机实证：标题图出现错位横带）。有图形 ⇒ 回整屏绘制路径。
-        // 只看**可见窗口**：窗口外的行这两条路都不会落笔（行索引闸加可见性闸），它却会让
-        // 之后每一帧都退回整幅 —— 滚动离开一张立绘后，增量路径就再也接不上。
-        var hasGraphic = false
-        for (idx in layout.tops.indices) {
-            val list = rowCmds[idx] ?: continue
-            for (cmd in list) {
-                if (cmd.graphic != null) {
-                    hasGraphic = true
-                    break
-                }
-            }
-            if (hasGraphic) break
-        }
         // ---- 落笔一律进**保留面**，出 [onDraw] 前整幅贴图（修复①②的核心）----
         // 判定可以少栅格化行，但画面是否上屏不再取决于判定 —— 每一帧都把整张 surface 贴出去。
         // 「不贴」就是黑屏的定义，所以这里没有任何跳过贴图的分支。
@@ -3743,6 +4136,16 @@ class CanvasConsoleView @JvmOverloads constructor(
         lastFrameHadOverlay = hasDivOverlay
         dbgFrameRows += planner.lastRasteredRows.toLong()
         dbgFrameScanNanos += System.nanoTime() - scanStartNs
+
+        // M1（去双绘）：本帧字节已在上面的 `frameBridge.publish` 交出；这里开始全是落笔，
+        // 交给 wgpu 面就不再往 Canvas 画一像素 —— 两套渲染同时跑会让性能反而变差。
+        // 但「动画 CBG 逐帧推进」不属于落笔：快照不再推送时要由绘制侧自排下一帧，交出呈现权
+        // 后同样得排，否则动画停在交出那一帧（出帧节奏是 wgpu 路的输入，不是 Canvas 的装饰）。
+        val animatedCbg = (graphicsLayer?.cbgLayers ?: emptyList()).any { it.frames.isNotEmpty() }
+        if (externalPresenting) {
+            if (animatedCbg) postInvalidateOnAnimation()
+            return
+        }
 
         if (hasGraphic || hasImageLayer || hasCbg) {
             // 整屏路（planner 对含图形的帧一律判整幅）：图片/色块可以溢出到相邻行，
@@ -3798,7 +4201,7 @@ class CanvasConsoleView @JvmOverloads constructor(
             blitSurface(canvas)
             // 动画 CBG 要逐帧推进：快照本身不会再推送，绘制侧每帧自算帧号 ⇒ 只要还有
             // 带帧表的层就再排一帧（与 `SETIMAGELAYERL` 动画同一类做法）。
-            if (cbgLayers.any { it.frames.isNotEmpty() }) postInvalidateOnAnimation()
+            if (animatedCbg) postInvalidateOnAnimation()
             return
         }
         if (planner.full) {
@@ -4551,7 +4954,7 @@ class CanvasConsoleView @JvmOverloads constructor(
         ) {
             // 成功才记账：失败时位图是半成品/缺席，不能把签名标成已烘，否则下一帧判「没变」
             // 就永远不重烘（R16）。失败路径已在 repaintBacking 内置退避。
-            if (repaintBacking(w, h, backgrounds, source)) {
+            if (repaintBacking(w, h, backgrounds)) {
                 bakeGuard.markBaked(w, h, backgrounds) { resource -> source.frame(resource) }
             }
         }
@@ -4600,48 +5003,152 @@ class CanvasConsoleView @JvmOverloads constructor(
         contentTop: Float,
         nowMs: Long,
     ) {
-        if (layer.frameIndex == CbgLayerSnapshot.NO_FRAME) return
-        val pressed = cbgPressedValue != null && layer.isButton && layer.buttonValue == cbgPressedValue
-        val name = if (pressed && layer.spriteNameB != null) layer.spriteNameB else layer.spriteName
+        val quad = cbgGeometry(layer, contentLeft, contentTop, nowMs) ?: return
+        drawBitmapQuad(canvas, quad)
+    }
+
+    /**
+     * 一条 CBG 的**几何解析**（不落笔）—— [drawCbgLayer] 与 wgpu 图片通道共用的唯一一份。
+     *
+     * 两条渲染路径（Canvas oracle 与 wgpu 场景）必须由同一段算术给出位置与源矩形，
+     * 否则「Canvas 对、wgpu 偏半格」这类漂移只能靠肉眼发现。语义见 [drawCbgLayer] 的 KDoc。
+     *
+     * @return null = 整层不画（帧号无效、帧被裁空、图未就绪、尺寸非法……），与落笔路径同一组判据
+     */
+    private fun cbgGeometry(
+        layer: CbgLayerSnapshot,
+        contentLeft: Float,
+        contentTop: Float,
+        nowMs: Long,
+    ): BitmapQuad? {
+        val picked = cbgFrame(layer, nowMs) ?: return null
+        return cbgQuad(picked, layer, contentLeft, contentTop)
+    }
+
+    /**
+     * 一条 CBG 的**取图**段：帧时钟 + 按钮换图 + 图源查询。
+     *
+     * 与几何段分开是因为两段各有自己的「不画」判据（帧号/帧被裁空 vs 尺寸/源矩形），
+     * 拆开后每段只剩两条出口，语义比原来那串 return 更好核。
+     */
+    private fun cbgFrame(layer: CbgLayerSnapshot, nowMs: Long): CbgFrame? {
         // 帧几何：动画层走共享时钟取帧；静态层（frames 空）返回 null。
         val frame = CbgDrawOrder.frameGeometry(layer, if (layer.frames.isEmpty()) null else nowMs)
-        if (frame == null && layer.frames.isNotEmpty()) return
-        val source = frameSource ?: return
+        val source = frameSource
+        val skip = layer.frameIndex == CbgLayerSnapshot.NO_FRAME ||
+            (frame == null && layer.frames.isNotEmpty()) ||
+            source == null
+        if (skip) return null
+        val name = cbgNameOf(layer)
         val imageFrame = if (name != null) source.frame(name) else source.frameByGid(layer.gid)
-        if (imageFrame == null) return
-        val bmp = imageFrame.handle as? Bitmap ?: return
-        // 动画层落位尺寸 = 当前帧 `SrcRectangle.Size`（`SpriteAnime.cs:144`）。**帧矩形被裁空
-        // （srcW/srcH = 0）时原版 DrawImage 一个像素都不画** —— 不能回落到整张位图。
-        val destWScript: Int
-        val destHScript: Int
-        if (frame != null) {
-            if (frame.widthPx <= 0 || frame.heightPx <= 0) return
-            destWScript = frame.widthPx
-            destHScript = frame.heightPx
+        val bmp = imageFrame?.handle as? Bitmap
+        return if (imageFrame == null || bmp == null) {
+            null
         } else {
-            destWScript = layer.widthPx.takeIf { it > 0 } ?: imageFrame.width
-            destHScript = layer.heightPx.takeIf { it > 0 } ?: imageFrame.height
+            CbgFrame(name ?: "#gid${layer.gid}", frame, imageFrame, bmp)
         }
-        if (destWScript <= 0 || destHScript <= 0) return
-        // 下沿锚点高：动画层 = DestBaseSize.Height（不是帧高），否则用落位高。
-        val anchorHScript = layer.baseHeightPx.takeIf { it > 0 }
-            ?: layer.heightPx.takeIf { it > 0 }
-            ?: destHScript
-        val w = metrics.scriptPixels(destWScript, sourceFontPixelSize).toFloat()
-        val h = metrics.scriptPixels(destHScript, sourceFontPixelSize).toFloat()
-        val anchorH = metrics.scriptPixels(anchorHScript, sourceFontPixelSize).toFloat()
-        val src = GraphicGeometry.sourceRectClipped(
-            imageFrame.srcX, imageFrame.srcY, imageFrame.srcW, imageFrame.srcH, bmp.width, bmp.height,
-        ) ?: return
-        srcRect.set(src[0], src[1], src[2], src[3])
-        val dx = contentLeft + metrics.scriptPixels(layer.x + (frame?.offsetX ?: 0), sourceFontPixelSize)
-        val dy = contentTop + metrics.scriptPixels(layer.y + (frame?.offsetY ?: 0), sourceFontPixelSize) +
-            clientHeightPx() - anchorH
-        dstRect.set(dx, dy, dx + w, dy + h)
-        paint.isFilterBitmap = true
-        canvas.drawBitmap(bmp, srcRect, dstRect, paint)
-        paint.isFilterBitmap = false
     }
+
+    /**
+     * 本次该画哪张图：层是按钮且取色值 == [cbgPressedValue] 时改画
+     * [CbgLayerSnapshot.spriteNameB]（`EmueraConsole.cs:1840-1843`）；无第二张图照画主图。
+     */
+    private fun cbgNameOf(layer: CbgLayerSnapshot): String? {
+        val pressed = cbgPressedValue != null && layer.isButton && layer.buttonValue == cbgPressedValue
+        return if (pressed && layer.spriteNameB != null) layer.spriteNameB else layer.spriteName
+    }
+
+    /** 一条 CBG 的落位（脚本像素 → 设备像素只折一次）。 */
+    private fun cbgQuad(
+        picked: CbgFrame,
+        layer: CbgLayerSnapshot,
+        contentLeft: Float,
+        contentTop: Float,
+    ): BitmapQuad? {
+        val dest = cbgDestSize(layer, picked)
+        val src = sourceBox(picked.image, picked.bitmap)
+        return if (dest == null || src == null) {
+            null
+        } else {
+            val w = metrics.scriptPixels(dest.width, sourceFontPixelSize).toFloat()
+            val h = metrics.scriptPixels(dest.height, sourceFontPixelSize).toFloat()
+            val anchorH = metrics.scriptPixels(dest.anchorHeight, sourceFontPixelSize).toFloat()
+            val frame = picked.frame
+            val dx = contentLeft + metrics.scriptPixels(layer.x + (frame?.offsetX ?: 0), sourceFontPixelSize)
+            val dy = contentTop + metrics.scriptPixels(layer.y + (frame?.offsetY ?: 0), sourceFontPixelSize) +
+                clientHeightPx() - anchorH
+            BitmapQuad(picked.key, picked.bitmap, src, FloatRect(dx, dy, w, h))
+        }
+    }
+
+    /**
+     * CBG 的脚本尺寸（三个值）：落位宽高 + 下沿锚点高。
+     *
+     * 动画层落位尺寸 = 当前帧 `SrcRectangle.Size`（`SpriteAnime.cs:144`）。**帧矩形被裁空
+     * （srcW/srcH = 0）时原版 DrawImage 一个像素都不画** —— 不能回落到整张位图，所以返回 null。
+     * 下沿锚点高：动画层 = `DestBaseSize.Height`（不是帧高），否则用落位高。
+     */
+    private fun cbgDestSize(layer: CbgLayerSnapshot, picked: CbgFrame): DestSize? {
+        val frame = picked.frame
+        val width = if (frame != null) frame.widthPx else layer.widthPx.takeIf { it > 0 } ?: picked.image.width
+        val height = if (frame != null) frame.heightPx else layer.heightPx.takeIf { it > 0 } ?: picked.image.height
+        if (width <= 0 || height <= 0) return null
+        val anchor = layer.baseHeightPx.takeIf { it > 0 } ?: layer.heightPx.takeIf { it > 0 } ?: height
+        return DestSize(width, height, anchor)
+    }
+
+    /** 一张图在**位图坐标系**里的裁后源矩形（`sourceRectClipped` 的唯一包装）。 */
+    private fun sourceBox(frame: ImageFrame, bitmap: Bitmap): SrcBox? {
+        val rect = GraphicGeometry.sourceRectClipped(
+            frame.srcX, frame.srcY, frame.srcW, frame.srcH, bitmap.width, bitmap.height,
+        ) ?: return null
+        return SrcBox(
+            rect[GraphicGeometry.RECT_LEFT],
+            rect[GraphicGeometry.RECT_TOP],
+            rect[GraphicGeometry.RECT_RIGHT],
+            rect[GraphicGeometry.RECT_BOTTOM],
+        )
+    }
+
+    /**
+     * 一张已定位位图的唯一落笔口（CBG / 内联图 / 竖带块 / 背景层 / 图层共用；含镜像变换）。
+     *
+     * @param opacity 该图的整体不透明度 0..255（背景层 / `SETIMAGELAYERL` 的 per-layer 透明度）
+     */
+    private fun drawBitmapQuad(canvas: Canvas, quad: BitmapQuad, opacity: Int = OPAQUE_ALPHA) {
+        srcRect.set(quad.src.left, quad.src.top, quad.src.right, quad.src.bottom)
+        dstRect.set(quad.dst.x, quad.dst.y, quad.dst.x + quad.dst.w, quad.dst.y + quad.dst.h)
+        paint.isFilterBitmap = true
+        paint.alpha = opacity.coerceIn(0, OPAQUE_ALPHA)
+        if (quad.flip == FLIP_NONE) {
+            canvas.drawBitmap(quad.bitmap, srcRect, dstRect, paint)
+        } else {
+            // 负尺寸 = 原版的**镜像**形态（`ConsoleImagePart.cs:83-92`）：GDI+ 把负宽/负高矩形
+            // 镜像画进 `[0,|W|]` / `[top, top+|H|]`（纵盒不变）。这里补绘制方向：绕目标矩形中心缩放。
+            canvas.save()
+            canvas.scale(
+                if (quad.flip and FLIP_X != 0) -1f else 1f,
+                if (quad.flip and FLIP_Y != 0) -1f else 1f,
+                dstRect.centerX(),
+                dstRect.centerY(),
+            )
+            canvas.drawBitmap(quad.bitmap, srcRect, dstRect, paint)
+            canvas.restore()
+        }
+        paint.isFilterBitmap = false
+        paint.alpha = OPAQUE_ALPHA
+    }
+
+    /** 一条 CBG 的取图结果（帧几何可空 = 静态层）。 */
+    private class CbgFrame(
+        val key: String,
+        val frame: CbgFrameGeometry?,
+        val image: ImageFrame,
+        val bitmap: Bitmap,
+    )
+
+    /** 一条 CBG 的脚本尺寸（像素 + 锚点高）。 */
+    private class DestSize(val width: Int, val height: Int, val anchorHeight: Int)
 
     /**
      * 正文的**两趟铺墨**（缺陷 B 的原样搬入，逻辑一字未改）：第一趟铺「不出自己那一行」的
@@ -4661,8 +5168,14 @@ class CanvasConsoleView @JvmOverloads constructor(
         pressedLo: Int,
         pressedHi: Int,
     ) {
+        var anyEscape = false
         for (cmd in frameCmds) {
-            if (escapesLine(cmd)) continue
+            val escapes = escapesLine(cmd)
+            if (escapes) {
+                // 记下有溢出段：第二趟只为它们再走一遍；没有就整趟跳过（绝大多数帧无）。
+                anyEscape = true
+                continue
+            }
             val row = cmd.row
             if (row < 0 || row >= layout.tops.size) continue
             drawCmd(
@@ -4670,14 +5183,18 @@ class CanvasConsoleView @JvmOverloads constructor(
                 layout.artOnly[row], pressedRow, pressedLo, pressedHi,
             )
         }
-        for (cmd in frameCmds) {
-            if (!escapesLine(cmd)) continue
-            val row = cmd.row
-            if (row < 0 || row >= layout.tops.size) continue
-            drawCmd(
-                target, cmd, contentLeft, layout.tops[row], layout.heights[row],
-                layout.artOnly[row], pressedRow, pressedLo, pressedHi,
-            )
+        // 第二趟：只铺越出自己那一行的图形段（原版 `FilterEscaped` 口径，见函数 KDoc）。
+        // 旧实现对**每条命令**都 `escapesLine` 一次才 `continue`——无溢出图形时等于把整张
+        // 命令表再扫一遍、一个都不画。改为第一趟顺手记 `anyEscape`，没有就整趟省掉。
+        if (anyEscape) {
+            for (cmd in frameCmds) {
+                val row = cmd.row
+                if (!escapesLine(cmd) || row < 0 || row >= layout.tops.size) continue
+                drawCmd(
+                    target, cmd, contentLeft, layout.tops[row], layout.heights[row],
+                    layout.artOnly[row], pressedRow, pressedLo, pressedHi,
+                )
+            }
         }
     }
 
@@ -4730,26 +5247,44 @@ class CanvasConsoleView @JvmOverloads constructor(
         layout: RowLayout.Plan,
         console: ConsoleScreen,
     ) {
-        val source = frameSource ?: return
         val layers = graphicsLayer?.imageLayers ?: return
-        if (layers.isEmpty()) return
-        // 原版 num2（最后一条可见逻辑行）的权威读口，与 layout.tops / DrawCmd.row 同一坐标系
-        // （保留区行下标）：Viewport.bottomRingIndex 就是 `ScrollBar.Value - 1` 夹到 `Count - 1`
-        // （EmueraConsole.cs:1786-1795）。
-        val lastVisibleRing = console.viewport.bottomRingIndex()
-        val windowTopRing = console.visibleRowBase
-        val droppedHeadRows = (console.visibleRows().size - layout.tops.size).coerceAtLeast(0)
         for (snap in layers) {
-            val row = snap.lineNo
-            if (row < 0 || row >= layout.tops.size) continue
-            val frame = source.frame(snap.spriteName) ?: continue
-            val bitmap = frame.handle as? Bitmap ?: continue
-            val targetW = GraphicGeometry.inlineSize(snap.width, frame.width).toFloat()
-            val targetH = GraphicGeometry.inlineSize(snap.height, frame.height).toFloat()
-            if (targetW <= 0f || targetH <= 0f) continue
-            val src = GraphicGeometry.sourceRectClipped(
-                frame.srcX, frame.srcY, frame.srcW, frame.srcH, bitmap.width, bitmap.height,
-            ) ?: continue
+            val quad = imageLayerQuad(snap, layout, console, contentLeft) ?: continue
+            drawBitmapQuad(canvas, quad, snap.opacity)
+        }
+    }
+
+    /**
+     * 一条 `SETIMAGELAYERL` 图层的**几何**（不落笔）—— [drawImageLayers] 与图层场景共用的唯一一份。
+     *
+     * 语义与判据见上方 [drawImageLayers] 的 KDoc：锚点行到画布下沿的行数由
+     * [ImageLayerGeometry.linesBelowAnchor] 给出，落位由 [ImageLayerGeometry.layerBoxPxExact] 给出。
+     *
+     * @return null = 这一层不画（行号越界、图未就绪、尺寸非法……），与落笔路径同一组判据
+     */
+    private fun imageLayerQuad(
+        snap: GraphicsLayer.ImageLayerSnapshot,
+        layout: RowLayout.Plan,
+        console: ConsoleScreen,
+        contentLeft: Float,
+    ): BitmapQuad? {
+        val row = snap.lineNo
+        val image = if (row in layout.tops.indices) locatedImage(snap.spriteName) else null
+        if (image == null) return null
+        val targetW = metrics.scriptPixels(
+            GraphicGeometry.inlineSize(snap.width, image.naturalWidthPx),
+            sourceFontPixelSize,
+        ).toFloat()
+        val targetH = metrics.scriptPixels(
+            GraphicGeometry.inlineSize(snap.height, image.naturalHeightPx),
+            sourceFontPixelSize,
+        ).toFloat()
+        return if (targetW <= 0f || targetH <= 0f) {
+            null
+        } else {
+            val lastVisibleRing = console.viewport.bottomRingIndex()
+            val windowTopRing = console.visibleRowBase
+            val droppedHeadRows = (console.visibleRows().size - layout.tops.size).coerceAtLeast(0)
             val anchorRing = windowTopRing + droppedHeadRows + row
             val box = ImageLayerGeometry.layerBoxPxExact(
                 contentLeftPx = contentLeft,
@@ -4757,19 +5292,22 @@ class CanvasConsoleView @JvmOverloads constructor(
                 lineHeightPx = lineHeightPx,
                 linesBelowAnchor = ImageLayerGeometry.linesBelowAnchor(lastVisibleRing, anchorRing),
                 shapeShiftPx = shapeShiftPx,
-                xpos = snap.xpos,
-                ypos = snap.ypos,
+                xpos = metrics.scriptPixels(snap.xpos, sourceFontPixelSize),
+                ypos = metrics.scriptPixels(snap.ypos, sourceFontPixelSize),
                 targetWidthPx = targetW,
                 targetHeightPx = targetH,
             )
-            srcRect.set(src[0], src[1], src[2], src[3])
-            dstRect.set(box[0], box[1], box[2], box[3])
-            val prevAlpha = paint.alpha
-            paint.isFilterBitmap = true
-            paint.alpha = snap.opacity.coerceIn(0, 255)
-            canvas.drawBitmap(bitmap, srcRect, dstRect, paint)
-            paint.alpha = prevAlpha
-            paint.isFilterBitmap = false
+            BitmapQuad(
+                snap.spriteName,
+                image.bitmap,
+                image.src,
+                FloatRect(
+                    box[GraphicGeometry.PLACE_X],
+                    box[GraphicGeometry.PLACE_Y],
+                    box[GraphicGeometry.PLACE_W],
+                    box[GraphicGeometry.PLACE_H],
+                ),
+            )
         }
     }
 
@@ -4856,7 +5394,7 @@ class CanvasConsoleView @JvmOverloads constructor(
 
 
         // 行内按钮**不画白描边**（2026-10-23 用户实机反馈「白描看起来很脏」）：
-        // 可点性由按下高亮（[BUTTON_PRESSED_BACK]）与焦点字色（[cmd.focusFore]）表达，
+        // 可点性由按下高亮与焦点字色（[cmd.focusFore]）表达，
         // 静态描边去掉后正文与选项的底色一致，视觉更干净。命中几何不受影响。
 
         drawCmdText(canvas, cmd, originX, rowTop, if (pressed) cmd.focusFore else cmd.fore)
@@ -4895,11 +5433,16 @@ class CanvasConsoleView @JvmOverloads constructor(
         // 亚格 advance（发丝空格 0.12 格）逐字累加 —— 这是觉 AA 画像素级对齐的全部依据。
         // 接线前 col 是 Int，任何非整格 advance 都会被截掉，比例字符画必然散架。
         var col = cmd.colStart.toFloat()
-        // 任务 perf-render2：drawText 的耗时要逐字形量（一条命令里字形数不等），但 volatile
-        // 写不能逐字形做 —— 先攒局部变量，一条命令画完才落一次字段（计数口径不变，
-        // 写次数从每字形 2 次降到每命令 2 次）。
-        var glyphTextNs = 0L
+        // 任务 perf-render2：drawText 的耗时要量，但**每字形两次 System.nanoTime()**（全屏
+        // ~3000 字形 = 每帧 ~6000 次 native 时钟读）本身就是热路径上的可观开销。改为一条命令
+        // 只计一次总墙钟：语义从「单次 drawText 累计」变成「整条命令的文字铺绘墙钟」，量级
+        // 与旧口径同级（同一批 drawText 调用），但耗时读数不再给绘制本身加成本。
+        val textStartNs = System.nanoTime()
         var glyphTextCalls = 0L
+        // textScaleX 只在两个时刻有意义，且都不在循环头：（1）度量未命中时 `measureText` 必须
+        // 在 1f 下量（归位已移进 [metricOf] 的未命中分支）；（2）本字形真正 drawText 前按 advance
+        // 设一次（循环内那行）。旧实现在**每个字形**的循环头都写一次 `= 1f`，等宽族下约一半
+        // 字形 advance 恰好 1 格、这一写是纯多余，命中缓存的字形更是白白多写一次。
         // 逐字形绘制（保持原有像素口径不变），但**度量走缓存**：原来每个字形都要
         // `String(Character.toChars(cp))`（全屏每帧几千次分配）+ `Grid.cells`，是周期性
         // GC 停顿的主要垃圾源（gfxinfo 实测 13.5% 掉帧、p99 77 ms）。
@@ -4921,10 +5464,8 @@ class CanvasConsoleView @JvmOverloads constructor(
             }
             // 「未解析过」由 currentFamilyId 的 null 初值表达：族 id 永不为 null，
             // 首字形必进这一支（不能只看请求名 —— 首字形的字体名常是 null，比不出来）。
-            // **必须先归位 textScaleX 再测量**：`Paint.measureText` 会被当前 textScaleX 缩放，
-            // 而 metricOf 的缓存只在首次见到该字形时量一次 —— 若带着上一字形的缩放去量，
-            // 缓存里存的就是错宽，之后所有缩放都算歪（真机：标题页正文重叠、方块字）。
-            paint.textScaleX = 1f
+            // textScaleX 的归位已移进 [metricOf] 的未命中分支（只有真正要 measureText 时才
+            // 需要 1f），热路径上**命中缓存的字形不再每颗都白写一次 1f**。
             val metric = metricOf(glyph)
             val family = metric.family
             if (family.id != currentFamilyId) {
@@ -4939,20 +5480,19 @@ class CanvasConsoleView @JvmOverloads constructor(
             // 比例字体 advance = 真实像素 ÷ halfCellPx ⇒ textScaleX ≈ 1，字形不再被
             // 拉伸/压缩塞进静态格子 —— 这一步就是「AA 画微调空格」在屏上生效的落点。
             paint.textScaleX = if (metric.measured > 0f) advance * halfCellPx / metric.measured else 1f
-            // 任务 perf-render2：单次 drawText 的墙钟与次数（f.textNs / f.textCalls）。
-            // 计时区间只包住 drawText 调用本身（基线已在族变化时算好，实参求值不查表）。
-            val textStartNs = System.nanoTime()
+            // 任务 perf-render2：drawText 的墙钟与次数（f.textNs / f.textCalls）。计时区间从
+            // 单次 drawText 放大到「整条命令的文字铺绘」（含度量查表与 paint 设置）——
+            // 量级同级，但去掉了每字形两次 nanoTime 的热路径开销。
             canvas.drawText(
                 metric.text,
                 originX + col * halfCellPx,
                 rowTop + currentBaseline,
                 paint,
             )
-            glyphTextNs += System.nanoTime() - textStartNs
             glyphTextCalls += 1L
             col += advance
         }
-        dbgFrameTextNanos += glyphTextNs
+        dbgFrameTextNanos += System.nanoTime() - textStartNs
         dbgFrameTextCalls += glyphTextCalls
         paint.textScaleX = 1f
         paint.isFakeBoldText = false
@@ -4965,14 +5505,14 @@ class CanvasConsoleView @JvmOverloads constructor(
      * 单字形宽度（带缓存，键值口径见 [metricsByFont]）：只有首次见到该键时才调
      * `Paint.measureText`。调用点保证测量时 `textScaleX == 1`，否则量到的会是缩放后的宽度。
      */
-    private fun glyphWidth(glyph: GlyphKey): Float = metricOf(glyph).measured
-
     /**
      * 取（并缓存）字形度量：字符串只在这里建一次，绘制期不再分配。
      *
-     * 命中缓存时**不重新选族**（缺字判据 `Paint.hasGlyph` 已在首次测量时做过），
-     * 但会把 `paint.typeface` 落回该度量记录的实际族 —— 同一请求族的相邻字形可能
-     * 分别落在选中族与兜底族上，绘制方必须按 [GlyphMetric.family] 设字体。
+     * 命中缓存时**不重新选族、也不落 `paint.typeface`**（缺字判据 `Paint.hasGlyph` 已在
+     * 首次测量时做过）：全屏 ~3000 字形里绝大多数是命中，若每个都 `setTypeface` 一次就是
+     * 每帧多 ~3000 次 JNI。绘制方（[drawCmdText]）按 [GlyphMetric.family] 的**族变化**只在
+     * 需要时设一次 typeface，同一请求族的相邻字形可能分别落在选中族与兜底族上这一点，
+     * 仍由它逐字形比对 `family.id` 覆盖。
      */
     private fun metricOf(glyph: GlyphKey): GlyphMetric {
         if (glyphCacheEnabled) return glyphCacheMetricOf(glyph)
@@ -4980,11 +5520,17 @@ class CanvasConsoleView @JvmOverloads constructor(
         val key = packGlyphKey(glyph)
         val cached = bucket.get(key)
         if (cached != null) {
-            paint.typeface = typefaceFor(cached.family)
+            // 命中分支**不**落 paint.typeface：绘制循环（[drawCmdText]）按族变化只在需要时
+            // 设一次，而这里每字形设一次等于全屏每帧多 ~3000 次 `setTypeface`（JNI）。
+            // 「绘制方按 GlyphMetric.family 设字体」这条由调用方的族跟踪保证（见该函数）。
             return cached
         }
         val family = effectiveFamily(fontFamilies.resolve(glyph.fontName), glyph.codePoint)
         paint.typeface = typefaceFor(family)
+        // 只有这里（未命中、真要 measureText）才必须归位 textScaleX：`Paint.measureText`
+        // 会被当前缩放影响，带着上一字形的缩放量会存错宽。热路径的缓存命中分支不再写它
+        // ——绘制方在 drawText 前必设回本字形缩放，归位只对「测量」有意义。
+        paint.textScaleX = 1f
         val text = String(Character.toChars(glyph.codePoint))
         // 前进量问排版尺（与折行/列区间同一把尺），不再用 Grid.cells 的静态 CP932 表：
         // `SETFONT "Saitamaar"` 的比例 advance（发丝空格 1.125px）只有尺读得出；
@@ -5205,28 +5751,14 @@ class CanvasConsoleView @JvmOverloads constructor(
         cmd: DrawCmd,
         pressed: Boolean,
     ) {
-        // 竖带块（标题图 35 张切片合成的一块）：逐片堆叠，单看 resource 只会出最上面一条。
-        image.bandResources?.let {
-            drawBandStack(canvas, image, it, originLeft, rowTop)
-            return
-        }
-        val source = frameSource
-        val requested = image.drawResource(pressed)
-        var frame = source?.frame(requested)
-        if (frame == null && requested != image.resource) {
-            // 按下图缺失退主图（ConsoleImagePart.cs:164 的 cImageB == null 判式，
-            // GetSprite 未注册名返回 null：AppContents.cs:46-48）
-            frame = source?.frame(image.resource)
-        }
-        val bitmap = frame?.handle as? Bitmap
-        if (bitmap == null) {
-            // GFX-10：缺帧回落（ConsoleImagePart.cs:175-182）
+        val quads = inlineQuads(image, originLeft, RowBox(rowTop, rowHeight, pureArtRow), pressed)
+        if (quads == null) {
             // 探针（2026-10-24 图片闪烁排查）：缺帧回落 = 屏幕上这张图这一帧没了，玩家看到就是
             // 「图片闪一下」。正常游玩不该出现；一旦出现，logcat 会打出资源名与请求名。
             if (DEBUG_IMAGE_MISS) {
                 android.util.Log.w(
                     "EratwRender",
-                    "缺帧回落: requested=$requested resource=${image.resource} " +
+                    "缺帧回落: requested=${image.drawResource(pressed)} resource=${image.resource} " +
                         "w=${image.widthPx} h=${image.heightPx}",
                 )
             }
@@ -5236,68 +5768,13 @@ class CanvasConsoleView @JvmOverloads constructor(
             drawImageAltText(canvas, image, originLeft - shapeShiftPx, rowTop, cmd)
             return
         }
-
-        val w = GraphicGeometry.inlineSize(image.widthPx, frame.width)
-        val h = GraphicGeometry.inlineSize(image.heightPx, frame.height)
-        if (w <= 0 || h <= 0) return
-        val src = GraphicGeometry.sourceRectClipped(
-            frame.srcX, frame.srcY, frame.srcW, frame.srcH, bitmap.width, bitmap.height,
-        ) ?: return
-        srcRect.set(src[0], src[1], src[2], src[3])
-        val top = rowTop + image.yOffsetPx
-        // 只在「行高被 RowLayout.plan 压过、且图本身不高于一行」时才缩（标题横带那支）。
-        // 行高未被压、或图高于一行 ⇒ 按脚本尺寸画、向下溢出到后续空白行，与原版同构
-        // （EmueraConsole.cs:1855 行距恒为 Config.LineHeight；ConsoleImagePart.cs:159-174
-        // 直接按 destRect 画，高只看 raw_height），四条守卫与出处见 [GraphicGeometry.artRowScale]。
-        // 2026-10-26 真机 Look 页：180px 立绘原先被无条件压成 21px（行高）＝16×21px 屏上像素，
-        // 而 ERB 已按 180px 预留了整块空行 —— 属于「立绘被误伤」，不是素材或版面问题。
-        val k = if (pureArtRow) {
-            GraphicGeometry.artRowScale(h.toFloat(), rowHeight, lineHeightPx, image.rowSpan)
-        } else {
-            1f
-        }
-        // 框内落位（ASpriteSingle.cs:79-85 / SpriteAnime.cs:153-156）：sprite 的
-        // `DestBasePosition` 与动画帧的 `Offset` 在这里进矩形，`SrcRectangle` 相对
-        // `DestBaseSize` 的占比也在这里缩。少了这一步，语料里 6,851 个带 `xpos/ypos` 的
-        // 静态资源会被拉满整框（拼接件全部错位放大）、`l13/留琴/*` 的动画每帧偏 15~80px。
-        val place = GraphicGeometry.spriteDestRect(
-            w, h, frame.destW, frame.destH,
-            frame.basePosX, frame.basePosY, frame.offsetX, frame.offsetY,
-            frame.srcW, frame.srcH, frame.anime,
-        )
-        val left = originLeft + place[0] * k
-        val drawTop = top + place[1] * k
-        dstRect.set(left, drawTop, left + place[2] * k, drawTop + place[3] * k)
-        paint.isFilterBitmap = true
-        if (image.flipX || image.flipY) {
-            // 负尺寸 = 原版的**镜像**形态（`ConsoleImagePart.cs:83-92`）：GDI+ 把负宽/负高矩形
-            // 镜像画进 `[0,|W|]` / `[top, top+|H|]`（纵盒不变）。布局侧已由展平器取绝对值
-            // （[HtmlRunFlatten.emitImage]），这里补绘制方向：绕目标矩形中心 `scale(±1)`。
-            // 语料 `画像反転フラグ` 全库无一处传非 0 ⇒ 该分支当前不可达，属 ADR-005 的
-            // 语义补齐（字形/位图都按同一变换，不做逐像素翻转）。
-            canvas.save()
-            canvas.scale(
-                if (image.flipX) -1f else 1f,
-                if (image.flipY) -1f else 1f,
-                dstRect.left + dstRect.width() / 2f,
-                dstRect.top + dstRect.height() / 2f,
-            )
-            canvas.drawBitmap(bitmap, srcRect, dstRect, paint)
-            canvas.restore()
-        } else {
-            canvas.drawBitmap(bitmap, srcRect, dstRect, paint)
-        }
-        paint.isFilterBitmap = false
+        for (q in quads) drawBitmapQuad(canvas, q)
     }
 
     /**
-     * 画「竖带块」：把 [InlineGraphic.Image.bandResources] 里的切片**自上而下逐片堆叠**
-     * 到 [Image.widthPx]×[Image.heightPx] 的目标矩形里。
+     * 竖带块的 Canvas 落笔（正文 [drawImage] 与 div 子行 [drawDivImage] 共用）。
      *
-     * eratw 标题图是 `SPRITECREATE "TW_titleNNN", RM_TITLE, 0, N*16, 1041, 16` 切出的
-     * 35 张独立 sprite：单画首张只有最上面 16px 一条（2026-10-25 真机把整张图合成一张
-     * 资源后实测只剩一条绿色碎片）。这里按每片帧的 `srcH` 占比分配目标高度，逐片
-     * `drawBitmap`，拼回来才是完整画面；宽度统一拉伸到目标宽（原图各片等宽）。
+     * 几何全在 [bandQuads]（与 wgpu 图片通道同一份），这里只逐片 `drawBitmap`。
      */
     private fun drawBandStack(
         canvas: Canvas,
@@ -5306,32 +5783,147 @@ class CanvasConsoleView @JvmOverloads constructor(
         originLeft: Float,
         rowTop: Float,
     ) {
-        val source = frameSource ?: return
-        if (bands.isEmpty()) return
-        val frames = bands.map { source.frame(it) }
-        var totalSrcH = 0
-        for (f in frames) if (f != null) totalSrcH += f.srcH.coerceAtLeast(1)
-        if (totalSrcH <= 0 || image.widthPx <= 0 || image.heightPx <= 0) return
-        val top = rowTop + image.yOffsetPx
-        val destW = image.widthPx.toFloat()
-        val destH = image.heightPx.toFloat()
-        paint.isFilterBitmap = true
-        var y = top
-        for (f in frames) {
-            val bmp = f?.handle as? Bitmap ?: continue
-            val sh = f.srcH.coerceAtLeast(1)
-            val dh = destH * sh / totalSrcH
-            val src = GraphicGeometry.sourceRectClipped(
-                f.srcX, f.srcY, f.srcW, f.srcH, bmp.width, bmp.height,
-            ) ?: continue
-            srcRect.set(src[0], src[1], src[2], src[3])
-            dstRect.set(originLeft, y, originLeft + destW, y + dh)
-            canvas.drawBitmap(bmp, srcRect, dstRect, paint)
-            y += dh
-        }
-        paint.isFilterBitmap = false
+        for (q in bandQuads(image, bands, originLeft, RowBox(rowTop, 0f, false))) drawBitmapQuad(canvas, q)
     }
 
+    /**
+     * 一张内联图 → **落笔四边形**（竖带块 N 片 / 单图 1 片 / 空表）。
+     *
+     * [drawImage]（Canvas oracle）与 wgpu 图片通道共用的唯一一份几何：两条路径若各算一遍，
+     * 「图偏一格 / 立绘压错行」这种漂移只能靠肉眼发现。语义见 [drawImage] / [singleQuad]。
+     *
+     * @return `null` = 选中图解析不出位图（调用方走 altText 回落）；空表 = 有图但这帧不画
+     *   （脚本尺寸非法 / 源矩形被裁空 / 竖带一片都没拿到）
+     */
+    private fun inlineQuads(
+        image: InlineGraphic.Image,
+        originLeft: Float,
+        row: RowBox,
+        pressed: Boolean,
+    ): List<BitmapQuad>? {
+        val bands = image.bandResources
+        return if (bands.isNullOrEmpty()) {
+            singleQuad(image, originLeft, row, pressed)
+        } else {
+            bandQuads(image, bands, originLeft, row)
+        }
+    }
+
+    /**
+     * 单张内联图的落位。
+     *
+     * 只在「行高被 RowLayout.plan 压过、且图本身不高于一行」时才缩（标题横带那支）。行高未被压、
+     * 或图高于一行 ⇒ 按脚本尺寸画、向下溢出到后续空白行，与原版同构
+     * （`EmueraConsole.cs:1855` 行距恒为 `Config.LineHeight`；`ConsoleImagePart.cs:159-174`
+     * 直接按 destRect 画，高只看 raw_height），四条守卫与出处见 [GraphicGeometry.artRowScale]。
+     */
+    private fun singleQuad(
+        image: InlineGraphic.Image,
+        originLeft: Float,
+        row: RowBox,
+        pressed: Boolean,
+    ): List<BitmapQuad>? {
+        val picked = inlineFrame(image, pressed)
+        val bitmap = picked?.frame?.handle as? Bitmap
+        if (picked == null || bitmap == null) return null
+        val frame = picked.frame
+        val w = GraphicGeometry.inlineSize(image.widthPx, frame.width)
+        val h = GraphicGeometry.inlineSize(image.heightPx, frame.height)
+        val src = if (w > 0 && h > 0) sourceBox(frame, bitmap) else null
+        return if (src == null) {
+            emptyList()
+        } else {
+            val k = if (row.pureArt) {
+                GraphicGeometry.artRowScale(h.toFloat(), row.height, lineHeightPx, image.rowSpan)
+            } else {
+                1f
+            }
+            // 框内落位（ASpriteSingle.cs:79-85 / SpriteAnime.cs:153-156）：sprite 的
+            // `DestBasePosition` 与动画帧的 `Offset` 在这里进矩形，`SrcRectangle` 相对
+            // `DestBaseSize` 的占比也在这里缩。少了这一步，语料里 6,851 个带 `xpos/ypos` 的
+            // 静态资源会被拉满整框（拼接件全部错位放大）、`l13/留琴/*` 的动画每帧偏 15~80px。
+            val place = GraphicGeometry.spriteDestRect(
+                w, h, frame.destW, frame.destH,
+                frame.basePosX, frame.basePosY, frame.offsetX, frame.offsetY,
+                frame.srcW, frame.srcH, frame.anime,
+            )
+            val left = originLeft + place[GraphicGeometry.PLACE_X] * k
+            val top = row.top + image.yOffsetPx + place[GraphicGeometry.PLACE_Y] * k
+            val quadW = place[GraphicGeometry.PLACE_W] * k
+            val quadH = place[GraphicGeometry.PLACE_H] * k
+            listOf(
+                BitmapQuad(
+                    picked.key, bitmap, src,
+                    FloatRect(left, top, quadW, quadH),
+                    flipOf(image.flipX, image.flipY),
+                ),
+            )
+        }
+    }
+
+    /** 本次该取哪张图的帧：按下图优先，取不到退主图（未注册名 = 原版 `cImageB == null`）。 */
+    private fun inlineFrame(image: InlineGraphic.Image, pressed: Boolean): InlinePick? {
+        val source = frameSource ?: return null
+        val requested = image.drawResource(pressed)
+        val direct = source.frame(requested)
+        val fallback = if (direct == null && requested != image.resource) source.frame(image.resource) else null
+        return when {
+            direct != null -> InlinePick(requested, direct)
+            fallback != null -> InlinePick(image.resource, fallback)
+            else -> null
+        }
+    }
+
+    /** 镜像位：[FLIP_X] / [FLIP_Y] 的按位或。 */
+    private fun flipOf(flipX: Boolean, flipY: Boolean): Int {
+        val x = if (flipX) FLIP_X else FLIP_NONE
+        return if (flipY) x or FLIP_Y else x
+    }
+
+    /**
+     * 画「竖带块」：把 [InlineGraphic.Image.bandResources] 里的切片**自上而下逐片堆叠**
+     * 到 [InlineGraphic.Image.widthPx]×[InlineGraphic.Image.heightPx] 的目标矩形里。
+     *
+     * eratw 标题图是 `SPRITECREATE "TW_titleNNN", RM_TITLE, 0, N*16, 1041, 16` 切出的
+     * 35 张独立 sprite：单画首张只有最上面 16px 一条（2026-10-25 真机把整张图合成一张
+     * 资源后实测只剩一条绿色碎片）。这里按每片帧的 `srcH` 占比分配目标高度，逐片落笔，
+     * 拼回来才是完整画面；宽度统一拉伸到目标宽（原图各片等宽）。
+     */
+    private fun bandQuads(
+        image: InlineGraphic.Image,
+        bands: List<String>,
+        originLeft: Float,
+        row: RowBox,
+    ): List<BitmapQuad> {
+        val source = frameSource
+        val frames = if (source == null) emptyList() else bands.map { source.frame(it) }
+        val totalSrcH = frames.sumOf { it?.srcH?.coerceAtLeast(1) ?: 0 }
+        if (totalSrcH <= 0 || image.widthPx <= 0 || image.heightPx <= 0) return emptyList()
+        val box = BandBox(image.widthPx.toFloat(), image.heightPx.toFloat(), totalSrcH)
+        val out = ArrayList<BitmapQuad>(frames.size)
+        var y = row.top + image.yOffsetPx
+        for ((i, f) in frames.withIndex()) {
+            val quad = bandQuad(bands[i], f, originLeft, y, box) ?: continue
+            out.add(quad)
+            y += quad.dst.h
+        }
+        return out
+    }
+
+    /** 一片竖带切片（源高按占比分目标高；帧缺失/源矩形被裁空 ⇒ null）。 */
+    private fun bandQuad(key: String, frame: ImageFrame?, originLeft: Float, y: Float, box: BandBox): BitmapQuad? {
+        val bitmap = frame?.handle as? Bitmap
+        val src = if (frame == null || bitmap == null) null else sourceBox(frame, bitmap)
+        return if (src == null || frame == null || bitmap == null) {
+            null
+        } else {
+            val height = box.height * frame.srcH.coerceAtLeast(1) / box.totalSrcH
+            BitmapQuad(key, bitmap, src, FloatRect(originLeft, y, box.width, height))
+        }
+    }
+
+    /** 一次内联图取帧的结果（键 = 实际命中的资源名）。 */
+    private class InlinePick(val key: String, val frame: ImageFrame)
     /**
      * 缺帧回落：把重建的 img 标签当文本画（spec: `ConsoleImagePart.cs:175-182`）。
      * GFX-10 接线后由 [drawImage] 在选中图解析不出位图时真调用（此前是死代码，
@@ -5532,6 +6124,35 @@ class CanvasConsoleView @JvmOverloads constructor(
         const val SLOW_FRAME_NOTIFY_MS = 300L
 
         /**
+         * wgpu 图片通道：同一张纹理最多隔多少帧重发一次像素。
+         *
+         * 渲染核心的独立纹理有显存预算 + LRU（被淘汰后只「触摸」不会复活），周期重发是
+         * 「淘汰后最多错几秒」与一次 memcpy 的折中；命中率由 Rust 侧 `image_misses` 计数监督。
+         */
+        private const val FRAME_IMAGE_RESEND_FRAMES = 600L
+
+        /**
+         * 清屏色强制不透明位。
+         *
+         * Canvas 的 `drawColor(argb)` 在**不透明 surface** 上等价于丢掉 alpha（原版 `graph.Clear`
+         * 同口径），而 wgpu 的 clear color 会真的参与合成 —— 不强制置位就成了「背景半透明、
+         * 下面那层黑透出来」，是 M1 之后最容易漏的一处口径差。
+         */
+        private const val FRAME_CLEAR_OPAQUE_ALPHA = -0x1000000 // 0xFF000000
+
+        /** 内联图（`<img>` / 竖带块）的 z：底色与 CBG 之上、正文（z=0）之下。 */
+        private const val Z_INLINE_IMAGE: Short = -100
+
+        /** 镜像位：不翻转。 */
+        private const val FLIP_NONE = 0
+
+        /** 镜像位：水平翻转（脚本给负宽，`ConsoleImagePart.cs:83-92`）。 */
+        private const val FLIP_X = 1
+
+        /** 镜像位：垂直翻转（脚本给负高）。 */
+        private const val FLIP_Y = 2
+
+        /**
          * 逐帧诊断包的环形缓冲容量（帧）。
          *
          * 公开给 app 层的 DevTools `frames` 命令用（`FrameTrace` 本身是模块内 `internal`，
@@ -5571,6 +6192,8 @@ class CanvasConsoleView @JvmOverloads constructor(
          * ForeColor 后的回退差登记 TODO(verify)（语料带 border 的 div 全部写了 bcolor）。
          */
         private const val DIV_BORDER_FALLBACK_RGB = 0xC0C0C0
+
+    /** div 边框条带的四面与回落色已随几何搬进 [DivScenePlanner]；视图侧只留 oracle 落笔用的 RGB。 */
 
         /**
          * 绘制异常日志的限流步长：首帧打全栈，之后每这么多次打一行计数。
@@ -5660,9 +6283,6 @@ class CanvasConsoleView @JvmOverloads constructor(
 
         /** 标题素材总行数（35 条横带，`ResourceManager.ERB:8-10`）+ 1 行余量，作图形纵向上限。 */
         private const val ART_ROWS_WITH_MARGIN = 36f
-
-        /** 按下态按钮的高亮底色（半透明白，叠在行底色上 = 灰亮块）。 */
-        private const val BUTTON_PRESSED_BACK = 0x66FFFFFF
 
         /** `<button value=N>标签</button>`（value 可带引号，1~2 位数字；不跨标签嵌套）。 */
         private val HTML_BUTTON_RE = Regex(
@@ -5993,3 +6613,28 @@ internal fun PixelTapMetrics.tapFallback(
         console.click(hit.row, hit.col, acceptance)
     }
 }
+
+/**
+ * 出帧命令表的**焦点换色副本**：命中按钮覆盖的正文段换成 `cmd.focusFore`，其余原样。
+ *
+ * 为什么要以「副本」为出口而不再原地改：`frameCmds` 是逐帧复用的缓冲，同一帧里 Canvas
+ * 逐命令落笔与 wgpu 编码都读它；原地改会把焦点色带进下一位消费者（以及下一帧清表前的
+ * 残留）。这里只拷**引用表**，换色的段由 `applyFocusedFore` 换成 `copy(fore = …)` 的新实例，
+ * 几何、z 序、命中表一个字节都不动。
+ *
+ * 规则不在这里：判据（行相等 + 列区间半开相交 + `kind == BUTTON`）唯一来源是
+ * [ScreenComposer.focusForeRgb]（旧 Java2D `glyphFore` 与 FrameIR 场景装配共用），本函数只是
+ * 「Android 出帧口把它接到 `frameCmds` 上」。这也解释了为什么焦点色必须在视图侧定：v4 文本
+ * run 自带颜色，编码器不回查命中表（见 `FrameIrImage.kt` 的 `SceneText` 条）。
+ *
+ * @param commands 本帧命令表（只读；不会被改）
+ * @param focusedTarget 本帧高亮目标（**绘制口径**，与 Canvas 路径 [drawRowPasses] 同源）
+ * @return 无高亮时**原样返回 [commands]**（零分配）；有高亮时返回换了段字色的新表
+ */
+internal fun focusForeCommands(commands: List<DrawCmd>, focusedTarget: HitTarget?): List<DrawCmd> =
+    if (focusedTarget == null) {
+        commands
+    } else {
+        commands.toMutableList().also { applyFocusedFore(it, focusedTarget) }
+}
+

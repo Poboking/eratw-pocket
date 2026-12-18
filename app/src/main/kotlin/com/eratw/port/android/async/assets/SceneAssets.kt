@@ -219,7 +219,7 @@ object SceneAssets : SceneAssetReleaser {
         decoder: AssetDecoder<T>,
     ): AssetHandle<T> {
         trackedKeys.add(key)
-        return requireTable().load(key, priority, generation, dependencies, decoder = decoder)
+        return requireTable().load(key, priority, generation, dependencies, decoder)
     }
 
     /** 预取并跟踪 key；语义同 [AssetTable.prefetch]。 */

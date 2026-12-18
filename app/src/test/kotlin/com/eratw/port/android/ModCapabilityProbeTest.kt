@@ -7,8 +7,8 @@ import com.eratw.port.core.patch.ManifestCodec
 import com.eratw.port.core.vars.VariableStore
 import com.eratw.port.modapi.EntityId
 import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.HeirSelectionBridge
-import com.eratw.port.modapi.HeirSelectionCapable
+import com.eratw.port.modapi.SuccessionBridge
+import com.eratw.port.modapi.SuccessionCapable
 import com.eratw.port.modapi.ModContext
 import com.eratw.port.modapi.ModManifest
 import com.eratw.port.modapi.OuterRoundDomainProvider
@@ -27,7 +27,7 @@ import org.junit.Test
  *
  * [ModCapabilityProbe] 是壳层唯一的能力提问点：本波把 app 生产源集对业务 Mod 具体类的 7 行 import
  * 全部拔掉后，「谁是家督继任载体」「哪些包声明了外轮域」只剩这两条按能力探测的路。因此这里钉两件事：
- * 1. 继任载体探测只认 [HeirSelectionCapable]，按 packageId 字典序取首个，取到的桥必须是该实例那一件
+ * 1. 继任载体探测只认 [SuccessionCapable]，按 packageId 字典序取首个，取到的桥必须是该实例那一件
  *    （不是另造的新对象），本局无载体时返回 null/空集（调用方据此清快照并让设置页整块不渲染）；
  * 2. 外轮域表由载体自声明拼出：按包名升序、去重保序；无载体声明时是空表（外轮完全旁路）。
  *
@@ -102,7 +102,7 @@ class ModCapabilityProbeTest {
     @Test
     fun `本局无载体时 继任探测为空且名册为空`() {
         val session = checkNotNull(attach(tempGameRoot(), emptyList())) { "attach 返回 null：${diagnostics()}" }
-        assertNull(ModCapabilityProbe.heirSelectionCarrier(session))
+        assertNull(ModCapabilityProbe.successionCarrier(session))
         assertTrue(ModCapabilityProbe.heirSelectionPackages(session).isEmpty())
     }
 
@@ -113,7 +113,7 @@ class ModCapabilityProbeTest {
         val session = checkNotNull(attach(root, listOf(familyPkg to FamilyMod()))) {
             "attach 返回 null：${diagnostics()}"
         }
-        val carrier = checkNotNull(ModCapabilityProbe.heirSelectionCarrier(session)) {
+        val carrier = checkNotNull(ModCapabilityProbe.successionCarrier(session)) {
             "没探测到继任载体（activePackages=${session.activePackages}）：${diagnostics()}"
         }
         assertEquals(familyPkg, carrier.first)
@@ -121,7 +121,7 @@ class ModCapabilityProbeTest {
         assertTrue("载体实例应是 FamilyMod", carrierMod is FamilyMod)
         assertSame(
             "桥必须是该实例那一件，不是另造的新对象",
-            (carrierMod as FamilyMod).heirSelectionBridge,
+            (carrierMod as FamilyMod).successionBridge,
             carrier.second,
         )
         assertEquals(setOf(familyPkg), ModCapabilityProbe.heirSelectionPackages(session))
@@ -137,11 +137,11 @@ class ModCapabilityProbeTest {
         val session = checkNotNull(
             attach(root, listOf(familyPkg to FamilyMod(), alphaPkg to alphaMod)),
         ) { "attach 返回 null：${diagnostics()}" }
-        val carrier = checkNotNull(ModCapabilityProbe.heirSelectionCarrier(session)) {
+        val carrier = checkNotNull(ModCapabilityProbe.successionCarrier(session)) {
             "没探测到继任载体（activePackages=${session.activePackages}）：${diagnostics()}"
         }
         assertEquals("aaa.probe 字典序最小，应当选", alphaPkg, carrier.first)
-        assertSame(alphaMod.heirSelectionBridge, carrier.second)
+        assertSame(alphaMod.successionBridge, carrier.second)
         assertEquals(setOf(alphaPkg, familyPkg), ModCapabilityProbe.heirSelectionPackages(session))
     }
 
@@ -167,8 +167,8 @@ class ModCapabilityProbeTest {
         override fun onUnload() = Unit
     }
 
-    private class HeirCapableMod(mode: String?) : EraMod, HeirSelectionCapable {
-        override val heirSelectionBridge: HeirSelectionBridge = FakeBridge(mode)
+    private class HeirCapableMod(mode: String?) : EraMod, SuccessionCapable {
+        override val successionBridge: SuccessionBridge = FakeBridge(mode)
 
         override fun onLoad(context: ModContext) = Unit
 
@@ -179,7 +179,7 @@ class ModCapabilityProbeTest {
         override fun onUnload() = Unit
     }
 
-    private class FakeBridge(private val mode: String?) : HeirSelectionBridge {
+    private class FakeBridge(private val mode: String?) : SuccessionBridge {
         override fun successionMode(): String? = mode
 
         override fun isManualSuccession(): Boolean = mode == "manual"
@@ -195,3 +195,4 @@ class ModCapabilityProbeTest {
         override fun pendingSuccessor(): EntityId? = null
     }
 }
+

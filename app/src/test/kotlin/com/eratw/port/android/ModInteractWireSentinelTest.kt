@@ -17,8 +17,8 @@ class ModInteractWireSentinelTest {
         val candidates = listOf(
             File("src/main/kotlin/com/eratw/port/android/$relative"),
             File("../app/src/main/kotlin/com/eratw/port/android/$relative"),
-            File("../himera-runtime/src/main/kotlin/com/eratw/port/android/$relative"),
-            File("himera-runtime/src/main/kotlin/com/eratw/port/android/$relative"),
+            File("../mod-runtime/src/main/kotlin/com/eratw/port/android/$relative"),
+            File("mod-runtime/src/main/kotlin/com/eratw/port/android/$relative"),
         )
         val file = candidates.firstOrNull { it.isFile }
             ?: error("找不到 $relative（试过 ${candidates.joinToString()}）")

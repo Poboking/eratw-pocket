@@ -9,13 +9,13 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
 import android.text.InputType
 import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.inputmethod.EditorInfo
@@ -39,8 +39,13 @@ import com.eratw.port.android.hybrid.HybridOverlayState
 import com.eratw.port.android.hybrid.HybridOverlaySubmitter
 import com.eratw.port.android.hybrid.HybridRenderController
 import com.eratw.port.android.hybrid.NativeUiHost
+import com.eratw.port.android.render.WgpuConsoleMount
+import com.eratw.port.android.render.WgpuFallbackRecord
+import com.eratw.port.android.render.WgpuRenderDiag
+import com.eratw.port.android.render.WgpuRenderWatchdog
 import com.eratw.port.android.portrait.PORTRAIT_HUD_TAIL_LINES
 import com.eratw.port.android.ui.EratwInk
+import com.eratw.port.android.ui.design.shellThemeOf
 import com.eratw.port.core.config.ConfigKey
 import com.eratw.port.core.host.AndroidKeyCodes
 import com.eratw.port.core.host.ConsoleOption
@@ -66,6 +71,7 @@ import com.eratw.port.render.RunKind
 import com.eratw.port.render.canvas.CanvasConsoleView
 import com.eratw.port.render.input.KeyMacroTable
 import com.eratw.port.render.view.ScreenRows
+import com.eratw.port.uicontract.ShellMacro
 import com.eratw.port.android.ui.EratwShellDialog
 import java.io.File
 import kotlin.math.abs
@@ -163,6 +169,12 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var storage: GameStorage
     private lateinit var consoleView: CanvasConsoleView
+
+    /**
+     * wgpu 呈现后端的装配器（WGPU-RENDER M1b）。非 null ⟺ 构建期总开关
+     * [BuildConfig.eratwWgpuRender] 打开；关态连它都不构造（运行期零 surface / 零泵线程）。
+     */
+    private var wgpuMount: WgpuConsoleMount? = null
 
     /**
      * 慢拖的像素零头累加器（W4B A3）：换算的唯一来源，本类只在装配期把它的两个口注入给
@@ -567,10 +579,13 @@ class MainActivity : ComponentActivity() {
      * 钉一行 `slowui` 轨迹（走 [RunWatch.forceSample] 的既有写侧闸）。整段 runCatching：
      * 归因钉发在任何异常下都只是「这一发没落」，不许把 UI 线程拖出第二场事故。
      */
-    private fun pinSlowUi(phase: String) {
+    private fun pinSlowUi(phase: String, onPinned: ((pinnedAtMs: Long) -> Unit)? = null) {
         val nowMs = android.os.SystemClock.elapsedRealtime()
         if (!SlowUiGate.shouldPin(nowMs, lastSlowUiPinAtMs)) return
         lastSlowUiPinAtMs = nowMs
+        // 回调只在冷却放行后发（1 发/秒封顶）。渲染读数侧在这里**只落一个标记**，
+        // 取数在报告线程 —— 见 RenderDiagChannel 类文档「为什么 UI 线程一个字节都不许取数」。
+        onPinned?.invoke(nowMs)
         runCatching { RunWatch.forceSample(applicationContext, phase, heartbeat) }
     }
 
@@ -1103,7 +1118,14 @@ class MainActivity : ComponentActivity() {
             setBackgroundColor(EratwInk.consoleBgArgb())
             // 慢帧归因（2026-11-20 ANR）：onDraw 单帧超阈值把毫秒数交回来钉轨迹；
             // 冷却与判式在 [SlowUiGate]，这里只接原始读数（pump 四段见 [uiStageTimed]）。
-            slowFrameNotify = { ms -> pinSlowUi(SlowUiGate.framePhase(ms)) }
+            // 2026-12-12 修正读数口径：慢帧回调在 UI 线程，这里**只落一个标记**
+            // （[RenderDiagChannel.markSlowFrame]：两个标量，不碰 View、不拼串、不清计数）；
+            // 帧分解在报告线程生成时才取（[RenderDiagChannel.reportLines]），渲染路径零成本。
+            slowFrameNotify = { ms ->
+                pinSlowUi(SlowUiGate.framePhase(ms)) { pinnedAtMs ->
+                    RenderDiagChannel.markSlowFrame(ms, pinnedAtMs)
+                }
+            }
             // 逐帧诊断包（`frames on|off` / `frames [n]`，默认关）的 `awaitingAnyKey` 列：
             // 只在诊断包开启时被调用一次，关闭态零成本（口径见 CanvasConsoleView.FrameTrace）。
             anyKeyProvider = { host?.awaitingAnyKey() == true }
@@ -1134,6 +1156,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // 渲染诊断读数口（弱引用）：只有生成报告时才经它问一次 debugStats()，渲染路径不碰。
+        // 与 FrameTraceChannel.detach() 成对收口在 onDestroy（不摘 = 静态边钉住已销毁的壳）。
+        RenderDiagChannel.attach(consoleView)
         attachGestures()
         reloadMacros()
         // 右侧选项栏的可见状态跨会话记忆（螺旋图标切换，见 ShellUi.SpiralToggle）。
@@ -1146,11 +1171,13 @@ class MainActivity : ComponentActivity() {
         shell.railPinned = UiPrefs.railPinned(this)
         // 快捷宏（2026-11-11）：常用区的宏按钮，跨屏常驻；同样只影响壳层，镜像进来。
         shell.quickMacros = UiPrefs.quickMacros(this)
+        // 壳层主题（CLASSIC/MODERN/TOUHOU）：设置页改动回前台即换皮，缺省/坏值回落 CLASSIC。
+        shell.themeId = UiPrefs.shellTheme(this)
 
         // 壳层 = Jetpack Compose（2026-10-23）；游戏画面仍是 CanvasConsoleView，
         // 经 AndroidView 嵌入，绘制/命中路径零改动。分区布局在 EratwShell 里。
         setContent {
-            EratwTheme {
+            EratwTheme(theme = shellThemeOf(shell.themeId)) {
                 Box {
                     EratwShell(
                         consoleView = consoleView,
@@ -1167,6 +1194,12 @@ class MainActivity : ComponentActivity() {
                         onRetryCompat = guardedAction("兼容档重试") { retryLoadCompat() },
                         onBackToTitle = guardedAction("回到标题") { backToTitle() },
                         onExitApp = { exitApplication() },
+                        onThirdPartyUninstall = guardedAction("卸载相关附加内容") {
+                            failureThirdPartyUninstallAndRestart()
+                        },
+                        onThirdPartyDisable = guardedAction("停用相关附加内容") {
+                            failureThirdPartyDisableAndRestart()
+                        },
                         onCopyReport = guardedAction("复制报告") { copyFailureReport() },
                         onShareReport = guardedAction("分享报告") { shareFailureReport() },
                         onCopyDirtyReport = guardedAction("复制退出报告") { copyDirtyExitReport() },
@@ -1250,6 +1283,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+
+        // WGPU-RENDER M1b：装配口只装监听与对象，真正的 mount 等 ConsolePane 的 FrameLayout
+        // 与控制台完成布局（布局回调里幂等重试）。
+        installWgpuPresenter()
 
         refreshShell()
 
@@ -1952,6 +1989,10 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        // 匿名玩家心跳的第二次机会：冷启那一拍在装载前，回前台补「跨 20 小时窗口的 warm start」
+        // 与「上次失败的重试」。重活全在自己起的 daemon 线程上，进程内 15 分钟去抖保证
+        // 频繁切前台不会反复起线程读盘判闸（见 PlayerStatsWiring.shouldStartAsyncAttempt）。
+        PlayerStatsWiring.reportAsync(this)
         // 设置页可能改过 USE KEYBOARD MACROS；macro.txt 也可能被外部替换。
         if (::storage.isInitialized) reloadMacros()
         // 设置页也可能改过「选项按钮大小」「右栏布局」「每行枚数」「常用置顶」：纯壳层几何，
@@ -1962,6 +2003,8 @@ class MainActivity : ComponentActivity() {
         shell.railPinned = UiPrefs.railPinned(this)
         // 快捷宏（2026-11-11）：常用区的宏按钮，跨屏常驻；同样只影响壳层，镜像进来。
         shell.quickMacros = UiPrefs.quickMacros(this)
+        // 壳层主题（设置页「主题」）：回前台读一次落盘档并镜像入 shell，不重开会话。
+        shell.themeId = UiPrefs.shellTheme(this)
         // 混合覆盖层总开关（HYBRID-UI-1 W2）：设置页改完回前台**立刻生效**——开态下一帧起叠
         // 槽位，关态当场清空覆盖层节点与命中闸（setEnabled 同步注册表并把状态归 OFF）。
         hybridEnabled = UiPrefs.hybridUiEnabled(this)
@@ -2023,6 +2066,95 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
 
+    /**
+     * WGPU-RENDER M1b：把控制台呈现权交给 wgpu 后端的**唯一装配点**（构建期总开关
+     * [BuildConfig.eratwWgpuRender] 缺省关 ⇒ 本函数直接返回，运行期零 surface / 零泵线程，
+     * 控制台保持纯 Canvas 路径）。
+     *
+     * mount 需要「控制台已布局（宽高 >0）+ 真父容器」两个前提：父容器由壳层 `ConsolePane`
+     * 的 FrameLayout 提供，所以挂在控制台的布局回调上等它成立。`WgpuConsoleMount.mount`
+     * 幂等，尺寸变化由它自己整桥重建。销毁侧必须成对走 [unmountWgpuPresenter]：泵线程要
+     * 死在 `CanvasConsoleView.releaseSession`（会清字形/行表）之前。
+     *
+     * **粘滞门禁（CONVERGE-S4 P4-4）**：`UiPrefs.KEY_WGPU_FALLBACK` 记着同一个 versionCode
+     * 的降级 ⇒ 本函数直接返回，连 `WgpuConsoleMount` 都不构造（零 renderer、零 SurfaceView、
+     * 零泵线程）。versionCode 升级（新包或回退包）后记录失效并清掉，允许重试一次 ——
+     * 侧载分发没有商店强更，玩家能装的判据只有 versionCode。
+     */
+    private fun installWgpuPresenter() {
+        if (!BuildConfig.eratwWgpuRender) return
+        val versionCode = runCatching { UpdateManager.currentVersionCode(this) }
+            .getOrDefault(BuildConfig.VERSION_CODE.toLong())
+        val stored = UiPrefs.wgpuFallback(this)
+        if (WgpuRenderWatchdog.isStickyFallback(stored?.versionCode, versionCode)) {
+            Log.i(
+                TAG,
+                "wgpu 已在 versionCode=$versionCode 内降级（reason=${stored?.reason?.name}）：" +
+                    "本次启动直接走 Canvas，不再建渲染器",
+            )
+            return
+        }
+        if (stored != null) {
+            // 升级过的旧记录：重置后允许重试一次（再失败会重新记在当前 versionCode 上）。
+            Log.i(TAG, "wgpu 降级记录属 versionCode=${stored.versionCode}，当前 $versionCode：重置并重试一次")
+            UiPrefs.clearWgpuFallback(this)
+        }
+        val mount = WgpuConsoleMount(
+            context = this,
+            versionCode = versionCode,
+            onPersistFallback = { record -> UiPrefs.setWgpuFallback(this, record) },
+            onReportFallback = { record -> reportWgpuFallback(record) },
+        )
+        wgpuMount = mount
+        // P4-2 取数口（CONVERGE-S4 §9 裁决 3）：把挂载器交给只读诊断（`wgpu` 命令读
+        // adapter/stats15/textGeometry/lastError/fonts，`wgpu png` 用 PixelCopy 抓帧）。
+        // 弱引用持有，onDestroy 摘；只读面，不改任何会话状态。
+        WgpuRenderDiag.attach(mount)
+        consoleView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            val parent = consoleView.parent as? ViewGroup ?: return@addOnLayoutChangeListener
+            mount.mount(consoleView, parent)
+        }
+    }
+
+    /**
+     * 降级事件上报一次（CONVERGE-S4 §2 P4-4 / §4.4 L1）。
+     *
+     * 走既有诊断通道（`ErrorReportCollector.recordDiagnostic` → `ErrorReportUploader`）：
+     * 端点未配置时它本来就不发任何网络请求，所以这里不需要再判「有没有通道」；**不采集**
+     * 任何个人信息，只带 versionCode 与降级原因。生成报告要读盘/拼文本，放一次性 daemon
+     * 线程 —— 降级那一拍已在屏上，不许再让写报告卡 UI。
+     */
+    private fun reportWgpuFallback(record: WgpuFallbackRecord) {
+        val appContext = applicationContext
+        Thread({
+            runCatching {
+                ErrorReportCollector.recordDiagnostic(
+                    appContext,
+                    DiagnosticEventLog.DiagnosticKind.UI_FAULT,
+                    null,
+                    "wgpu 自动降级 versionCode=${record.versionCode} reason=${record.reason.name}",
+                    listOf(
+                        "wgpu 运行时防呆：reason=${record.reason.name}",
+                        "本 versionCode 内已粘滞回 Canvas（启动不再建 wgpu 渲染器）",
+                    ),
+                )
+            }.onFailure { Log.w(TAG, "wgpu 降级上报失败（不影响游戏）", it) }
+        }, "eratw-wgpu-fallback").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    /** WGPU-RENDER M1b：摘除 wgpu 后端（幂等）；`onDestroy` 里必须先于 `releaseSession` 调。 */
+    private fun unmountWgpuPresenter() {
+        val mount = wgpuMount ?: return
+        wgpuMount = null
+        // 先摘诊断读数口：卸载后 `wgpu` 命令应回答「没有会话」，而不是读一个正在拆的对象。
+        WgpuRenderDiag.detach(mount)
+        runCatching { mount.unmount(consoleView) }
+            .onFailure { Log.e(TAG, "onDestroy: wgpu unmount 抛异常（照常往下收口）", it) }
+    }
+
     override fun onDestroy() {
         destroyed = true
         // 走到了已知收尾点 ⇒ 本进程的死因不再是「无人认领」。放在最前面：下面任何一步
@@ -2060,6 +2192,8 @@ class MainActivity : ComponentActivity() {
         // onResume 会重新挂上；清空换一段新现场的代价可接受）。不摘 = 静态边把已销毁的
         // View 钉住（与下面 CrashForensics 同一条泄漏面）。
         runCatching { FrameTraceChannel.detach() }
+        // 渲染诊断读数口同样只弱引用本壳：销毁时摘自己那一份（旧壳不许撬新壳刚装的）。
+        runCatching { RenderDiagChannel.detach(consoleView) }
         // 崩溃读数口持有的是本 Activity 的闭包；不在这里摘掉，静态边会把已销毁的壳钉住
         // （下一次 onCreate 才会覆盖，若不再重建就永久钉住）。只回收**自己**那一份：
         // 两个实例交接时旧壳的 onDestroy 不得把新壳刚装好的读数口清掉。
@@ -2133,6 +2267,9 @@ class MainActivity : ComponentActivity() {
         // 断掉最后一条到宿主的边，[CanvasConsoleView.releaseSession] 再放掉视图侧那份
         // 行缓冲与离屏表面。三处都是 UI 线程上的纯赋值，不碰任何还在跑的东西
         // （此刻 `destroyed` 已置位、重绘回调已摘、调试通道已 join 收口）。
+        // WGPU-RENDER M1b：wgpu 面与泵线程先于 releaseSession 收口 —— 后者会清行表/字形，
+        // 泵线程再提交就是拿空表出图（先摘 sink、停泵、再放视图侧那份）。
+        unmountWgpuPresenter()
         host = null
         consoleView.releaseSession()
         super.onDestroy()
@@ -2168,6 +2305,117 @@ class MainActivity : ComponentActivity() {
      */
     private fun retryLoadCompat() {
         compatLoad = true
+        retriedAfterFailure = true
+        shell.failure = null
+        restartGame()
+    }
+
+    // ------------------------------------------------------------------
+    // 第三方内容故障的宿主处置出口（CONTRACT-THIRDPARTY-FAULT §4.4 / §4.5）
+    // ------------------------------------------------------------------
+
+    /**
+     * 最近一次失败屏渲染判出的第三方处置读数；无归属 = [ThirdPartyFailureDisposition.NONE]。
+     * 只在 UI 线程读写（renderFailureIfNeeded 置位、两颗处置按钮读取），无需同步。
+     */
+    private var failureThirdPartyDisposition: ThirdPartyFailureDisposition =
+        ThirdPartyFailureDisposition.NONE
+
+    /**
+     * 待卸载标记的消费点（§4.5）：读 `<gameRoot>/mods/rt2/.pending-uninstall` → 逐包
+     * [ModManageUninstall.uninstall] → **全部成功才删标记** → 弹一行正式提示。
+     *
+     * 顺序纪律：先卸载成功、再删标记；任一包失败（或标记删不掉）标记保留、下次启动重试，
+     * 已删净的包再卸一次仍返回 true，重复消费不重复卸载。读写全程 `runCatching`：
+     * 失败静默留标记（绝不吞掉标记继续进游戏而不留痕 —— 那会把玩家再次送进崩溃循环）。
+     * UI 线程磁盘 IO 走冷启动既有豁免口（第一帧之前，且在装载线程起来之前完成）。
+     */
+    private fun consumePendingUninstallMarker(gameRoot: File) {
+        val rt2Dir = runCatching { ModEnablement.rt2Dir(gameRoot) }.getOrNull() ?: return
+        val consumed = runCatching {
+            EratwStrictMode.allowUiDiskIo(StrictModeGuard.WHERE_COLD_START) {
+                PendingUninstallMarker.consume(rt2Dir) { dir, id -> ModManageUninstall.uninstall(dir, id) }
+            }
+        }.getOrNull()
+        if (consumed != null) {
+            Log.i(TAG, "待卸载标记已消费 pkg=${consumed.joinToString()}")
+            showPendingUninstallBanner(consumed)
+            return
+        }
+        // 没有标记 / 读取失败 / 卸载失败 / 清标记失败都到这一支：标记在盘上原样保留。
+        if (runCatching { PendingUninstallMarker.read(rt2Dir) }.getOrDefault(emptyList()).isNotEmpty()) {
+            Log.w(TAG, "待卸载标记未消费成功（原样保留，下次启动重试）")
+        }
+    }
+
+    /** 卸载完成后的正式提示（走既有壳层提示面，同「上次崩溃」横幅一副面板）。 */
+    private fun showPendingUninstallBanner(ids: List<String>) {
+        val copy = runCatching { CrashScreenCopy.of(UiPrefs.settingsLanguage(this)) }
+            .getOrDefault(CrashScreenCopy.ZH)
+        runCatching {
+            EratwShellDialog.show(
+                activity = this,
+                title = copy.uninstalledBannerTitle,
+                body = copy.fill(
+                    copy.uninstalledBannerBodyFormat,
+                    ids.joinToString(copy.thirdPartyPackageSeparator),
+                ),
+                positiveLabel = copy.bannerAck,
+            )
+        }.onFailure { Log.w(TAG, "卸载完成提示没能上屏（卸载本身已完成）", it) }
+    }
+
+    /**
+     * 失败屏主按钮「卸载相关附加内容并重新启动」（§4.4）：**失败屏不直接删盘** ——
+     * 当前会话刚出过事、装配产物可能还握在旧宿主手里，所以只把可卸载包写进
+     * `.pending-uninstall` 标记，交给下一次启动消费；内置载体只写 `.off` 停用标记
+     * （可恢复、不删数据）。标记写失败只记一条告警（这次卸载没排上，屏可重试），重启照走。
+     */
+    private fun failureThirdPartyUninstallAndRestart() {
+        val disposition = failureThirdPartyDisposition
+        val ids = disposition.uninstallIds
+        if (ids.isEmpty()) return
+        val rt2Dir = runCatching { ModEnablement.rt2Dir(storage.gameRoot()) }.getOrNull() ?: return
+        runCatching {
+            EratwStrictMode.allowUiDiskIo(StrictModeGuard.WHERE_COLD_START) {
+                if (!PendingUninstallMarker.write(rt2Dir, ids)) {
+                    Log.w(TAG, "待卸载标记没写成（本次重启不卸载，失败屏可重试）")
+                }
+                disposition.quarantineIds.forEach { id ->
+                    if (!ModEnablement.setEnabled(rt2Dir, id, false)) {
+                        Log.w(TAG, "停用标记没写成 pkg=$id")
+                    }
+                }
+            }
+        }.onFailure { Log.w(TAG, "第三方处置标记落盘失败（本次重启不卸载）", it) }
+        retriedAfterFailure = true
+        shell.failure = null
+        restartGame()
+    }
+
+    /**
+     * 失败屏次按钮「仅本次停用（保留数据）」与弱证据按钮「停用全部附加内容并重启」：
+     * 全部直接写 `.off` 停用标记（mod 装配面只读复用的既有真源，可随时在设置页恢复），
+     * 不删任何包文件 —— 卸载永远走标记 + 下次启动消费那条路。
+     */
+    private fun failureThirdPartyDisableAndRestart() {
+        val disposition = failureThirdPartyDisposition
+        val ids = if (disposition.weakDisableAll) {
+            disposition.disableAllIds
+        } else {
+            disposition.uninstallIds + disposition.quarantineIds
+        }
+        if (ids.isEmpty()) return
+        val rt2Dir = runCatching { ModEnablement.rt2Dir(storage.gameRoot()) }.getOrNull() ?: return
+        runCatching {
+            EratwStrictMode.allowUiDiskIo(StrictModeGuard.WHERE_COLD_START) {
+                ids.forEach { id ->
+                    if (!ModEnablement.setEnabled(rt2Dir, id, false)) {
+                        Log.w(TAG, "停用标记没写成 pkg=$id")
+                    }
+                }
+            }
+        }.onFailure { Log.w(TAG, "停用标记落盘失败（本次重启不停用）", it) }
         retriedAfterFailure = true
         shell.failure = null
         restartGame()
@@ -2334,9 +2582,16 @@ class MainActivity : ComponentActivity() {
         NativePluginWiring.methods(this, UiPrefs.settingsLanguage(this))
 
     private fun startGameOrDemo(storage: GameStorage) {
+        // CONTRACT-THIRDPARTY-FAULT §4.5：失败屏「卸载相关附加内容并重新启动」排下的一次性
+        // 待卸载标记，必须在构造 GameHost **之前**消费 —— 否则这一局的装配链会把玩家刚决定
+        // 卸掉的包再装回去。先卸载成功、再删标记；任一步失败标记保留、下次启动重试（幂等）。
+        consumePendingUninstallMarker(storage.gameRoot())
         // 这里是**每一次开局**的入口（首启 / 失败重试 / 兼容档重试 / 设置页重启全汇到这一处，
         // 由首次布局回调在 UI 线程上触发）。整段兜住：宿主构造、游戏根解析、首屏快照任何
         // 一步抛出，都该落到失败屏而不是把进程带走。
+        // 跳过开关是纯会话态（ShellUi KDoc：进游戏缺省关、不落盘）：局内重开/失败回标题后
+        // 重开都汇到本入口，必须在此复位，否则上一局开的自动快进会跨局保持（F-E-04）。
+        shell.skipping = false
         var candidate: GameHost? = null
         try {
             // NativePlugin 适配器表（PLUGIN-ASSEMBLY）：UI 线程这一拍把配置/凭据快照取好，
@@ -3950,9 +4205,25 @@ class MainActivity : ComponentActivity() {
         shell.chips = emptyList()
         shell.loading = false
         shell.failure = message
+        // 第三方处置判定（CONTRACT-THIRDPARTY-FAULT §4.4）：输入只有既有状态 —— 装配期
+        // 活性快照（GameHost 已写盘登记）+ 失败原文，经冻结入口归因；不新增任何对 mod
+        // 装配的探测。UI 线程这一发走冷启动既有豁免口（豁免表归另一 lane，本波不新增条目；
+        // 未命中表也只多一行日志，动作照做）。任何一步失败都折成「无归属」，失败屏回到
+        // 逐字不变的原状。
+        val thirdParty = runCatching {
+            EratwStrictMode.allowUiDiskIo(StrictModeGuard.WHERE_COLD_START) {
+                thirdPartyFailureDisposition(loadActivePackageSnapshot(filesDir), message)
+            }
+        }.getOrDefault(ThirdPartyFailureDisposition.NONE)
+        failureThirdPartyDisposition = thirdParty
         // 这一屏按哪一族讲，由宿主在写 `failure` 的那几处置位（判据见 [FailureScreenKind]）；
         // 只有「还没有会话」的一条路走到这里 —— 那是解包前的空间预检，本就属于产物族。
-        val screenKind = host?.lastFailureScreenKind ?: FailureScreenKind.ARTIFACT
+        // 第三方归因坐实时整屏换族（标题 / 说明 / 产物三行全不给）。
+        val screenKind = if (thirdParty.hasAttribution) {
+            FailureScreenKind.THIRD_PARTY
+        } else {
+            host?.lastFailureScreenKind ?: FailureScreenKind.ARTIFACT
+        }
         shell.failureKind = screenKind
         // 方案①：本次失败落出了报告才点亮「复制报告 / 分享报告」。
         shell.failureReportReady = host?.lastReportFile?.isFile == true
@@ -3969,6 +4240,10 @@ class MainActivity : ComponentActivity() {
             // 「上一局的内存还没释放」：本进程内重试解不开（那 184 MiB 是活对象），
             // 所以第一次上屏就给「重启应用」，不等玩家先白按一次重试。
             staleSession = host?.lastFailureWasStaleSession == true,
+            // 第三方族主 / 次按钮与弱证据按钮（判据在 thirdPartyFailureDisposition）。
+            canUninstallThirdParty = thirdParty.hasAttribution,
+            canDisableThirdParty = thirdParty.hasAttribution,
+            canDisableAllThirdParty = thirdParty.weakDisableAll,
         )
         // 这一次重试已经记账并上屏了：下一张屏要重新等一次「按过重试」才再算一圈。
         retriedAfterFailure = false
@@ -3977,6 +4252,9 @@ class MainActivity : ComponentActivity() {
         shell.failureCanExitApp = actions.canExitApp
         shell.failureExitIsRestart = actions.exitIsRestart
         shell.failureNote = actions.note
+        shell.failureCanUninstallThirdParty = actions.canUninstallThirdParty
+        shell.failureCanDisableThirdParty = actions.canDisableThirdParty
+        shell.failureCanDisableAllThirdParty = actions.canDisableAllThirdParty
         // 先释放再画（本刀的第 3 条口径）：失败后堆往往贴边，画屏这几笔分配（Compose 重组 +
         // 行缓冲快照）落在「上一局还占着图形/会话引用」的时候，就是压垮进程的最后一根。
         // 会话与映射已由宿主在发布 `failure` **之前**关掉（见 GameHost.loadAndRun 的 catch 与

@@ -51,7 +51,7 @@ class BaseArtifactCacheTest {
                 File(erbcDir, "program.meta").isFile,
         )
         val program = ProgramLoader.loadMapped(File(erbcDir, "program.erbc").toPath())
-        val metadata = BootMetadata.read(File(erbcDir, "program.meta").toPath())
+        val metadata = BootMetadata.read(File(erbcDir, "program.meta").toString())
         return Triple(program, metadata, erbcDir!!)
     }
 
@@ -135,3 +135,4 @@ class BaseArtifactCacheTest {
         )
     }
 }
+

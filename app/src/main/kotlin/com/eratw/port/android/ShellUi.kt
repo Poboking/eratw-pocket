@@ -115,27 +115,32 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import com.eratw.port.android.hybrid.HybridOverlaySlot
 import com.eratw.port.android.hybrid.HybridOverlayState
 import com.eratw.port.core.host.ConsoleOption
 import com.eratw.port.core.host.OptionOrigin
 import com.eratw.port.core.host.PALETTE_MIN_SWATCH_RUN
 import com.eratw.port.core.host.paletteSwatchMask
+import com.eratw.port.android.ui.design.ProvideShellTheme
 import com.eratw.port.android.ui.design.ShellButton
 import com.eratw.port.android.ui.design.ShellField
 import com.eratw.port.android.ui.design.ShellShape
 import com.eratw.port.android.ui.design.ShellSpace
+import com.eratw.port.android.ui.design.ShellTheme
+import com.eratw.port.android.ui.design.ShellThemeId
 import com.eratw.port.android.ui.design.ShellType
 import com.eratw.port.android.ui.design.ShellMotion
+import com.eratw.port.android.ui.design.shellThemeOf
 import com.eratw.port.android.portrait.PortraitShellContent
 import com.eratw.port.platform.input.ImeOwner
 import com.eratw.port.platform.input.InputBarState
 import com.eratw.port.render.canvas.CanvasConsoleView
 import com.eratw.port.render.input.MacroKeys
+import com.eratw.port.uicontract.ShellMacro
 import kotlinx.coroutines.delay
 import kotlin.math.cos
 import kotlin.math.sin
+import com.eratw.port.android.ui.ConsolePane
 import com.eratw.port.android.ui.EratwButtonRow
 import com.eratw.port.android.ui.EratwDialogCard
 import com.eratw.port.android.ui.EratwFilledButton
@@ -228,6 +233,14 @@ class ShellState {
      * `OutlinedTextField`），但提交按钮与 `onSubmit` 链保持不变。
      */
     var imeOwner: ImeOwner by mutableStateOf(ImeOwner.INPUT_BAR)
+
+    /**
+     * 壳层主题身份（设置页「主题」：CLASSIC / MODERN / TOUHOU，真源 `UiPrefs.shellTheme`）。
+     *
+     * 缺省 CLASSIC = 改造前外观；[MainActivity] 在 onCreate/onResume 把落盘档镜像进来，
+     * 回前台第一帧就换皮。[EratwTheme] 按 [com.eratw.port.android.ui.design.shellThemeOf] 取实例。
+     */
+    var themeId by mutableStateOf(ShellThemeId.CLASSIC)
 
     /** 右侧选项栏是否展开（设置旁螺旋图标控制，状态持久化到 `UiPrefs`）。 */
     var railVisible by mutableStateOf(true)
@@ -415,9 +428,6 @@ class ShellState {
  */
 internal fun dirtyExitNoticeVisible(loading: Boolean, failure: String?, report: java.io.File?): Boolean =
     !loading && failure == null && report?.isFile == true
-
-/** 一枚宏：`label` 显示在宏条上，`content` 是点下去要预填的文本（原版 F 键宏语义）。 */
-data class ShellMacro(val label: String, val content: String)
 
 /**
  * 右侧选项栏的一档几何：栏宽 + 按钮高 + 标题/角标字号。
@@ -1266,9 +1276,28 @@ private fun ContinueButton(metrics: RailMetrics, enabled: Boolean, onClick: () -
  * [EratwInk]，壳层里凡是没显式写颜色的控件也落在同一套墨色里。
  */
 @Composable
-fun EratwTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
+fun EratwTheme(
+    theme: ShellTheme = shellThemeOf(null),
+    content: @Composable () -> Unit,
+) {
+    ProvideShellTheme(theme) {
+        MaterialTheme(
+            colorScheme = shellColorScheme(theme),
+            content = content,
+        )
+    }
+}
+
+/**
+ * 主题令牌 → Material3 色板。
+ *
+ * 经典档照改造前的映射原样构造（与 [EratwInk] 逐位同源，零视觉回归，含 primaryContainer =
+ * [EratwInk.primaryButton] 这类不经令牌集的老角色）；其它档从 [ShellTheme.tokens] 的颜色槽派生，
+ * 让 Switch / TextField 这些没显式写色的控件也跟着换皮。
+ */
+private fun shellColorScheme(theme: ShellTheme) =
+    if (theme.id == ShellThemeId.CLASSIC) {
+        darkColorScheme(
             primary = EratwInk.accentMid(),
             onPrimary = EratwInk.text(),
             primaryContainer = EratwInk.primaryButton(),
@@ -1294,10 +1323,37 @@ fun EratwTheme(content: @Composable () -> Unit) {
             onErrorContainer = EratwInk.text(),
             inverseSurface = EratwInk.text(),
             inverseOnSurface = EratwInk.background(),
-        ),
-        content = content,
-    )
-}
+        )
+    } else {
+        val c = theme.tokens.colors
+        darkColorScheme(
+            primary = c.accent,
+            onPrimary = c.text,
+            primaryContainer = c.accentText,
+            onPrimaryContainer = c.text,
+            secondary = c.accent,
+            onSecondary = c.surface,
+            background = c.surface,
+            onBackground = c.text,
+            surface = c.surface,
+            onSurface = c.text,
+            surfaceVariant = c.surfaceAlt,
+            onSurfaceVariant = c.textDim,
+            surfaceContainerLowest = c.surfaceAlt,
+            surfaceContainerLow = c.surfaceAlt,
+            surfaceContainer = c.surface,
+            surfaceContainerHigh = c.raised,
+            surfaceContainerHighest = c.raised,
+            outline = c.border,
+            outlineVariant = c.textMuted,
+            error = c.danger,
+            onError = c.surface,
+            errorContainer = c.danger,
+            onErrorContainer = c.text,
+            inverseSurface = c.text,
+            inverseOnSurface = c.surface,
+        )
+    }
 
 /**
  * [ImeOwner.TAKEOVER] 时输入条是否还允许建文本框节点。
@@ -1465,10 +1521,9 @@ fun EratwShell(
                     // 包画布这一块，输入条/抽屉都在外层公共段，覆盖层不会挡住它们；装配口径
                     // （尺寸 / 关态短路）唯一真值源是 HybridOverlaySlot，壳层不再自己判 enabled。
                     Box(modifier = Modifier.fillMaxSize()) {
-                        AndroidView(
-                            factory = { consoleView },
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                        // 画面槽的唯一嵌入点（见 [ConsolePane]）：控制台外包一层真父容器，
+                        // wgpu 后端的 SurfaceView 才有可叠放/可布局的下层位置。
+                        ConsolePane(consoleView, Modifier.fillMaxSize())
                         HybridOverlaySlot(
                             state = hybridOverlayState,
                             onHybridSubmit = onHybridSubmit,

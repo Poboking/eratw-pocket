@@ -267,8 +267,8 @@ class ModSessionTeardownInventoryTest {
             modSession.shutdown()
 
             assertTrue("services：按包 revoke 后无任何已发布类型", host.services.publishedTypes().isEmpty())
-            assertNull("services：按接口类型查找 ⇒ null", host.services.find(String::class.java))
-            assertTrue("services：owner 表已清空", host.services.owners(String::class.java).isEmpty())
+            assertNull("services：按接口类型查找 ⇒ null", host.services.find(String::class))
+            assertTrue("services：owner 表已清空", host.services.owners(String::class).isEmpty())
             assertTrue("strings：按包 clear 后整体空", host.strings.isEmpty())
             assertEquals("strings：包计数归零", 0, host.strings.packageCount())
             assertFalse("strings：已声明键不可再解析（has=false）", host.strings.has(GOOD_PKG, PROBE_STRING_KEY))
@@ -325,7 +325,7 @@ class ModSessionTeardownInventoryTest {
                 EventResult.CONTINUE
             }
             context.strings.declare(PROBE_STRING_KEY, "你好", "hello", "こんにちは")
-            context.services.publish(String::class.java, "probe-service", context.packageId)
+            context.services.publish(String::class, "probe-service", context.packageId)
         }
 
         override fun onEnable() = Unit
@@ -488,3 +488,4 @@ class ModSessionTeardownInventoryTest {
         private val EXPECTED_SLOTS: Set<String> = ASSERTED_SLOTS.keys + ALLOWLIST.keys
     }
 }
+

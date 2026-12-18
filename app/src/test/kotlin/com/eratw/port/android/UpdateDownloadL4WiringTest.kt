@@ -42,8 +42,8 @@ class UpdateDownloadL4WiringTest {
     /** himera-runtime 侧的代码行（逐跳 HTTPS 闸 / 原子落盘原语的唯一实现都在这里）。 */
     private fun runtimeCodeLines(relative: String): String {
         val candidates = listOf(
-            File(moduleRoot(), "../himera-runtime/src/main/kotlin/$relative"),
-            File("himera-runtime/src/main/kotlin/$relative"),
+            File(moduleRoot(), "../mod-runtime/src/main/kotlin/$relative"),
+            File("mod-runtime/src/main/kotlin/$relative"),
         )
         val file = candidates.firstOrNull { it.isFile }
             ?: error("找不到 himera-runtime 源：$relative")

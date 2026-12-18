@@ -5,6 +5,7 @@ import com.eratw.port.core.code.SymbolCatalog
 import com.eratw.port.core.loader.ModPatchLoader
 import com.eratw.port.core.mod.CompiledModule
 import com.eratw.port.core.mod.ErbModuleContainer
+import com.eratw.port.core.mod.ErbResourceIndex
 import com.eratw.port.core.mod.ModChainAssembler
 import com.eratw.port.core.mod.ModChainTrace
 import com.eratw.port.core.mod.ModChainRuntimePlan
@@ -92,11 +93,16 @@ data class ModChainAssemblyOutcome(
     /** `ModChainAssembler` 第五步链接产物的 `LinkedProgram.catalog` 原样引用。 */
     val catalog: SymbolCatalog,
     /**
-     * EMBED v2 装配接线：各 `.erbm` 容器的解码产物（[ErbModuleContainer.ErbModule]，含 v2
-     * 内嵌资源索引；v1 / v2 无段 = resources null）。只随生产入口 [ModChainAssembly.assembleWithCatalog]
-     * 携带；[assemble] 的既有返回形状不带它（既有调用点零改动）。
+     * EMBED v2 装配接线：各 `.erbm` 容器的**资源面**（packageId + 资源索引；v1 / v2 无段 =
+     * resources null）。只随生产入口 [ModChainAssembly.assembleWithCatalog] 携带；
+     * [assemble] 的既有返回形状不带它（既有调用点零改动）。
+     *
+     * 只留资源面（2026-12-13）：原先直接交 [ErbModuleContainer.ErbModule] 列表，可它在链接
+     * 之后只剩 `packageId` 与 `resources` 还被消费，`program / functions / signatures`
+     * 已是链接产物里的重复副本 —— 那份副本会随会话槽整局常驻（报告 0x2026-12-12 的
+     * 「物化后即弃」同族）。
      */
-    val embeddedModules: List<ErbModuleContainer.ErbModule> = emptyList(),
+    val embeddedModules: List<EmbeddedResourceModule> = emptyList(),
     /**
      * 链是否「无声明面」：所有 descriptor 的声明域全空、且运行期计划不带变量维度。
      *
@@ -124,11 +130,20 @@ data class ModChainAssemblyOutcome(
 
 /**
  * [MOD_EMBEDDED_MODULES_SLOT] 槽的**载荷类型**（EMBED v2 装配接线）：装配链 decode 出的
- * 内嵌资源模块集。刻意用命名载体而不是裸 `List<ErbModule>` —— RuntimeAux 槽「一旦创建即
- * 固定类型」，命名类比擦除后只剩 `List` 的裸泛型在类型闸上更准，也让槽的读写两端有单一
- * 具名形状（读写同形，看一处即懂）。
+ * 内嵌模块的**资源面**。刻意用命名载体而不是裸 `List<…>` —— RuntimeAux 槽「一旦创建即
+ * 固定类型」，命名类让槽的读写两端有单一具名形状（读写同形，看一处即懂）。
+ *
+ * 为什么不是整只 `ErbModule`（2026-12-13 改）：槽的生命周期是**整个会话**，而模块的
+ * `program / functions / signatures` 在链接后已并进链接产物；只留 resource 面，
+ * 大包就不会在会话里多挂一份重复字节码与签名表。
  */
-class ModEmbeddedModules(val modules: List<ErbModuleContainer.ErbModule>)
+class EmbeddedResourceModule(
+    val packageId: String,
+    val resources: ErbResourceIndex?,
+)
+
+/** 槽载荷：资源面模块集（见 [EmbeddedResourceModule] 的类头）。 */
+class ModEmbeddedModules(val modules: List<EmbeddedResourceModule>)
 
 /**
  * RT2 G 车第一批（P1-5）落下的 ERB Mod 代码载体装配缝，G2 波（余量一）在此接成**真装配**。
@@ -414,7 +429,7 @@ object ModChainAssembly {
         return ModChainAssemblyOutcome(
             plan = plan,
             catalog = linked.catalog,
-            embeddedModules = compiled.map { it.second },
+            embeddedModules = compiled.map { EmbeddedResourceModule(it.second.packageId, it.second.resources) },
             declarationFree = isDeclarationFree(chain.descriptors, plan),
         )
     }

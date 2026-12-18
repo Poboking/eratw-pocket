@@ -5,6 +5,10 @@ import android.content.SharedPreferences
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import com.eratw.port.android.render.WgpuFallbackReason
+import com.eratw.port.android.render.WgpuFallbackRecord
+import com.eratw.port.android.ui.design.ShellThemeId
+import com.eratw.port.android.ui.design.shellThemeIdOf
 import com.eratw.port.core.host.ConsoleOption
 import com.eratw.port.core.lexer.LangVariant
 import com.eratw.port.core.update.DataArtifactKind
@@ -379,8 +383,20 @@ object UiPrefs {
     /** 设置页显示语言（中/英/日）；只作用于设置页，与游戏界面无关。 */
     private const val KEY_SETTINGS_LANGUAGE = "settings_language"
 
+    /** 壳层主题（CLASSIC/MODERN/TOUHOU）；缺省 CLASSIC，坏值回落 CLASSIC。 */
+    internal const val KEY_SHELL_THEME = "shell_theme"
+
     /** 灰度分桶 bucket（0..99）：首次生成后持久化，同一设备对所有版本稳定。 */
     private const val KEY_ROLLOUT_BUCKET = "rollout_bucket"
+
+    /**
+     * wgpu 后端降级记录（CONTRACT-CONVERGE-S4 §2 P4-4）：`<versionCode>|<reason>`。
+     *
+     * 同 versionCode 内粘滞（下次冷启不再建 wgpu 渲染器）；versionCode 升级后由
+     * `MainActivity.installWgpuPresenter` 清掉并允许重试一次。**不是玩家设置**，
+     * 属运行态键（[KEEP_ON_RESET]），恢复默认不得把它抹掉 —— 否则一重置就又拿玩家试错。
+     */
+    const val KEY_WGPU_FALLBACK: String = "wgpu_fallback"
 
     /** 「仅 Wi-Fi 下载」偏好（U5 P2-10）：**缺省 false** = 保持现状（蜂窝仍走二次确认）。 */
     private const val KEY_WIFI_ONLY_DOWNLOAD = "update_wifi_only"
@@ -1276,6 +1292,46 @@ object UiPrefs {
         editor.apply()
     }
 
+    /**
+     * wgpu 降级记录（CONTRACT-CONVERGE-S4 P4-4）：无记录 = 从没降级过（返回 null）。
+     *
+     * 只给装配期（`MainActivity.installWgpuPresenter`）读一次；玩家面不展示、不提供清除口
+     * —— 唯一的清除路是 versionCode 升级（回退包/新包），这正是「不依赖远程开关」的落点。
+     */
+    fun wgpuFallback(context: Context): WgpuFallbackRecord? = readWgpuFallback(prefs(context))
+
+    /** 降级当场落盘（versionCode + reason）；此后同 versionCode 内冷启直接走 Canvas。 */
+    fun setWgpuFallback(context: Context, record: WgpuFallbackRecord) =
+        writeWgpuFallback(prefs(context), record)
+
+    /** 清降级记录：只由「versionCode 已升级」这一条路调用。 */
+    fun clearWgpuFallback(context: Context) = clearWgpuFallback(prefs(context))
+
+    /** 纯 JVM 可注入层：解码 `<versionCode>|<reason>`；坏值（段数不对/非正/枚举不认识）整条作废。 */
+    internal fun readWgpuFallback(sp: SharedPreferences): WgpuFallbackRecord? {
+        val parts = sp.getString(KEY_WGPU_FALLBACK, null)?.split('|')
+        if (parts == null || parts.size != 2) return null
+        val version = parts[0].toLongOrNull()
+        val reason = WgpuFallbackReason.entries.firstOrNull { it.name == parts[1] }
+        return if (version != null && version > 0L && reason != null) {
+            WgpuFallbackRecord(version, reason)
+        } else {
+            null
+        }
+    }
+
+    /** 纯 JVM 可注入层：写降级记录（一次成批落盘）。 */
+    internal fun writeWgpuFallback(sp: SharedPreferences, record: WgpuFallbackRecord) {
+        sp.edit()
+            .putString(KEY_WGPU_FALLBACK, "${record.versionCode}|${record.reason.name}")
+            .apply()
+    }
+
+    /** 纯 JVM 可注入层：摘降级记录（versionCode 升级后的重置口）。 */
+    internal fun clearWgpuFallback(sp: SharedPreferences) {
+        sp.edit().remove(KEY_WGPU_FALLBACK).apply()
+    }
+
     /** 列数 → 档位名；不认识的值按缺省档显示（与 [fontColumns] 的回落一致）。 */
     fun fontColumnsLabel(columns: Int): String =
         FONT_COLUMN_OPTIONS.firstOrNull { it.columns == columns }?.label
@@ -1293,6 +1349,26 @@ object UiPrefs {
     /** 写设置页显示语言（随改随存）。 */
     fun setSettingsLanguage(context: Context, language: SettingsLanguage) {
         prefs(context).edit().putString(KEY_SETTINGS_LANGUAGE, language.stored).apply()
+    }
+
+    /**
+     * 壳层主题（玩家可选 CLASSIC/MODERN/TOUHOU）：
+     * 缺省 [ShellThemeId.CLASSIC]，存的值不认识（老版本 / 手工改 XML）时回落 CLASSIC，不抛。
+     */
+    internal fun readShellTheme(sp: SharedPreferences): ShellThemeId =
+        shellThemeIdOf(sp.getString(KEY_SHELL_THEME, null)) ?: ShellThemeId.CLASSIC
+
+    /** 写壳层主题（随改随存；值与 [ShellThemeId.name] 同名）。 */
+    internal fun writeShellTheme(sp: SharedPreferences, id: ShellThemeId) {
+        sp.edit().putString(KEY_SHELL_THEME, id.name).apply()
+    }
+
+    /** 读壳层主题（缺省 / 坏值回落 [ShellThemeId.CLASSIC]）。 */
+    fun shellTheme(context: Context): ShellThemeId = readShellTheme(prefs(context))
+
+    /** 写壳层主题（设置页切换时立即落盘，回主界面 onResume 生效）。 */
+    fun setShellTheme(context: Context, id: ShellThemeId) {
+        writeShellTheme(prefs(context), id)
     }
 
     // ==================================================================
@@ -1409,7 +1485,7 @@ object UiPrefs {
     }
 
     // ==================================================================
-    // 竖屏三区壳（契约 CONTRACT-PORTRAIT §2 PORTRAIT-P1；设计稿 docs/archive/
+    // 竖屏三区壳（契约 CONTRACT-PORTRAIT §2 PORTRAIT-P1；设计稿 docs/
     // 竖屏布局设计稿.md §7 持久化键表 + §5.2 档位表。**只新增**，上面任何既有键不动。）
     // 读写口径与既有键完全一致：现读现用、apply() 落盘、坏值回落缺省。
     // ==================================================================
@@ -1558,6 +1634,10 @@ object UiPrefs {
     private const val KEY_UPDATE_FAILED_SHA256 = "update_failed_sha256"
     private const val KEY_UPDATE_FAILED_KIND = "update_failed_kind"
     private const val KEY_UPDATE_FAILED_ASSETS_VERSION = "update_failed_assets_version"
+    /** mod 补丁通道专有（可选键）：清单条目包 ID；非 ModPatch 通道不写。 */
+    private const val KEY_UPDATE_FAILED_MOD_PKG = "update_failed_mod_pkg"
+    /** mod 补丁通道专有（可选键）：清单条目单调修复序号。 */
+    private const val KEY_UPDATE_FAILED_MOD_VERSION = "update_failed_mod_version"
 
     /**
      * 读失败单（以 SharedPreferences 为参、不走 [prefs]：纯 JVM 可注入测试桩，与竖屏键同形）。
@@ -1580,7 +1660,18 @@ object UiPrefs {
         val kind = UpdateDownloadKind.entries.firstOrNull { it.name == kindStored } ?: return null
         if (name.isBlank() || size <= 0L) return null
         if (!UpdatePolicy.isArtifactFileName(name)) return null
-        return FailedDownloadRecord(name, size, sha, kind, assetsVersion)
+        val modPkg = sp.getString(KEY_UPDATE_FAILED_MOD_PKG, null)
+        val modVersion = sp.getLong(KEY_UPDATE_FAILED_MOD_VERSION, 0L)
+        // ModPatch 通道缺包 ID/版本号同样整单作废（与意图还原 [UpdateDownloadService.modPatchEntry]
+        // 同口径）：不允许带着缺条目的残单重试，走到应用端再被跳过。
+        if (kind == UpdateDownloadKind.ModPatch &&
+            (modPkg.isNullOrBlank() || modVersion <= 0L || !ModEnablement.isValidPackageId(modPkg))
+        ) return null
+        return FailedDownloadRecord(
+            name, size, sha, kind, assetsVersion,
+            modPackageId = modPkg,
+            modPatchVersion = modVersion,
+        )
     }
 
     /** 写失败单（五个键一次成批落盘，不留半张）。 */
@@ -1591,6 +1682,8 @@ object UiPrefs {
             .putString(KEY_UPDATE_FAILED_SHA256, record.sha256Hex)
             .putString(KEY_UPDATE_FAILED_KIND, record.kind.name)
             .putLong(KEY_UPDATE_FAILED_ASSETS_VERSION, record.assetsVersion)
+            .putString(KEY_UPDATE_FAILED_MOD_PKG, record.modPackageId)
+            .putLong(KEY_UPDATE_FAILED_MOD_VERSION, record.modPatchVersion)
             .apply()
     }
 
@@ -1602,6 +1695,8 @@ object UiPrefs {
             .remove(KEY_UPDATE_FAILED_SHA256)
             .remove(KEY_UPDATE_FAILED_KIND)
             .remove(KEY_UPDATE_FAILED_ASSETS_VERSION)
+            .remove(KEY_UPDATE_FAILED_MOD_PKG)
+            .remove(KEY_UPDATE_FAILED_MOD_VERSION)
             .apply()
     }
 
@@ -1784,6 +1879,9 @@ object UiPrefs {
     private val KEEP_ON_RESET = setOf(
         KEY_ROLLOUT_BUCKET,
         KEY_MIRROR_HEALTH,
+        // wgpu 降级记录（CONVERGE-S4 P4-4）同样是运行态而非设置：「全部重置」不该把玩家
+        // 踹回已经判死的 wgpu 路径，否则每次重置都等于重放一次黑屏。
+        KEY_WGPU_FALLBACK,
         KEY_UPDATE_FAILED_FILE_NAME,
         KEY_UPDATE_FAILED_SIZE_BYTES,
         KEY_UPDATE_FAILED_SHA256,
@@ -1979,6 +2077,10 @@ data class FailedDownloadRecord(
     val sha256Hex: String,
     val kind: UpdateDownloadKind,
     val assetsVersion: Long,
+    /** mod 补丁通道专有：清单条目包 ID；其余通道恒 null。 */
+    val modPackageId: String? = null,
+    /** mod 补丁通道专有：清单条目单调修复序号；其余通道恒 0。 */
+    val modPatchVersion: Long = 0L,
 )
 
 /**
@@ -2037,5 +2139,4 @@ private object ModPackageOrderStore {
     /** 构造期用：读原始串 → 归一列表（prefs 由 UiPrefs 在 UI 线程取好传入）。 */
     fun list(sp: SharedPreferences): List<String> = parse(read(sp))
 }
-
 

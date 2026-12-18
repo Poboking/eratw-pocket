@@ -33,7 +33,7 @@ import com.eratw.port.android.railRowsOf
 import com.eratw.port.core.host.ConsoleOption
 
 /**
- * 竖屏三区壳的**底部指令盘**（设计稿 `docs/archive/竖屏布局设计稿.md` §4.3 是唯一规格）。
+ * 竖屏三区壳的**底部指令盘**（设计稿 `docs/竖屏布局设计稿.md` §4.3 是唯一规格）。
  *
  * 数据源铁律（§0-4）：按钮唯一来源 = `GameHost.currentOptions()` 快照（壳层侧是
  * `ShellState.chips`，250ms 扫描已是现状），分组复用 `railRowsOf` 按**游戏显示行**分行。

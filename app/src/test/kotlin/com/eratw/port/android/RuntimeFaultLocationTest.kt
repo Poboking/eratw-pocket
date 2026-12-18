@@ -160,7 +160,7 @@ class RuntimeFaultLocationTest {
     @Test
     fun `裸异常穿出VM边界后抛点帧在场且带函数名与零基行`() {
         val rt = buildRuntime(bareEscapeScript)
-        val e = bareEscape(rt)
+        val e: Throwable = bareEscape(rt)
         assertTrue("A2 钉桩的逃逸形态：裸异常不许折成 CodeEE", e !is CodeEE)
 
         val frames = rt.erbFrameStack()
@@ -172,7 +172,7 @@ class RuntimeFaultLocationTest {
     @Test
     fun `裸异常红字头后缀含函数名与物理行`() {
         val rt = buildRuntime(bareEscapeScript)
-        val e = bareEscape(rt)
+        val e: Throwable = bareEscape(rt)
         val suffix = bareFaultLocationSuffix(rt.erbFrameStack().firstOrNull(), ShellFailureCopy.ZH)
 
         // 头串 = 类型 + 消息 + 位置后缀：接线后裸异常红字头真的带上脚本位置。
@@ -255,3 +255,4 @@ class RuntimeFaultLocationTest {
         }
     }
 }
+

@@ -36,7 +36,7 @@ import com.eratw.port.android.UiPrefs
 import java.util.Locale
 
 /**
- * 竖屏顶部状态 HUD（设计稿 `docs/archive/竖屏布局设计稿.md` §4.1 + §3.6.1，后者是
+ * 竖屏顶部状态 HUD（设计稿 `docs/竖屏布局设计稿.md` §4.1 + §3.6.1，后者是
  * G2/G3 统一 HUD 的**唯一规格**）。
  *
  * **单一渲染入口**（§0-16）：四形态都从 [PortraitHud] 进——G0/G1 走徽章级分支，

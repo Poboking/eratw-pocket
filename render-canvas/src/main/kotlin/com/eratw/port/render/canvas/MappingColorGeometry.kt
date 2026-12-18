@@ -4,9 +4,11 @@ import com.eratw.port.render.displaylist.DrawCmd
 import com.eratw.port.render.displaylist.InlineGraphic
 import com.eratw.port.render.view.GraphicGeometry
 import com.eratw.port.render.view.ImageFrame
+import com.eratw.port.render.view.ShapePositionShift
 
 /**
- * `Config.DrawingParam_ShapePositionShift` 的**唯一算式**（W6-H6 换代刀的落点）。
+ * `Config.DrawingParam_ShapePositionShift` 的**唯一算式**：`ShapePositionShift.of(fontPixelSize)`
+ * （算式在 `:render` commonMain，Android/桌面共用）。
  *
  * 原版：`shift = Math.Max(2, FontSize / 6)`（spec: `Config.cs:461-466`；WINAPI 分支置 0，
  * 移植侧只有 TEXTRENDERER 语义，不搬那一支）。**字号换代它必须跟着换代**：
@@ -14,11 +16,6 @@ import com.eratw.port.render.view.ImageFrame
  * 否则字号（配置的 `FONT SIZE` 或被列数守护压小）换代后 shift 停留在旧字号
  * （真机 36px 档停留在 18px 档的 3px，绘制/取色同时偏 3px）。
  */
-object ShapePositionShift {
-
-    /** 生效字号（像素）→ 形状位移量。`CanvasConsoleView.shapeShiftPx` 的构造期与换代都走这里。 */
-    fun of(fontPixelSize: Int): Int = (fontPixelSize / 6).coerceAtLeast(2)
-}
 
 /**
  * 图形段（内联图 / 色块）的**横原点和取色本地坐标**算式，绘制侧与取色侧共用（W6-H6 横向刀）。

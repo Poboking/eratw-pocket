@@ -20,6 +20,9 @@ import com.eratw.port.core.patch.DeclarationSnapshot
 import com.eratw.port.core.patch.ManifestCodec
 import com.eratw.port.core.proc.FuncMeta
 import com.eratw.port.core.proc.GameSession
+import com.eratw.port.core.proc.SessionIdentity
+import com.eratw.port.core.proc.SessionRuntime
+import com.eratw.port.core.proc.SessionUi
 import com.eratw.port.core.rand.Sfmt19937
 import com.eratw.port.core.save.FileSystemOps
 import com.eratw.port.core.save.RootedSaveFileIo
@@ -97,9 +100,13 @@ class ModRandomSaveRoundTripE2ETest {
 
     /** store 只从真会话拿（硬闸）：与 `GameHost` 的 `fresh.store` 同一构造口径。 */
     private fun newSession(root: Path): GameSession = GameSession(
-        gameRoot = root,
-        program = baseProgram(),
-        metadata = BootMetadata(functions = baseMetas),
+        sessionIdentity = SessionIdentity(
+            gameRoot = root,
+            program = baseProgram(),
+            metadata = BootMetadata(functions = baseMetas),
+        ),
+        sessionRuntime = SessionRuntime(),
+        sessionUi = SessionUi(),
     )
 
     private fun tempGameRoot(): Path {

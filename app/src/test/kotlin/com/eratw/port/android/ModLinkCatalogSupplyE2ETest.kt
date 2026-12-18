@@ -159,7 +159,7 @@ class ModLinkCatalogSupplyE2ETest {
             outcome.installCatalogSlot(store)
         }
 
-        val consoleHost = ConsoleBuiltinHost(root.toPath(), audioStore = store)
+        val consoleHost = ConsoleBuiltinHost(root.toString(), audioStore = store)
         val session: ModRuntimeSession? = ModRuntimeAssembly.attach(
             gameRoot = root,
             store = store,
@@ -271,7 +271,7 @@ class ModLinkCatalogSupplyE2ETest {
         val outcome = checkNotNull(ModChainAssembly.assembleWithCatalog(inputs(root)))
         val logs = mutableListOf<String>()
         val store = VariableStore()
-        val consoleHost = ConsoleBuiltinHost(root.toPath(), audioStore = store)
+        val consoleHost = ConsoleBuiltinHost(root.toString(), audioStore = store)
         outcome.installCatalogSlot(store)
         val session = ModRuntimeAssembly.attach(
             gameRoot = root,
@@ -295,3 +295,4 @@ class ModLinkCatalogSupplyE2ETest {
         )
     }
 }
+

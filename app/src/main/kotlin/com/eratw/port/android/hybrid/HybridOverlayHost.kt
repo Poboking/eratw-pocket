@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.IntOffset
 import com.eratw.port.android.ui.design.ClassicShellTheme
 import com.eratw.port.android.ui.design.ProvidePilotSkin
 import com.eratw.port.android.ui.design.ShellTheme
+import com.eratw.port.android.ui.design.currentShellTheme
 import com.eratw.port.android.ui.design.pilotScopedTheme
 import com.eratw.port.android.ui.design.ShellThemeId
 import com.eratw.port.android.ui.design.shellThemeOf
@@ -39,7 +40,8 @@ import kotlin.math.roundToInt
  * @param state 本帧覆盖层状态（关态自带短路；作者声明的主题身份也在这份状态里）
  * @param onHybridSubmit 覆盖层按钮/输入提交回调（门禁收口在 HybridOverlaySubmitter）
  * @param theme 覆盖层使用的主题；**null = 跟随本帧声明**（[HybridOverlayState.themeId]），
- *   声明也没有/声明无效时落经典档，与改造前逐像素一致。显式传入仍然优先（预览与试点用）。
+ *   声明也没有时跟随壳层当前主题（[currentShellTheme]，即玩家设置页所选），壳层也没提供时落
+ *   经典档，与改造前逐像素一致。显式传入仍然优先（预览与试点用）。
  */
 @Composable
 fun HybridOverlaySlot(
@@ -51,23 +53,27 @@ fun HybridOverlaySlot(
         state = state,
         onHybridSubmit = onHybridSubmit,
         modifier = Modifier.fillMaxSize(),
-        theme = overlayThemeOf(theme, state.themeId),
+        theme = overlayThemeOf(theme, state.themeId, currentShellTheme()),
     )
 }
 
 /**
- * 覆盖层最终主题：显式给的主题优先，其次作者声明身份，最后经典档。
+ * 覆盖层最终主题：显式给的主题优先，其次作者声明身份，最后壳层当前主题（缺省经典档）。
  *
  * 抽成纯函数是为了让「声明 → 身份 → 实例」的最后一步回落能被单测逐态钉住，而不是埋在
- * Composable 体里只能靠读源码断言；null/未知身份的回落已经收口在 [shellThemeOf] 一处，
+ * Composable 体里只能靠读源码断言；身份到实例的映射收口在 [shellThemeOf] 一处，
  * 这里只表达优先级，不再写第二份回落。
  *
  * @param declared 调用方显式指定的主题（null = 不指定）
  * @param themeId 本帧作者声明的身份（[HybridOverlayState.themeId]，null = 没声明）
+ * @param shell 壳层当前主题（玩家设置页所选，缺省经典档）
  * @return 生效主题（永不为 null）
  */
-internal fun overlayThemeOf(declared: ShellTheme?, themeId: ShellThemeId?): ShellTheme =
-    declared ?: shellThemeOf(themeId)
+internal fun overlayThemeOf(
+    declared: ShellTheme?,
+    themeId: ShellThemeId?,
+    shell: ShellTheme = ClassicShellTheme,
+): ShellTheme = declared ?: if (themeId != null) shellThemeOf(themeId) else shell
 
 /**
  * 混合覆盖层宿主（HYBRID-UI-1）：把 [HybridOverlayState] 里的片段按坐标桥精确叠到控制台上。
@@ -100,7 +106,7 @@ private fun HybridOverlayHost(
     state: HybridOverlayState,
     onHybridSubmit: (String) -> Unit,
     modifier: Modifier = Modifier,
-    theme: ShellTheme = ClassicShellTheme,
+    theme: ShellTheme = currentShellTheme(),
 ) {
     // 关态零节点：这条 return 必须留在 [ProvidePilotSkin] **之前** —— 主题节点也算一个 Compose
     // 节点，挪到里面就等于关态也建了一棵（与上面「关态零成本」的 KDoc 直接矛盾）。

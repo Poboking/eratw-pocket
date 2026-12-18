@@ -19,12 +19,12 @@ import java.util.Locale
  * 1. 屏指纹为 null（宿主还没接线）⇒ **一律不重排**。宁可不换皮，也不在不知道这是哪张屏的情况下
  *    擅自重排版式 —— 那正是像素基线最容易崩的地方；
  * 2. 屏指纹命中 [PilotSkin.screens] 且主题是 [ShellThemeId.MODERN] ⇒ 重排，并保留下发的主题；
- * 3. 其它屏 ⇒ 主题**回落经典档**且不重排。「回落」是抑制而不是丢弃：子树里读 [currentShellTokens]
- *    的件仍拿到 [DefaultShellTokenSet] 那套值，与 mod 没声明主题时逐位相同。
+ * 3. 其它屏 ⇒ **只有现代档**回落经典档且不重排；经典档原样透传，TOUHOU（玩家设置页可选）在全部
+ *    屏透传换皮。现代档的「回落」是抑制而不是丢弃：子树里读 [currentShellTokens] 的件拿到
+ *    [DefaultShellTokenSet] 那套值，与 mod 没声明主题时逐位相同。
  *
  * ## 为什么屏名闭集放在设计系统里
- * 试点屏清单是**渲染侧的知识**（哪些原版函数名算试点），不是文案、也不是玩家设置：它不随语言变，
- * 也不该出现在设置页（主题只来自 mod 包声明，2026-12-02 主人裁定）。闭集与归一都收在 [PilotSkin]
+ * 试点屏清单是**渲染侧的知识**（哪些原版函数名算试点），不是文案；闭集与归一都收在 [PilotSkin]
  * 一处，将来加第二张试点屏只改这里。
  *
  * ## 与宿主的接线点
@@ -120,7 +120,8 @@ fun currentPilotSkin(): PilotSkinScope = LocalPilotSkin.current
 fun pilotSkinActive(): Boolean = currentPilotSkin().active
 
 /**
- * 按屏指纹决定这一屏该用哪套主题：试点屏给原主题，其它屏**回落经典档**。
+ * 按屏指纹决定这一屏该用哪套主题：试点屏给原主题；非试点屏只抑制 [ShellThemeId.MODERN]（回落
+ * 经典档），CLASSIC 原样透传，TOUHOU 是玩家选的整体换皮、在全部屏透传。
  *
  * 纯函数（不读组合链），验收用例直接打表：这是「作用域抑制」里能被单测钉死的那一半，另一半
  * 是 [pilotSkinActivates] 的布尔判据。
@@ -130,7 +131,7 @@ fun pilotSkinActive(): Boolean = currentPilotSkin().active
  * @return 该屏实际生效的主题
  */
 fun pilotScopedTheme(screenKey: String?, theme: ShellTheme): ShellTheme =
-    if (PilotSkin.isPilotScreen(screenKey)) theme else ClassicShellTheme
+    if (theme.id == ShellThemeId.MODERN && !PilotSkin.isPilotScreen(screenKey)) ClassicShellTheme else theme
 
 /**
  * 该屏是否启用整屏重排（纯函数版，语义与 [PilotSkinScope.active] 逐位一致）。

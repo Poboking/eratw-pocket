@@ -106,7 +106,7 @@ object ProductionBaseCompileContextSource : BaseCompileContextSource {
             longCount = program.constantCount,
             exprCount = program.exprCount,
         )
-        val metadata = borrowed?.second ?: BootMetadata.read(metaFile.toPath())
+        val metadata = borrowed?.second ?: BootMetadata.read(metaFile.absolutePath)
         return BaseCompileContext(
             metadata,
             counts,

@@ -272,7 +272,7 @@ class PortraitDisplayChangeTest {
         )
         // 2026-11-29 改钉（依据见本类「ControlCard 只收成组项」的 KDoc）：旧断言逐字要
         // `checked= portraitMode` / `onCheckedChange = onPortraitMode` 这对**扁平形参名**
-        // （旧语义出处：`docs/agent/archive-20261128/DELIVERY-RT2-PORTRAIT-SETTINGS.md:67`）。
+        // （旧语义出处：`docs-20261128/DELIVERY-RT2-PORTRAIT-SETTINGS.md:67`）。
         // 方向开关的语义一条没变——仍是一颗 `portraitMode` 开关、仍只写 `setPortraitMode` 一个键——
         // 变的是「值 + 写点」成对收进 `SwitchUi`。所以钉子跟着移到成组的两端，语义判据不放松：
         // 下面第三条仍然钉死「只写 portraitMode 一个键、不复活 follow 三态」。

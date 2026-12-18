@@ -118,7 +118,7 @@ abstract class StageGameAssetsTask : DefaultTask() {
     abstract val erbccVersionSource: RegularFileProperty
 
     /**
-     * 编译器源码树输入面：core-vm/src/main/kotlin 整树。PK-3 起新鲜度判据改读 Rust manifest.txt，
+     * 编译器源码树输入面：core-vm KMP commonMain + jvmMain 整树。PK-3 起新鲜度判据改读 Rust manifest.txt，
      * 这里保留为保守增量指纹（改编译器实现后让 staging 重跑、闸重新现读 manifest）；只登记输入
      * 指纹（不是跨项目 dependsOn，不触发编译）。
      */
@@ -240,6 +240,20 @@ abstract class StageGameAssetsTask : DefaultTask() {
     @get:Internal
     abstract val noCompressSuffixes: ListProperty<String>
 
+    /**
+     * 命令行是否显式请求 release 打包（`assembleRelease` / `bundleRelease` / `packageRelease`，
+     * 含带 flavor 后缀的 `assembleFooRelease` 等）。只看 `startParameter.taskNames`：官方唯一
+     * 入口 `pack_daily.sh → pack_release.py` 不转发 `-PeratwAllowStaleErbc`，正常出包不会命中；
+     * 直调 `gradlew assembleRelease -PeratwAllowStaleErbc` 才 fail-closed（F-N-02）。
+     */
+    private fun releasePackagingRequested(): Boolean =
+        project.gradle.startParameter.taskNames.any { raw ->
+            val leaf = raw.substringAfterLast(':').lowercase()
+            (leaf.startsWith("assemble") && leaf.endsWith("release")) ||
+                (leaf.startsWith("bundle") && leaf.endsWith("release")) ||
+                (leaf.startsWith("package") && leaf.endsWith("release"))
+        }
+
     @TaskAction
     fun stage() {
         val chunkBytes = chunkBytes.get()
@@ -287,6 +301,14 @@ abstract class StageGameAssetsTask : DefaultTask() {
         val erbcFreshness: String = when {
             erbcDir == null -> "no-erbc-dir"
             allowStaleErbc -> {
+                if (releasePackagingRequested()) {
+                    throw GradleException(
+                        "release 打包禁止 -PeratwAllowStaleErbc：该开关会跳过 Rust manifest 新鲜度闸，" +
+                            "只允许在 fixture/体积测算的 debug 任务上使用。正式出包请去掉该参数并先跑 " +
+                            "./gradlew :tools:erbcc:compileCorpus；官方入口 devtools/pack_daily.sh " +
+                            "（pack_release.py）本就不转发此参数，不会误伤正常出包。",
+                    )
+                }
                 logger.warn(
                     "stageGameAssets: -PeratwAllowStaleErbc → 跳过 Rust manifest 新鲜度闸（$erbcDir）；" +
                         "只许在 fixture/体积测算用，正式包去掉这个开关",
@@ -1262,6 +1284,36 @@ internal data class SeedOverlay(
 )
 
 /**
+ * 预置 qol_data.db 的 SQLite 头魔数判据（前 16 字节 `SQLite format 3\0`）。
+ *
+ * 叠加层（本任务执行期）与配置期（`app/build.gradle.kts`）共用这一份判据，不写两份
+ * 字面量。这里只认「是不是 SQLite 文件」，**不做** schema/行数校验——那层在生成器
+ * `validate_db` 与 Python 发现闸；buildSrc 不带 SQLite 驱动，口径也不该在这里分叉。
+ *
+ * 可见性为 public：app 模块的 build 脚本把 buildSrc 当外部模块依赖，internal 对它不可见。
+ */
+object SeedQolDbSqliteHeader {
+    const val HEADER_SIZE = 16
+    private val MAGIC = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
+
+    /** 返回 null = 头合法；否则给一句判红说明（截断/非 SQLite）。 */
+    fun validate(file: File): String? {
+        if (!file.isFile) return "文件不存在"
+        var reason: String? = null
+        RandomAccessFile(file, "r").use { raf ->
+            val header = ByteArray(HEADER_SIZE)
+            val read = raf.read(header)
+            when {
+                read < HEADER_SIZE -> reason = "文件不足 $HEADER_SIZE 字节（截断/非 SQLite）"
+                !header.contentEquals(MAGIC) ->
+                    reason = "前 $HEADER_SIZE 字节不是 SQLite 库头（截断/非 SQLite）"
+            }
+        }
+        return reason
+    }
+}
+
+/**
  * 把预置 qol_data.db 覆盖进 `outRoot/plugins/qol_data.db`，返回自证读数。
  *
  * **必须先 delete 再 copy**：staging 的 `plugins/` 是语料链接农场，那个 `qol_data.db`
@@ -1280,6 +1332,10 @@ internal fun applySeedQolDbOverlay(outRoot: File, seed: File): SeedOverlay {
     val bytes = seed.length()
     if (bytes == 0L) {
         throw GradleException("预置 qol_data.db 是空文件：$seed；先跑 devtools/gen_qol_seeddb.py 生成")
+    }
+    SeedQolDbSqliteHeader.validate(seed)?.let { reason ->
+        throw GradleException("预置 qol_data.db 不是 SQLite 库：$seed（$reason）；"
+            + "先跑 devtools/gen_qol_seeddb.py 生成")
     }
     val target = File(outRoot, "plugins/qol_data.db")
     val replacedExisting = target.isFile

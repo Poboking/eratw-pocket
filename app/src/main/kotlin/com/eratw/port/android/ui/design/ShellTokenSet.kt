@@ -62,6 +62,14 @@ class ShellTokenSet(
  * 前三档是「面」、中间四档是「字」、后三档是「语义色」，末尾三枚是强度（不是颜色）——
  * 强度单独取名字，是因为它必须与 [ShellTint] 的三枚私有 alpha 常量逐位相等，
  * 而三枚常量在 [ShellTint] 里是 private（那边不改，见类注释里的第 3 条）。
+ *
+ * 末尾四枚（raised / accentText / info / success）是 TOUHOU 主题引入的加法字段，
+ * 全部带缺省值，旧主题的构造点（CLASSIC / MODERN）一行不改：
+ * - [raised]：抬升面 / 按钮底；未声明独立抬升层的旧主题回落 [surface]；
+ * - [accentText]：文字/链接用的强调色（与填充用 [accent] 分开）；旧主题回落 [accent]；
+ * - [info]：信息/链接语义；旧主题回落 [accent]；
+ * - [success]：成功/生命语义；旧主题回落 [accent]。
+ * 缺省值只引用本类前序参数，不读平台状态；既有 12 字段的取值与顺序保持不变。
  */
 data class ShellColorSet(
     val surface: Color,
@@ -76,9 +84,16 @@ data class ShellColorSet(
     val washAlpha: Float,
     val hairlineAlpha: Float,
     val pressAlpha: Float,
+    val raised: Color = surface,
+    val accentText: Color = accent,
+    val info: Color = accent,
+    val success: Color = accent,
 )
 
-/** 间距令牌：与 [ShellSpace] 的 16 个常量逐项相等。 */
+/**
+ * 间距令牌：旧 16 个字段与 [ShellSpace] 的既有常量逐项相等；末尾 8 个是 TOUHOU 新增的
+ * 版式 token（[ShellSpace.ScreenMarginLand] 等），同样带缺省值，旧主题构造点无需改动。
+ */
 data class ShellSpaceSet(
     val cardStart: Dp,
     val cardEnd: Dp,
@@ -96,6 +111,14 @@ data class ShellSpaceSet(
     val dialogRowGap: Dp,
     val dialogButtonPadding: Dp,
     val hairline: Dp,
+    val screenMarginLand: Dp = ShellSpace.ScreenMarginLand,
+    val screenMarginPort: Dp = ShellSpace.ScreenMarginPort,
+    val sectionGap: Dp = ShellSpace.SectionGap,
+    val gutter: Dp = ShellSpace.Gutter,
+    val sealSize: Dp = ShellSpace.SealSize,
+    val ruleWidth: Dp = ShellSpace.RuleWidth,
+    val sheenHeight: Dp = ShellSpace.SheenHeight,
+    val tabBarHeight: Dp = ShellSpace.TabBarHeight,
 )
 
 /** 字阶令牌：与 [ShellType] 的 8 档 [TextStyle] 逐项相等。 */
@@ -132,6 +155,9 @@ data class ShellShapeSet(
  * 不把整份 [ShellMotion] 搬过来的理由：那份里还有缓动曲线与成对的进出场 \
  * `EnterTransition` 工厂，而声明式节点树只表达「这里切一下」，不需要节点自己拼入场动画；
  * 真要拼也照旧直接读 [ShellMotion]，本集不复制曲线。
+ *
+ * 末尾三枚（staggerStepMillis / staggerEnterMillis / glowBreathMillis）随 TOUHOU 主题
+ * 补入，带缺省值引用 [ShellMotion] 的经典常量，既有构造点与旧主题快照不受影响。
  */
 data class ShellMotionSet(
     val quickMillis: Int,
@@ -149,6 +175,9 @@ data class ShellMotionSet(
     val turnMillis: Int,
     val sweepMillis: Int,
     val pulseMillis: Int,
+    val staggerStepMillis: Int = ShellMotion.STAGGER_STEP_MILLIS,
+    val staggerEnterMillis: Int = ShellMotion.STAGGER_ENTER_MILLIS,
+    val glowBreathMillis: Int = ShellMotion.GLOW_BREATH_MILLIS,
 )
 
 /**

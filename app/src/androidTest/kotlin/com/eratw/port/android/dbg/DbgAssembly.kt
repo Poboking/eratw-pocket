@@ -10,6 +10,9 @@ import com.eratw.port.core.loader.BootMetadata
 import com.eratw.port.core.loader.ProgramLoader
 import com.eratw.port.core.proc.GameSession
 import com.eratw.port.core.proc.RootedFileOps
+import com.eratw.port.core.proc.SessionIdentity
+import com.eratw.port.core.proc.SessionRuntime
+import com.eratw.port.core.proc.SessionUi
 import com.eratw.port.core.save.FileSystemOps
 import com.eratw.port.core.save.RootedSaveFileIo
 import com.eratw.port.core.save.SaveFileIo
@@ -77,21 +80,27 @@ object DbgAssembly {
         Files.createDirectories(sandboxDir)
 
         val program = ProgramLoader.loadMapped(programFile)
-        val metadata = BootMetadata.read(metaFile)
+        val metadata = BootMetadata.read(metaFile.toString())
 
         var session: GameSession? = null
         val systemOps = DeferredSandboxSystemOps(gameRoot, sandboxDir) {
             requireNotNull(session) { "会话尚未装配完成（存档语句不可能在装配期被调用）" }
         }
         val s = GameSession(
-            gameRoot = gameRoot,
-            program = program,
-            metadata = metadata,
-            maxStepsPerRun = maxStepsPerRun,
-            randSeed = RAND_SEED,
-            systemOps = systemOps,
-            frameGateEnabled = false,
-            inputSinkOverride = overrideSink,
+            sessionIdentity = SessionIdentity(
+                gameRoot = gameRoot,
+                program = program,
+                metadata = metadata,
+            ),
+            sessionRuntime = SessionRuntime(
+                maxStepsPerRun = maxStepsPerRun,
+                randSeed = RAND_SEED,
+                systemOps = systemOps,
+            ),
+            sessionUi = SessionUi(
+                frameGateEnabled = false,
+                inputSinkOverride = overrideSink,
+            ),
         )
         session = s
         // AWAIT 墙钟兜底（overrideSink == null 的剧本模式不检查：budget 恒 null = 纯透传）。
@@ -145,7 +154,7 @@ class DeferredSandboxSystemOps(
     sessionRef: () -> GameSession,
 ) : SystemOps {
 
-    private val io = SandboxedSaveFileIo(gameRoot, sandboxDir, RootedFileOps(gameRoot))
+    private val io = SandboxedSaveFileIo(gameRoot, sandboxDir, RootedFileOps(gameRoot.toString()))
 
     private val delegate: FileSystemOps by lazy {
         val s = sessionRef()

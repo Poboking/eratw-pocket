@@ -313,7 +313,8 @@ class MarketGameBridge(
     }
 
     /**
-     * ⑤ 簿记相位：查台账旧 packageId → 换包删旧三件 → 写台账。任一步失败 = LedgerFailed
+     * ⑤ 簿记相位：查台账旧 packageId → 换包删旧三件 → 清停用标记（[ModEnablement]，这是工坊
+     * 「启用」按钮的语义：导入成功即启用）→ 写台账。任一步失败 = LedgerFailed
      * （导入本体已落盘，人话必须交代；台账没记下本次，下次同包导入照「无旧版」路径自愈）。
      * 返回 null = 簿记干净，调用方出 Ok。
      */
@@ -328,6 +329,13 @@ class MarketGameBridge(
             val removal =
                 deletePackageArtifacts(old.packageId, "导入已落盘，但旧版三件套删除失败（本次导入未记账）")
             if (removal is ArtifactRemoval.Problem) return ledgerFailedOf(removal.problem)
+        }
+        // 启用语义（2026-12-12）：导入成功 = 这个包被启用 ⇒ 清掉 `mods/rt2/<packageId>.off`。
+        // 不清的话，玩家在游戏设置里停用过的包从工坊点「启用」只会重写产物，装配链仍按 .off
+        // 把它摘下——表现就是「点了启用，还是未生效」，且按钮会一直挂着（活的假动作）。
+        // 删失败不盖已落盘的导入：折 LedgerFailed 让玩家知道这次没真正启用。
+        if (!ModEnablement.setEnabled(ModEnablement.rt2Dir(gameRoot), newPackageId, true)) {
+            return ledgerFailedOf("导入已落盘，但停用标记删不掉（该包仍处于停用，请检查存储空间）")
         }
         try {
             ledger.upsert(

@@ -139,10 +139,13 @@ import com.eratw.port.android.ui.design.ShellRadioRowStyle
 import com.eratw.port.android.ui.design.ShellShape
 import com.eratw.port.android.ui.design.ShellSkeletonRow
 import com.eratw.port.android.ui.design.ShellSpace
-import com.eratw.port.android.ui.design.ShellType
+import com.eratw.port.android.ui.design.ShellTheme
+import com.eratw.port.android.ui.design.ShellThemeId
 import com.eratw.port.android.ui.design.ShellTag
+import com.eratw.port.android.ui.design.ShellType
 import com.eratw.port.android.ui.design.ShellVisibility
 import com.eratw.port.android.ui.design.rememberShellFade
+import com.eratw.port.android.ui.design.shellThemeOf
 import com.eratw.port.core.config.ConfigClampLabels
 import com.eratw.port.core.config.ConfigClampNotice
 import com.eratw.port.core.config.ConfigGroup
@@ -348,6 +351,9 @@ class SettingsActivity : ComponentActivity() {
     /** 设置页显示语言（只作用于本页；存 [UiPrefs]，`onCreate` 读一次）。 */
     private var language by mutableStateOf(SettingsLanguage.DEFAULT)
 
+    /** 壳层主题（CLASSIC / MODERN / TOUHOU；存 [UiPrefs]，`onCreateCore` 读一次，切换立即落盘）。 */
+    private var themeId by mutableStateOf(ShellThemeId.CLASSIC)
+
     /** 当前语言的文案表（语言切换时整个页面重组）。 */
     private val text: SettingsStrings get() = SettingsStrings.of(language)
 
@@ -494,6 +500,7 @@ class SettingsActivity : ComponentActivity() {
     /** [onCreate] 的正体（读盘 + 装 Compose 树）；兜底在 [onCreate] 那一层。 */
     private fun onCreateCore() {
         language = UiPrefs.settingsLanguage(this)
+        themeId = UiPrefs.shellTheme(this)
         gameRootFile = GameStorage(this).gameRoot()
         // 市场服务装配（组长接线①，CONTRACT-MKM-W1）：filesDir 在 onCreate 后才就绪，
         // 不能挂字段初始化期；构造零 IO（真实 IO 全部延迟到首次取数/装卸调用）。
@@ -587,7 +594,7 @@ class SettingsActivity : ComponentActivity() {
             else -> null
         }
         setContent {
-            SettingsTheme {
+            SettingsTheme(shellThemeOf(themeId)) {
                 // 在内容作用域里读这几个状态：模型写入 / 语言切换后整页重组。
                 val rev = revision
                 val lang = language
@@ -651,6 +658,9 @@ class SettingsActivity : ComponentActivity() {
                     text = strings,
                     language = lang,
                     onLanguageChange = ::changeLanguage,
+                    themeCopy = ThemeCopy.of(lang),
+                    themeId = themeId,
+                    onThemeChange = ::changeTheme,
                     groups = groups,
                     onApplyText = ::applyText,
                     onApplyBool = ::applyBool,
@@ -885,6 +895,16 @@ class SettingsActivity : ComponentActivity() {
         if (next == language) return
         language = next
         UiPrefs.setSettingsLanguage(this, next)
+    }
+
+    /**
+     * 切壳层主题：立即重绘本页（主题已包住设置页本身）并随改随存；游戏画面不改，
+     * 返回游戏时 [MainActivity.onResume] 再读一次落盘档镜像进壳层。
+     */
+    private fun changeTheme(next: ShellThemeId) {
+        if (next == themeId) return
+        themeId = next
+        UiPrefs.setShellTheme(this, next)
     }
 
     /**
@@ -1421,6 +1441,9 @@ class SettingsActivity : ComponentActivity() {
     /** 单飞闸：打包与上传都在后台线程，重复点按钮不该开第二条 PR。 */
     private val publishBusy: AtomicBoolean get() = MarketPublishSession.busy
 
+    /** 收藏读-改-写的串行锁（连点两下星的两次 toggle 必须按顺序各落一次）。 */
+    private val favoriteToggleLock = Any()
+
     /**
      * 「这一轮发布已经有人喊停了」：横跨「打包 → 上传」两段（取消可能落在打包期，
      * 那时上传器还没被调用），让作者在打包中途点取消也能真的停下来。
@@ -1875,6 +1898,13 @@ class SettingsActivity : ComponentActivity() {
      * 换批先清场：旧文件集留着而新一批读失败，作者会以为「新选的没生效、旧的就发了」。
      */
     private fun loadPublishFiles(uris: List<Uri>) {
+        // 防御（2026-12-12）：上传在跑时重选文件会把 publishState 清成 Idle，而上传线程
+        // 仍在写同一个字段 —— 显示面与真实上传脱节。按钮侧已禁用，这里再挡一层
+        // （系统返回栈恢复 / 未来新增入口都不许绕过）。
+        if (publishBusy.get()) {
+            Log.w(TAG, "发布：上传进行中，忽略本次选文件（${uris.size} 个）")
+            return
+        }
         val seq = ++publishReadSeq
         publishState = MarketPublishState.Idle
         publishFiles = emptyList()
@@ -2254,18 +2284,28 @@ class SettingsActivity : ComponentActivity() {
 
     /**
      * 收藏 toggle（CONTRACT-MKM-STATS-UI §1 D2）：改集 + 落盘真源，回执带 toggle 后的新全集
-     * 落屏。落盘失败不改显示面（收藏没成的事实玩家从按钮无反应看到，不演出假成功），
-     * Log 记录取证；收藏态与入口卡概览同步（真源同一文件）。
+     * 落屏。落盘失败不改显示面（不演出假成功），但**必须出声**（[MarketCopy.favoriteWriteFailed]）：
+     * 读盘异常与写失败同一出口，玩家不会遇到「点星毫无反应」。
      */
     private fun marketToggleFavorite(row: MarketViewModel.MarketRow, copy: MarketCopy) {
         marketAsync {
             val key = MarketContract.favoriteKey(row.entry.kind, row.entry.id)
-            val current = marketFavoritesStore.read()
-            val next = if (key in current) current - key else current + key
-            if (marketFavoritesStore.write(next)) {
+            // 读-改-写要串行（2026-12-12）：连点两下星会起两条线程，各自读到同一份旧集
+            // 各写一遍 ⇒ 两次 toggle 只剩一次效果（玩家点两下仍是「已收藏」）。
+            val next = synchronized(favoriteToggleLock) {
+                runCatching {
+                    val current = marketFavoritesStore.read()
+                    val toggled = if (key in current) current - key else current + key
+                    if (marketFavoritesStore.write(toggled)) toggled else null
+                }.onFailure { e -> Log.w(TAG, "市场：收藏读写异常 kind=${row.entry.kind} id=${row.entry.id}", e) }
+                    .getOrNull()
+            }
+            if (next != null) {
                 marketPost(MarketUiEvent.FavoriteToggled(next), copy)
             } else {
                 Log.w(TAG, "市场：收藏落盘失败 kind=${row.entry.kind} id=${row.entry.id}")
+                // 2026-12-12：此前只落日志，玩家点星毫无反馈（显示面也不改，等于假按钮）。
+                marketPost(MarketUiEvent.NoteShown(copy.favoriteWriteFailed, warn = true), copy)
             }
         }
     }
@@ -2284,17 +2324,29 @@ class SettingsActivity : ComponentActivity() {
         val copy = MarketCopy.of(language)
         marketPost(MarketUiEvent.ReloadStarted, copy)
         marketAsync {
-            if (!force) {
-                // 本地段：零网络读盘上现状，秒上屏（busy 只罩这一下，远程慢不许卡住打开）
-                marketPost(MarketUiEvent.LocalLoaded(marketLocalSnapshot(service, copy)), copy)
+            // 兜底（2026-12-12）：回源段任何未预期异常都不许把 busy 留成 true ——
+            // 按钮 `enabled = !busy` 会永久灰掉，玩家只能退出工坊重进自愈。
+            runCatching {
+                if (!force) {
+                    // 本地段：零网络读盘上现状，秒上屏（busy 只罩这一下，远程慢不许卡住打开）
+                    marketPost(MarketUiEvent.LocalLoaded(marketLocalSnapshot(service, copy)), copy)
+                }
+                // 回源回执三态（CONTRACT-MKM-W6 缝 1）：Fresh/Cached/Stale 各出各的词；
+                // Stale 时本机现列表以 indexState() 权威（快照重读，坏响应不覆盖盘上文件）。
+                // 玩家面只收短句（MarketFetchProblemText 折过），逐端点原话进日志取证。
+                val outcome = service.refreshIndex(force = true)
+                if (outcome is MarketRefreshOutcome.Stale) Log.w(TAG, "市场回源失败：${outcome.detail}")
+                val note = marketPullNote(copy, outcome, service.indexState())
+                marketPost(MarketUiEvent.PullDone(marketLocalSnapshot(service, copy), note), copy)
+            }.onFailure { e ->
+                Log.w(TAG, "市场：回源段未预期异常（归还忙态并报失败）", e)
+                marketPost(
+                    MarketUiEvent.ReloadAborted(
+                        copy.fill(copy.readFailedFormat, e.message ?: e::class.simpleName ?: ""),
+                    ),
+                    copy,
+                )
             }
-            // 回源回执三态（CONTRACT-MKM-W6 缝 1）：Fresh/Cached/Stale 各出各的词；
-            // Stale 时本机现列表以 indexState() 权威（快照重读，坏响应不覆盖盘上文件）。
-            // 玩家面只收短句（MarketFetchProblemText 折过），逐端点原话进日志取证。
-            val outcome = service.refreshIndex(force = true)
-            if (outcome is MarketRefreshOutcome.Stale) Log.w(TAG, "市场回源失败：${outcome.detail}")
-            val note = marketPullNote(copy, outcome, service.indexState())
-            marketPost(MarketUiEvent.PullDone(marketLocalSnapshot(service, copy), note), copy)
         }
     }
 
@@ -2354,10 +2406,15 @@ class SettingsActivity : ComponentActivity() {
                 .onFailure { e -> Log.w(TAG, "市场：游戏侧生效态的台账读不出（行内状态留空）", e) }
                 .getOrNull()
         } ?: return emptyMap()
+        val rt2Dir = ModRuntimeAssembly.manifestDirFor(gameRootFile)
         return MarketGameEffect.of(
             installed = installed,
             records = records,
-            rt2Dir = ModRuntimeAssembly.manifestDirFor(gameRootFile),
+            rt2Dir = rt2Dir,
+            // 停用标记（`<packageId>.off`）是装配链的真源：在盘产物 + 停用 = 未生效。
+            disabledPackageIds = runCatching { ModEnablement.disabledPackageIds(rt2Dir) }
+                .onFailure { e -> Log.w(TAG, "市场：停用标记扫描失败（按未停用呈现）", e) }
+                .getOrDefault(emptySet()),
         )
     }
 
@@ -2396,7 +2453,14 @@ class SettingsActivity : ComponentActivity() {
     /** 市场后台线程（照 ModImportController 的裸 Thread 模式；服务阻塞调用不占 UI 线程）。 */
     private fun marketAsync(block: () -> Unit) {
         Thread({
-            runCatching(block).onFailure { e -> Log.w(TAG, "市场：后台任务未预期失败", e) }
+            runCatching(block).onFailure { e ->
+                Log.w(TAG, "市场：后台任务未预期失败", e)
+                // 兜底（2026-12-12）：异常半路逃逸会跳过 InstallFinished/UninstallFinished，
+                // installingKey 永远留在状态里 ⇒ 所有按钮永久灰掉。归还闸并给一句回执；
+                // 没占闸时 reduce 侧原样不动（不挤掉已有回执）。
+                val copy = MarketCopy.of(language)
+                marketPost(MarketUiEvent.InstallAborted(copy.taskFailedNote), copy)
+            }
         }, "market-io").start()
     }
 
@@ -2577,6 +2641,13 @@ class SettingsActivity : ComponentActivity() {
                 }.getOrElse { e ->
                     Log.w(TAG, "市场：资源包安装未预期异常", e)
                     MarketResourceInstallOutcome.Failed(e.message ?: e::class.simpleName ?: "")
+                }
+                when (outcome) {
+                    is MarketResourceInstallOutcome.Rejected ->
+                        Log.w(TAG, "市场：资源包安装被拒 code=${outcome.code} detail=${outcome.detail}")
+                    is MarketResourceInstallOutcome.Failed ->
+                        Log.w(TAG, "市场：资源包安装失败 detail=${outcome.problem}")
+                    else -> Unit
                 }
                 val note = when (outcome) {
                     // 取消态也上屏：复用失败模板 + 三语取消词，不把状态行留成进行中。
@@ -2848,22 +2919,25 @@ class SettingsActivity : ComponentActivity() {
      */
     private fun marketBridgeImport(row: MarketViewModel.MarketInstalledRow, copy: MarketCopy) {
         val bridge = marketGameBridge ?: return
+        // 宿主入口再挡一道互斥闸（UI 置灰之外，2026-12-12）：别的动作（装 / 更 / 卸 / 另一行的
+        // 启用）占着闸时不许覆盖 installingKey，否则先跑的线程回来对不上键、回执落错行。
+        val held = marketState.installingKey
+        if (held != null && held != row.key) {
+            Log.w(TAG, "市场：启用被忽略：已有动作占着闸（$held）")
+            return
+        }
         val rec = row.rec
         val modRuntimeOn = UiPrefs.modRuntime(this)
         // 写闸已收敛进 MarketGameBridge.importInstalled（F-H-01，铁律 11：写者自持闸，自动更新/
         // 卸载等其它调用点自动受保护）；宿主不再外层持闸（闸非重入，外层持闸会让桥内必忙）。
-        // 这里只在 UI 线程预读 isBusy 做按钮置灰（:2851），并起后台线程；忙拒由桥内 onBusy
+        // 按钮置灰在 Compose 侧（MarketBridgeUi.bridgeImportEnabled，判 installingKey + 写闸）；
+        // 这里只在 UI 线程预读 isBusy 做按钮置灰，并起后台线程；忙拒由桥内 onBusy
         // 折成 ImportFailed，经 marketBridgeImportWork 的 outcome→事件映射回 UI。
-        marketPost(
-            MarketUiEvent.InstallStarted(row.key, MarketBridgeUi.bridgeBusyPhrase(copy, rec.name)),
-            copy,
-        )
-        marketAsync {
-            marketBridgeImportWork(bridge, row, rec, copy, modRuntimeOn)
-        }
         // B-5：写闸已下沉到 MarketGameBridge.importInstalled（闸归拥有写语义的类，严格互斥、
         // 非重入；UI 层不再外层持闸，否则与桥内同名闸自撞）。UI 线程先落「开始」状态，再把工作
         // 丢 market-io 线程；桥内抢闸失败会折成 ImportFailed 走 InstallFinished 失败面，不排队。
+        // **一次点击只起一个线程**：重复起两个线程会一个抢到闸成功、另一个撞闸报「写入游戏
+        // 被占用」，失败句把真正的成功回执覆盖掉（玩家看到的就是「点了没反应 / 反而报错」）。
         marketPost(
             MarketUiEvent.InstallStarted(row.key, MarketBridgeUi.bridgeBusyPhrase(copy, rec.name)),
             copy,
@@ -2951,10 +3025,13 @@ class SettingsActivity : ComponentActivity() {
             ),
             copy,
         )
-        if (outcome !is MarketBridgeOutcome.Ok) {
-            marketService?.let { service ->
+        // 成败都重读已装面（C3 双状态）：成功半边同样要刷新游戏侧生效态，否则行状态点不会从
+        // 「待启用」翻成「已生效」、按钮仍停在「启用」——玩家按了钮却看什么都没变，会以为
+        // 没生效。重读失败保留乐观读数（增益动作，不作第二道成败出口）。
+        marketService?.let { service ->
+            runCatching {
                 marketPost(MarketUiEvent.InstalledRevalidated(marketLocalSnapshot(service, copy)), copy)
-            }
+            }.onFailure { e -> Log.w(TAG, "市场：启用后的已装面重读失败（保留乐观读数）", e) }
         }
     }
 
@@ -2967,10 +3044,18 @@ class SettingsActivity : ComponentActivity() {
         val service = marketService ?: return
         marketAsync {
             val trimmed = draft.trim()
-            val result = when {
-                trimmed == service.endpoint() -> EndpointEditResult.Kept
-                trimmed.isEmpty() -> service.setEndpoint("")
-                else -> service.setEndpoint(trimmed)
+            // 兜底（2026-12-12）：写偏好文件可能抛 IO —— 原先异常逃逸后一句回执都没有，
+            // 作者以为已保存。异常折成一句「刚才那一步没有完成」。
+            val result = runCatching {
+                when {
+                    trimmed == service.endpoint() -> EndpointEditResult.Kept
+                    trimmed.isEmpty() -> service.setEndpoint("")
+                    else -> service.setEndpoint(trimmed)
+                }
+            }.onFailure { e -> Log.w(TAG, "市场：端点保存未预期异常", e) }.getOrNull()
+            if (result == null) {
+                marketPost(MarketUiEvent.NoteShown(copy.taskFailedNote, warn = true), copy)
+                return@marketAsync
             }
             marketPost(
                 MarketUiEvent.EndpointSaved(service.endpoint(), MarketEndpointUi.endpointNote(copy, result)),
@@ -3981,8 +4066,8 @@ object HotConfigChannel {
  * [EratwInk]，设置页照用同一份才不会在「游戏 ↔ 设置」之间跳变。
  */
 @Composable
-private fun SettingsTheme(content: @Composable () -> Unit) {
-    EratwTheme(content = content)
+private fun SettingsTheme(theme: ShellTheme, content: @Composable () -> Unit) {
+    EratwTheme(theme = theme, content = content)
 }
 
 /**
@@ -4083,6 +4168,9 @@ private fun SettingsScreen(
     text: SettingsStrings,
     language: SettingsLanguage,
     onLanguageChange: (SettingsLanguage) -> Unit,
+    themeCopy: ThemeCopy,
+    themeId: ShellThemeId,
+    onThemeChange: (ShellThemeId) -> Unit,
     onCheckUpdate: () -> Unit,
     updateChecking: Boolean,
     updateReadout: UpdateChannelReadout.Readout,
@@ -4477,6 +4565,13 @@ private fun SettingsScreen(
                                         text = text,
                                         language = language,
                                         onLanguageChange = onLanguageChange,
+                                    )
+                                }
+                                item(key = "theme", span = StaggeredGridItemSpan.FullLine) {
+                                    ThemeCard(
+                                        copy = themeCopy,
+                                        themeId = themeId,
+                                        onThemeChange = onThemeChange,
                                     )
                                 }
                                 // 应用偏好内再分三组（2026-11-26 信息架构收口）：字号/画面、右栏/快捷、启动/维护。
@@ -5478,6 +5573,47 @@ private fun LanguageCard(
                 )
             }
         }
+    }
+}
+
+/**
+ * 壳层主题卡片（CLASSIC / MODERN / TOUHOU）：三档单选，切换即重绘本页并落盘。
+ *
+ * 文案来自 [ThemeCopy]（三语同源），主题身份经 [shellThemeOf] 取实例；缺省与坏值回落 CLASSIC。
+ */
+@Composable
+private fun ThemeCard(
+    copy: ThemeCopy,
+    themeId: ShellThemeId,
+    onThemeChange: (ShellThemeId) -> Unit,
+) {
+    SettingsCard {
+        SectionTitle(copy.title)
+        Text(copy.hint, color = UiColors.TextMuted, style = ShellType.Label)
+        Spacer(Modifier.height(4.dp))
+        Column(modifier = Modifier.selectableGroup()) {
+            ThemeCardOption.entries.forEach { option ->
+                ShellRadioRow(
+                    selected = themeId == option.themeId,
+                    label = option.label(copy),
+                    style = ShellRadioRowStyle(accent = LocalZoneAccent.current),
+                    onClick = { onThemeChange(option.themeId) },
+                )
+            }
+        }
+    }
+}
+
+/** [ThemeCard] 的三档行：身份 → 文案字段，避免在 Compose 体里写 when 分支。 */
+private enum class ThemeCardOption(val themeId: ShellThemeId) {
+    Classic(ShellThemeId.CLASSIC),
+    Modern(ShellThemeId.MODERN),
+    Touhou(ShellThemeId.TOUHOU);
+
+    fun label(copy: ThemeCopy): String = when (this) {
+        Classic -> copy.classicLabel
+        Modern -> copy.modernLabel
+        Touhou -> copy.touhouLabel
     }
 }
 

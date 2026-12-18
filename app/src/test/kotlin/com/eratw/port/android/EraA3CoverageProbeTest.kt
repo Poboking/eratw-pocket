@@ -162,20 +162,22 @@ class EraA3CoverageProbeTest {
             ModDx3AssetMap.Entry(ModDx3AssetMap.Kind.BGM, "gamebgm/bgm.mp3", "sound/custom.mp3"),
         )
 
-        val hit = SoundResourcePaths.resolveInGameRoot(gameRoot, "gamebgm/bgm.mp3", overlay)
+        val hit = SoundResourcePaths.resolveInGameRoot(gameRoot.toString(), "gamebgm/bgm.mp3", overlay)
         assertNotNull("BGM 覆盖必须命中", hit)
-        assertEquals(mod.canonicalPath, hit!!.canonicalPath)
+        assertEquals(mod.canonicalPath, File(hit!!).canonicalPath)
 
         // 反向证明：映射关 → 官方文件
-        val off = SoundResourcePaths.resolveInGameRoot(gameRoot, "gamebgm/bgm.mp3", EraA3AssetOverlay.AssetMap.EMPTY)
+        val off = SoundResourcePaths.resolveInGameRoot(gameRoot.toString(), "gamebgm/bgm.mp3", EraA3AssetOverlay.AssetMap.EMPTY)
         assertNotNull(off)
-        assertEquals(official.canonicalPath, off!!.canonicalPath)
+        assertEquals(official.canonicalPath, File(off!!).canonicalPath)
 
         // 目标不存在的映射：fail-closed 回落官方
         val missingOverlay = overlayFor(
             ModDx3AssetMap.Entry(ModDx3AssetMap.Kind.BGM, "gamebgm/bgm.mp3", "sound/missing.mp3"),
         )
-        val fallback = SoundResourcePaths.resolveInGameRoot(gameRoot, "gamebgm/bgm.mp3", missingOverlay)
-        assertEquals(official.canonicalPath, fallback!!.canonicalPath)
+        val fallback = SoundResourcePaths.resolveInGameRoot(gameRoot.toString(), "gamebgm/bgm.mp3", missingOverlay)
+        assertEquals(official.canonicalPath, File(fallback!!).canonicalPath)
     }
 }
+
+

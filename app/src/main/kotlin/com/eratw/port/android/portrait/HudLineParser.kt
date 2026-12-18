@@ -1,7 +1,7 @@
 package com.eratw.port.android.portrait
 
 /**
- * M1 竖屏 HUD 的**行解析纯函数层**（设计稿 `docs/archive/竖屏布局设计稿.md` 附录 A 是唯一规格）。
+ * M1 竖屏 HUD 的**行解析纯函数层**（设计稿 `docs/竖屏布局设计稿.md` 附录 A 是唯一规格）。
  *
  * 数据源只有屏行快照（`LineBufferConsoleSink.lines()` 的行文本），解析出 HUD 各控件要显示的
  * 值；**任何一条不成立 → 该字段 null → 壳层隐藏该控件**（附录 A 规则 3）——

@@ -16,17 +16,17 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.viewinterop.AndroidView
 import com.eratw.port.android.ShellState
 import com.eratw.port.android.RailOptionRules
 import com.eratw.port.android.UiPrefs
 import com.eratw.port.android.hybrid.HybridOverlaySlot
 import com.eratw.port.android.hybrid.HybridOverlayState
+import com.eratw.port.android.ui.ConsolePane
 import com.eratw.port.render.canvas.CanvasConsoleView
 import kotlinx.coroutines.delay
 
 /**
- * 竖屏三区壳的编排层（设计稿 `docs/archive/竖屏布局设计稿.md` §3 三区架构 + §3.5
+ * 竖屏三区壳的编排层（设计稿 `docs/竖屏布局设计稿.md` §3 三区架构 + §3.5
  * 四形态分流）。横屏路径不进本文件——`EratwShell` 的横屏分支原样保留（§1.3：
  * 竖屏是新增版面路径，不是替换）。
  *
@@ -203,10 +203,8 @@ internal fun PortraitShellContent(
 
         // ── 正文槽：CanvasConsoleView 原样嵌入（§4.2 零改动 + 禁外包滚动） ──
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            AndroidView(
-                factory = { consoleView },
-                modifier = Modifier.fillMaxSize(),
-            )
+            // 与横屏共用同一个画面槽（见 [ConsolePane]）：真父容器由它提供。
+            ConsolePane(consoleView, Modifier.fillMaxSize())
             // 混合覆盖层（HYBRID-UI-1）：装配口径与横屏共用 HybridOverlaySlot；关态在宿主
             // 第一行就 return，不建任何 Compose 节点，画面与原版逐像素一致。
             HybridOverlaySlot(

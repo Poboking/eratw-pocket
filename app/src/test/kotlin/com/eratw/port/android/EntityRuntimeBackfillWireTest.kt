@@ -94,7 +94,7 @@ class EntityRuntimeBackfillWireTest {
         val probe = WireProbeMod()
 
         /** 生产宿主在 attach **之前**构造（复刻 GameSession 装配序），供时序边界断言。 */
-        val consoleHost = ConsoleBuiltinHost(root, audioStore = store)
+        val consoleHost = ConsoleBuiltinHost(root.toString(), audioStore = store)
         val session: ModRuntimeSession
 
         init {
@@ -187,7 +187,7 @@ class EntityRuntimeBackfillWireTest {
         val logs = mutableListOf<String>()
         val root: Path = Files.createTempDirectory("rt2-entrt-off")
         val store = VariableStore()
-        val consoleHost = ConsoleBuiltinHost(root, audioStore = store)
+        val consoleHost = ConsoleBuiltinHost(root.toString(), audioStore = store)
 
         val session = ModRuntimeAssembly.attach(
             gameRoot = root.toFile(),
@@ -236,3 +236,4 @@ class EntityRuntimeBackfillWireTest {
         assertEquals("modIsActive 真值", 1L, wireIv(wireCall(f.ctx(), "MOD_IS_ACTIVE", WIRE_PACKAGE_ID)))
     }
 }
+

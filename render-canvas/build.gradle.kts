@@ -1,18 +1,24 @@
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
+    // W3（AGP 9 内置 Kotlin）：移除 org.jetbrains.kotlin.android（AGP 9.0 起内置 Kotlin 默认启用，
+    // 显式 apply 与新 DSL 不兼容）；KGP 版本由根 plugins 块声明的 2.4.21 自动对齐。
 }
 
 // M4-SKEL：Android 绑定层。只做「DisplayList 的 DrawCmd → Canvas」这一段，
 // 不持有语义（行号、滚动、命中全在 :render）。:render 是纯 JVM 模块，依赖方向仍是单向。
 android {
     namespace = "com.eratw.port.render.canvas"
-    // A-5 白名单：仍锁 35 —— 本波零行为变化纪律只放行 platform 35→36 一处对齐；
-    // 本模块跟涨到 36（catalog 的 versions.compileSdk）须由组长单独决策，未动。
-    compileSdk = 35
+    // W3（CONTRACT-KMP-IOS-2 §3.3 K-1）：compileSdk 由字面 35 改为沿 catalog 的 37.1（带 minor），
+    // 用 AGP 9 展开 DSL，不散落字面量。
+    val compileSdkVersion = libs.versions.compileSdk.get()
+    compileSdk {
+        version = release(compileSdkVersion.substringBefore('.').toInt()) {
+            minorApiLevel = compileSdkVersion.substringAfter('.').toInt()
+        }
+    }
 
     defaultConfig {
-        // 低版本兼容的承重点：minSdk 21（Android 5.0）由 app 的 core library desugaring 兜住
+        // 低版本兼容的承重点：minSdk 24（Android 7.0）由 app 的 core library desugaring 兜住
         // core-vm 用到的 java.nio.file / java.time（见 :app 的 desugar_jdk_libs_nio）。
         minSdk = libs.versions.minSdk.get().toInt()
     }
@@ -33,16 +39,24 @@ kotlin {
     }
 }
 
-// 字体随包：把 :render 的成品与度量表拷进本模块 assets，避免二进制在仓内出现第二份。
-// AGP 的 assets 合并任务挂在 preBuild 之后，所以这里只需让 preBuild 依赖同步任务。
-// 字体目录属于引擎子模块（本仓内 Kotera/）。
-val engineFontDir = rootProject.layout.projectDirectory.dir("Kotera/render/src/main/resources/fonts")
+// 字体随包：把 :render 的成品与度量表拷进本模块 assets，避免 1.1 MB 二进制在仓内出现第二份。
+// W3（AGP 9）：legacy `android.sourceSets...assets.srcDir(Provider<Directory>)` 被禁
+// （android.sourceset.disallowProvider 默认 true，报错原文："You cannot add Provider instances
+// to the Android SourceSet API"），迁移到 Variant Sources API。本模块 syncRenderFonts 是 Sync，
+// Gradle 9.6 的 AbstractCopyTask/Sync 仅暴露 File destinationDir、无 DirectoryProperty 输出
+// （javap 实证），无法走 addGeneratedSourceDirectory 的 wiredWith；故用 addStaticSourceDirectory
+// 注册生成目录的绝对路径（AGP 9.5.3 SourceDirectories 接口实有方法），任务先后顺序仍由下面
+// preBuild.dependsOn(syncRenderFonts) 显式保证（等价旧写法的 preBuild 钩子，不依赖 AGP 自动接线）。
 val renderFontAssets = layout.buildDirectory.dir("generated/renderFontAssets")
 val syncRenderFonts = tasks.register<Sync>("syncRenderFonts") {
-    from(engineFontDir)
+    from(rootProject.layout.projectDirectory.dir("Kotera/render/src/main/resources/fonts"))
     into(renderFontAssets.map { it.dir("fonts") })
 }
-android.sourceSets.getByName("main").assets.srcDir(renderFontAssets)
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addStaticSourceDirectory(renderFontAssets.get().asFile.absolutePath)
+    }
+}
 tasks.named("preBuild").configure { dependsOn(syncRenderFonts) }
 
 dependencies {
@@ -55,9 +69,14 @@ dependencies {
     // 2026-11-06 实测：缺这一行 `:render-canvas:compileDebugKotlin` 报
     // `Cannot access class 'com.eratw.port.core.host.CbgLayerSnapshot'`。
     implementation("com.eratw.port:core-vm")
+    // WGPU-S1：帧出口 `FrameIrBridge`（纯 JVM，只吃 DrawCmd + GlyphEntry）。方向仍单向 canvas → render-ir，
+    // render-ir 不认识 Android/Surface；视图只装一次 sink，不攒线程、不算图集。
+    implementation("com.eratw.port:render-ir")
     // W6-mappingcolor：取色几何单元（MappingColorGeometry / MappingColorScan）是纯 JVM 的，
     // 同坐标对拍用例走 JUnit5（口径与 :render 的测试面一致，不需要 Robolectric/真机）。
-    testImplementation(kotlin("test"))
+    // W3 补：本模块已不 apply KGP（AGP 9 内置 Kotlin），`kotlin("test")` 的框架变体选择不再生效，
+    // 显式取 JUnit5 绑定（否则 `kotlin.test.Test` 解析不到，compileDebugUnitTestKotlin 直接 UNRESOLVED_IMPORT）。
+    testImplementation("org.jetbrains.kotlin:kotlin-test-junit5:${libs.versions.kotlin.get()}")
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
 }
@@ -65,3 +84,4 @@ dependencies {
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
 }
+

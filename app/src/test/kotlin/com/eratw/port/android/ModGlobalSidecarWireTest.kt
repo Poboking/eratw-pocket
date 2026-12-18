@@ -118,7 +118,7 @@ class ModGlobalSidecarWireTest {
         assertEquals(
             "事务根 = 游戏根（与槽档接线同根）",
             root.toAbsolutePath().normalize(),
-            wiring!!.transactionRoot.toAbsolutePath().normalize(),
+            java.nio.file.Paths.get(wiring!!.transactionRoot).toAbsolutePath().normalize(),
         )
         session!!.shutdown()
     }
@@ -351,3 +351,4 @@ class ModGlobalSidecarWireTest {
 
     // endregion
 }
+

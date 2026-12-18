@@ -66,10 +66,16 @@ open class MarketResourceInstaller(
     private val fetcher: MarketFetcher,
     private val cacheDir: File,
     private val storeFactory: (gameRoot: File) -> ResourcePackStore = { ResourcePackStore(it) },
+    private val sleep: (Long) -> Unit = { Thread.sleep(it) },
+    private val maxAttempts: Int = DEFAULT_MAX_ATTEMPTS,
 ) {
 
     /**
      * 安装一个索引条目。前置闸在动盘前全部走完；任何收口路径都经 [container] 的 finally 清理。
+     *
+     * 下载段带断点续传与重试：每次尝试走 [MarketFetcher.downloadToStagingResumable]，网络中断
+     * 后保留 `.part` 前缀下次按 Range 接着下（[maxAttempts] 次封顶，退避由 [sleep] 注入）；
+     * 重试用尽统一折成 `DOWNLOAD_FAILED` 拒绝（不再误报成导入/解压失败）。取消时断点一并删除。
      *
      * @param gameRoot 游戏根（[ResourcePackStore] 的投放目标），由宿主给出，本类不猜路径。
      * @param onDownloadProgress 下载段的真实字节读数，阶段恒为 [MarketInstallPhase.DOWNLOAD]。
@@ -86,15 +92,19 @@ open class MarketResourceInstaller(
     ): MarketResourceInstallOutcome {
         guardProblem(entry, cancelled)?.let { return it }
         val container = File(cacheDir, MarketContract.packContainerName(entry.id, entry.version))
-        // 上一次进程被杀留下的半截下载（`.<容器名>.<n>.tmp`）不会被复用，但会一直占着
-        // 220 MB / 855 MiB 量级的缓存；开工前先扫掉缓存目录里的全部残留。
-        purgeStaleStaging()
+        val part = File(cacheDir, MarketFetcher.resumablePartName(container.name))
+        // 上一次进程被杀留下的半截下载（`.<容器名>.<n>.tmp`）与别的包遗留的 `.part`
+        // 不会被复用，但会一直占着 220 MB / 855 MiB 量级的缓存；开工前先扫掉。本包的
+        // `.part` 保留：上次网络中断的合法前缀要接着下。
+        purgeStaleStaging(keepName = part.name)
+        if (part.isFile && part.length() > entry.zipBytes) part.delete()
         return try {
             when (val verified = downloadAndVerify(entry, container, onDownloadProgress, cancelled)) {
                 is Verify.Stop -> verified.outcome
                 is Verify.Done -> importContainer(entry, container, gameRoot, onImportProgress, cancelled)
             }
         } catch (e: InstallCancelled) {
+            runCatching { part.delete() }
             MarketResourceInstallOutcome.Cancelled
         } catch (e: MarketFetcher.RejectException) {
             MarketResourceInstallOutcome.Rejected(e.code, e.message ?: e.code)
@@ -110,16 +120,16 @@ open class MarketResourceInstaller(
     /**
      * 清掉缓存目录里上一次没走完的下载残留。
      *
-     * 只认取数器的临时名形态 `.<容器名>.<数字>.tmp`，但**不限定当前容器名**：进程被杀
-     * 留下的残壳可能属于旧版本（索引换代后同 id 换了 version），只按本包名清理会让那几百
-     * MB 永远躺在缓存里。缓存目录是资源包安装专用（宿主传 `<cache>/market-resource`），
-     * 加上进程级单飞闸保证同一时刻只有这一条安装链在读它，所以任意 `.tmp` 都是死文件。
+     * 只认取数器的临时名形态 `.<容器名>.<数字>.tmp` 与断点名 `.<容器名>.part`；**不限定
+     * 当前容器名**（进程被杀留下的残壳可能属于旧版本，索引换代后同 id 换了 version），
+     * 只留当前条目的 [keepName]。缓存目录是资源包安装专用（宿主传 `<cache>/market-resource`），
+     * 加上进程级单飞闸保证同一时刻只有这一条安装链在读它，所以其余都是死文件。
      */
-    private fun purgeStaleStaging() {
+    private fun purgeStaleStaging(keepName: String) {
         for (file in cacheDir.listFiles() ?: return) {
-            if (file.isFile && file.name.startsWith(".") && file.name.endsWith(".tmp")) {
-                runCatching { file.delete() }
-            }
+            if (!file.isFile || !file.name.startsWith(".")) continue
+            val stale = (file.name.endsWith(".tmp") || file.name.endsWith(".part")) && file.name != keepName
+            if (stale) runCatching { file.delete() }
         }
     }
 
@@ -147,25 +157,66 @@ open class MarketResourceInstaller(
         data class Stop(val outcome: MarketResourceInstallOutcome) : Verify
     }
 
+    /**
+     * 下载（断点续传 + 瞬时失败重试）→ 整包对账。
+     *
+     * 重试判据：[MarketFetcher.RejectException.retryable] 为 true（建连/读头 IO、5xx/429/408、
+     * 断点响应失效、对端提前关流）或响应体读取途中的原始 IOException。断点文件由取数器保留，
+     * 下一次尝试按 Range 从已有字节继续。重试用尽折成 `DOWNLOAD_FAILED` 拒绝——这是下载面
+     * 的网络失败，不是导入/解压失败。策略性拒绝（4xx、体积闸、摘要不符）不重试。
+     */
     private fun downloadAndVerify(
         entry: MarketIndexEntry,
         container: File,
         onDownloadProgress: (MarketInstallPhase, Long, Long) -> Unit,
         cancelled: () -> Boolean,
     ): Verify {
-        val downloaded = fetcher.downloadToStaging(
-            MarketFetcher.ContainerDownload(
-                stagingDir = cacheDir,
-                maxBytes = MAX_RESOURCE_BYTES,
-                timeoutMs = MarketContract.downloadTimeoutMs(entry.zipBytes),
-            ),
-            entry.zipUrl,
-            container.name,
-        ) { done, total ->
-            if (cancelled()) throw InstallCancelled()
-            onDownloadProgress(MarketInstallPhase.DOWNLOAD, done, total)
+        var attempt = 0
+        while (true) {
+            try {
+                val downloaded = fetcher.downloadToStagingResumable(
+                    MarketFetcher.ContainerDownload(
+                        stagingDir = cacheDir,
+                        maxBytes = MAX_RESOURCE_BYTES,
+                        timeoutMs = MarketContract.downloadTimeoutMs(entry.zipBytes),
+                    ),
+                    entry.zipUrl,
+                    container.name,
+                ) { done, total ->
+                    if (cancelled()) throw InstallCancelled()
+                    onDownloadProgress(MarketInstallPhase.DOWNLOAD, done, total)
+                }
+                if (cancelled()) return Verify.Stop(MarketResourceInstallOutcome.Cancelled)
+                return verifyContainer(entry, container, downloaded)
+            } catch (e: InstallCancelled) {
+                throw e
+            } catch (e: MarketFetcher.RejectException) {
+                if (!e.retryable || attempt + 1 >= maxAttempts) {
+                    return Verify.Stop(MarketResourceInstallOutcome.Rejected(e.code, e.message ?: e.code))
+                }
+                attempt++
+                sleep(RETRY_BASE_DELAY_MS * attempt)
+            } catch (e: IOException) {
+                if (attempt + 1 >= maxAttempts) {
+                    return Verify.Stop(
+                        MarketResourceInstallOutcome.Rejected(
+                            MarketRejectCodes.DOWNLOAD_FAILED,
+                            "资源包下载重试 $maxAttempts 次仍失败：${e.message}",
+                        ),
+                    )
+                }
+                attempt++
+                sleep(RETRY_BASE_DELAY_MS * attempt)
+            }
         }
-        if (cancelled()) return Verify.Stop(MarketResourceInstallOutcome.Cancelled)
+    }
+
+    /** 整包对账：字节数、整包 sha256、压缩包魔数（任一不符给封闭拒因，不重试）。 */
+    private fun verifyContainer(
+        entry: MarketIndexEntry,
+        container: File,
+        downloaded: MarketFetcher.DownloadResult,
+    ): Verify {
         val facts = digest(container)
         val problem = when {
             downloaded.bytes != entry.zipBytes || facts.bytes != entry.zipBytes -> Verify.Stop(
@@ -270,6 +321,12 @@ open class MarketResourceInstaller(
     companion object {
         /** 单个资源包下载上限：1 GiB（两包 220 MB / 855 MiB 都在内）。 */
         const val MAX_RESOURCE_BYTES: Long = 1024L * 1024L * 1024L
+
+        /** 一次安装内的总尝试次数（首次 + 续传重试）。 */
+        const val DEFAULT_MAX_ATTEMPTS: Int = 5
+
+        /** 重试退避基数：第 n 次重试前等待 n × 该值（1s / 2s / 3s / 4s）。 */
+        const val RETRY_BASE_DELAY_MS: Long = 1_000L
 
         private const val COPY_BUFFER = 64 * 1024
         private const val BYTE_MASK = 0xFF

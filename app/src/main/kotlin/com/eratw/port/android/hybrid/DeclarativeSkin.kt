@@ -6,9 +6,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.eratw.port.android.ui.design.DefaultShellTokenSet
-import com.eratw.port.android.ui.design.LocalShellTokenSet
 import com.eratw.port.android.ui.design.ShellTokenSet
+import com.eratw.port.android.ui.design.currentShellTokens
 import com.eratw.port.render.api.RenderColorTone
 import com.eratw.port.render.api.RenderEmphasis
 import com.eratw.port.render.api.RenderShapeScale
@@ -38,7 +37,7 @@ internal data class DeclarativeSkin(
 /** 读出当前壳层令牌并叠加本包语义档（令牌缺省 = 壳层默认集，绝不用裸色兜底）。 */
 @Composable
 internal fun declarativeSkin(tokens: RenderTokenSet?): DeclarativeSkin {
-    val shell = LocalShellTokenSet.current ?: DefaultShellTokenSet
+    val shell = currentShellTokens()
     val t = tokens ?: RenderTokenSet.DEFAULT
     return DeclarativeSkin(
         shell = shell,

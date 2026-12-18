@@ -1,5 +1,6 @@
 import com.eratw.port.buildlogic.ConvertArtProfileTask
 import com.eratw.port.buildlogic.StageGameAssetsTask
+import com.eratw.port.buildlogic.SeedQolDbSqliteHeader
 import com.eratw.port.buildlogic.bundledSuffixes
 import com.eratw.port.buildlogic.stagedDataDirs
 import com.eratw.port.buildlogic.stagedConfigFiles
@@ -8,7 +9,9 @@ import org.gradle.api.tasks.testing.Test
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
+    // W3（AGP 9 内置 Kotlin）：不再 apply org.jetbrains.kotlin.android —— AGP 9.0 起内置 Kotlin
+    // 默认启用，显式 apply 与新 DSL 不兼容会硬报错（官方迁移：developer.android.com/build/migrate-to-built-in-kotlin）。
+    // KGP 版本由根 plugins 块的 kotlin.jvm / kotlin.compose 2.4.21 自动对齐（≥2.2.10）。
     // 壳层 UI 用 Jetpack Compose（游戏画面仍是 CanvasConsoleView，经 AndroidView 嵌入）。
     alias(libs.plugins.kotlin.compose)
 }
@@ -67,7 +70,7 @@ val abiList: List<String> = (providers.gradleProperty("eratwAbi").orNull ?: "arm
 //   python tools/apkpack/inspect_apk.py --require-bundled
 // 日常小包：./gradlew --configure-on-demand :app:assembleDebug -PeratwSkipAssets=1
 //
-// 体积测算（2026-10-21 在 开发机 B 实测量；数字都在 :app:clean 之后取，增量打包会留下
+// 体积测算（2026-10-21 在 开发机 实测量；数字都在 :app:clean 之后取，增量打包会留下
 // 上一版大条目造成的空洞、读数虚高）：
 //   程序产物 STORED        378,023,628 B（program.erbc 328,799,098 + program.meta 49,224,530）
 //   resources/            327,799,249 B（3,399 个文件，2,547 webp + 592 png 为主，最大单条 9.1 MB）
@@ -78,7 +81,7 @@ val abiList: List<String> = (providers.gradleProperty("eratwAbi").orNull ?: "arm
 //   ⇒ 随包合计            713,052,089 B（679.9 MiB）
 //   ⇒ 打包开销实测 5,245,013 B（dex + resources.arsc + 签名 + 1.1 MB 自带字体）
 //   ⇒ **全 STORED 随包 APK 实测 718,297,161 B（685.0 MiB），一条命令 54 秒出包**
-//     （2026-10-21 在 开发机 B：真语料 + 按真产物字节数做的伪程序 328,799,098 + 49,224,530 B；
+//     （2026-10-21 在 开发机：真语料 + 按真产物字节数做的伪程序 328,799,098 + 49,224,530 B；
 //      伪程序只为量体积与验机制，正式包必须换 :tools:erbcc:compileCorpus 的真产物）
 //   ⇒ 「APK ≤ 420 MB」与「程序条目 STORED」在算术上不能同时成立：只有把程序条目改
 //     DEFLATE（-PeratwErbcCompress，实测 378 MB → 84,747,684 B）才落到 **约 425 MB**，
@@ -111,23 +114,23 @@ val skipBundledAssets = providers.gradleProperty("eratwSkipAssets").isPresent
 // 「内置 MOD」是两样东西，一起管：
 //   ① 盘上资产 `src/main/assets-samples/mods/rt2/`（7 份 manifest + demo 的 .erbm，8 件）；
 //      解包器会把它投到游戏根 `mods/rt2`，冷启即注册；
-//   ② Kotlin 载体 `:samples:family` / `:samples:memory` / `:samples:livingworld`，经 `:himera-runtime`
+//   ② Kotlin 载体 `:samples:family` / `:samples:memory` / `:samples:livingworld`，经 `:mod-runtime`
 //      生成的 `ModRegistry.carriers` 编译进 dex 并装配。
-// 缺省**两样都不进包**：assets-samples 不挂进 assets、`:himera-runtime` 生成空表、样例模块
-// 连依赖都不挂。要随包（开发档 / 需要内置 mod 的调试）显式给 `-PhimeraSamples=1`，
+// 缺省**两样都不进包**：assets-samples 不挂进 assets、`:mod-runtime` 生成空表、样例模块
+// 连依赖都不挂。要随包（开发档 / 需要内置 mod 的调试）显式给 `-PmodSamples=1`，
 // 此时行为与改造前逐字节一致。
 //
-// 跑 app 的载体相关单测与 modgen 资产对账也要带 `-PhimeraSamples=1`：那些用例以内置载体
+// 跑 app 的载体相关单测与 modgen 资产对账也要带 `-PmodSamples=1`：那些用例以内置载体
 // 为输入，缺省档的 `ModRegistry.carriers` 是空表（这是「默认不进包」的直接后果，不是缺陷）。
 // ===========================================================================
-val himeraSamples: Boolean =
-    when (val raw = providers.gradleProperty("himeraSamples").orNull?.trim()?.lowercase()) {
+val modSamples: Boolean =
+    when (val raw = providers.gradleProperty("modSamples").orNull?.trim()?.lowercase()) {
         null, "", "0", "false", "off", "no" -> false
         "1", "true", "on", "yes" -> true
-        else -> throw GradleException("-PhimeraSamples 只认 1/0（true/false），实际给的是「$raw」")
+        else -> throw GradleException("-PmodSamples 只认 1/0（true/false），实际给的是「$raw」")
     }
 
-if (himeraSamples) {
+if (modSamples) {
     // AGP 只认 `src/main/assets`；`assets-samples` 不是默认目录，不加 srcDir 就永远不进包 ——
     // 这是「解耦」在构建面唯一需要的动作。
     android.sourceSets.getByName("main").assets.srcDir("src/main/assets-samples")
@@ -143,32 +146,40 @@ val appIdOverride: String = providers.gradleProperty("eratwApplicationId").orNul
 // 不把缺省值写进这里，是为了一键出包工具（pack_one）仍能按 `versionCode = 23` 字面量抬号。
 val versionNameOverride: String = providers.gradleProperty("eratwVersionName").orNull
     ?.trim().orEmpty()
-val versionCodeOverride: Int = providers.gradleProperty("eratwVersionCode").orNull
-    ?.trim()?.toIntOrNull() ?: 0
+// 缺省（未传 -PeratwVersionCode，或传空白）⇒ 0：defaultConfig 里的 eraTW 字面量 versionCode
+// （:516 当前 34）原样生效，保证 eraTW 主出包零变化（:142-143 的设计）。显式传值但非法
+// （非整数 / 0 / 负数）⇒ 配置期直接失败，不许静默回落字面量 34 导致第三方壳误出同号包（F-N）。
+val versionCodeOverride: Int = run {
+    val raw = providers.gradleProperty("eratwVersionCode").orNull?.trim()
+    when {
+        raw == null || raw.isEmpty() -> 0
+        else -> raw.toIntOrNull()?.takeIf { it > 0 } ?: throw org.gradle.api.GradleException(
+            "-PeratwVersionCode 必须是正整数（读到 \"$raw\"）。该属性由第三方壳 profile / 出包账本提供" +
+                "（devtools/shell_profile.py 以 -PeratwVersionCode=<整数> 传入）；缺省不传时回落 " +
+                "app/build.gradle.kts defaultConfig 的 versionCode 字面量（当前 34）。请修正为正整数后重试，" +
+                "不要传非数字、0 或负数。",
+        )
+    }
+}
 // 程序条目（program.erbc / program.parts / program.meta）是否允许 DEFLATE。缺省 false = STORED。
 val erbcCompressed = providers.gradleProperty("eratwErbcCompress").isPresent
 // 正式包用：随包五类条目缺任一项就 fail，免得静默出一个「装上也玩不了」的包。
-// 引擎仓是子模块 Kotera/（克隆时需 `git submodule update --init --recursive`）。
-// 本脚本要在配置期读引擎仓的多个面：版本常量源码（erbc 新鲜度对账）、core-vm 源码树（编译器指纹）、
-// NativePlugin 账本投影与 himera-api 契约真源（ABI 兼容表）。
-val engineHome: File = File(rootProject.projectDir, "Kotera")
-val coreVmVersionSrc: File = listOf(
-    File(engineHome, "core-vm/src/main/kotlin/com/eratw/port/core/Version.kt"),
-    rootProject.file("core-vm/src/main/kotlin/com/eratw/port/core/Version.kt"),
-).firstOrNull { it.isFile }
-    ?: throw GradleException("找不到 core-vm 的 Version.kt：请先初始化引擎子模块（git submodule update --init --recursive）")
-val coreVmKotlinSrc: File = listOf(
-    File(engineHome, "core-vm/src/main/kotlin"),
-    rootProject.file("core-vm/src/main/kotlin"),
-).firstOrNull { it.isDirectory }
-    ?: throw GradleException("找不到 core-vm 源码根：请先初始化引擎子模块（git submodule update --init --recursive）")
-
 val requireComplete = providers.gradleProperty("eratwRequireComplete").isPresent
 // BADAPPLE 字符画帧（`bad/`，6573 个 txt、44.6 MB）只有 TITLE.ERB 的 @BADAPPLE 演示会读，
 // 而演示在本移植缺省关闭（`#DIM CONST TITLE_DEMO_ENABLED = 0`）⇒ 打开这个开关可以把它
 // 从随包目录里剔掉：APK 少 44.6 MB，云测上传与首启解包都更快。想恢复演示时去掉开关即可
 // （GameAssetInstaller 对缺失的 `bad/` 目录是容忍的：assets.listDir 返回空表即跳过）。
 val skipBadFrames = providers.gradleProperty("eratwSkipBadFrames").isPresent
+
+// WGPU-RENDER 总开关（CONTRACT-CONVERGE-S4 §2 P4-6：**缺省开**；契约 §12.1 裁定 2：玩家可见
+// 后端开关 = 否）。这是**构建期 opt-out**，不进设置页、不进 Intent：缺省把控制台呈现权交给
+// :render-wgpu 的 WgpuConsoleMount（surface 下沉出图，Canvas 停止落笔）；`-PeratwWgpuRender=0`
+// （或 false/off/no）才回 Canvas ⇒ 运行期零 surface、零泵线程，行为与翻转前基线逐字节相同。
+// 回退包 = 同源构建带该 opt-out，见 CONTRACT-CONVERGE-S4 §4.4 L4。
+// 后续 Vulkan→GLES 能力阶梯在 Rust 侧自动选后端，不在这一层加玩家开关。
+val wgpuRenderOptOut = providers.gradleProperty("eratwWgpuRender").orNull
+    ?.trim()?.lowercase() in setOf("0", "false", "off", "no")
+val wgpuRenderEnabled = !wgpuRenderOptOut
 
 // NativePlugin 装配层：逗号分隔的插件 id。
 // **缺省 = 账本派生**（`specs/native-plugins.enabled.txt`，由 devtools/gen_native_plugins.py
@@ -177,11 +188,11 @@ val skipBadFrames = providers.gradleProperty("eratwSkipBadFrames").isPresent
 // 不存在「账本加插件、app 忘同步」这类静默失效（PLUGIN-ENABLE-1）。
 // 显式 -PeratwNativePlugins=none = 不注册任何适配器（CALLSHARP 未注册名走官方缺插件形态）。
 // 禁载与装配已解耦：插件的禁载由账本 enabled=false 派生，本侧不掺和。
+val engineHome: File = File(rootProject.projectDir, "Kotera")
 val enabledIdsFile = listOf(
     File(engineHome, "specs/native-plugins.enabled.txt"),
     rootProject.file("specs/native-plugins.enabled.txt"),
-).firstOrNull { it.isFile }
-    ?: throw GradleException("找不到 specs/native-plugins.enabled.txt：请先初始化引擎子模块（git submodule update --init --recursive）")
+).firstOrNull { it.isFile } ?: rootProject.file("specs/native-plugins.enabled.txt")
 require(enabledIdsFile.isFile) {
     "缺少 $enabledIdsFile（NativePlugin 账本投影）：先跑 python devtools/gen_native_plugins.py"
 }
@@ -237,6 +248,8 @@ val bundledErbcDir: File? = when {
     // erbcc 自己的 `--out` 帮助文案写的是 `tools/erbcc/erbc-out/`（Main.kt:60）—— 两处都试，
     // 免得「明明编了却没随包」这种问题要靠人肉猜路径。
     else -> listOf(
+        File(engineHome, "tools/erbcc/build/erbc-out/erbc.v1"),
+        File(engineHome, "tools/erbcc/erbc-out/erbc.v1"),
         File(projectDir, "../tools/erbcc/build/erbc-out/erbc.v1"),
         File(projectDir, "../tools/erbcc/erbc-out/erbc.v1"),
     ).firstOrNull { it.isDirectory }
@@ -258,6 +271,12 @@ val bundledSeedQolDb: File? = providers.gradleProperty("eratwSeedQolDb").orNull
         if (!f.isFile || f.length() == 0L) {
             throw GradleException(
                 "-PeratwSeedQolDb 指向的文件不存在或为空：$f；先跑 devtools/gen_qol_seeddb.py 生成预置库",
+            )
+        }
+        SeedQolDbSqliteHeader.validate(f)?.let { reason ->
+            throw GradleException(
+                "-PeratwSeedQolDb 指向的文件不是 SQLite 库：$f（$reason）；"
+                    + "先跑 devtools/gen_qol_seeddb.py 生成预置库",
             )
         }
         f
@@ -441,21 +460,26 @@ if (releaseBuildRequested) {
 }
 // ==== END channel-guard ====
 
-// M4-SKEL：最小可运行外壳。minSdk 21 + core library desugaring 同时覆盖老机型（Android 5.0）
-// 与新系统。
+// W3（CONTRACT-KMP-IOS-2 §3.3 K-1）版本面升级：minSdk 24（契约 §1.3 裁定，放弃 21，解除
+// CMP 1.13.0 的下限约束）、compileSdk 37.1（CMP 1.13.0 必需的 minor API level）、
+// AGP 9.5.3 + Gradle 9.6.0 + build-tools 36.0.0。targetSdk 按最小改动保留 36（契约未要求抬；
+// 若 AGP 9.5.3 强制 targetSdk ≥ compileSdk 再抬到 37.1 并在回执记录「AGP 强制」+ 报错原文）。
 //
-// compileSdk / targetSdk = 36（Android 16，2026-10-30 随玩家反馈「一加，安卓16，直接闪退」收口）：
-// - AGP 还是 8.8.2（自报「tested up to compileSdk = 35」⇒ 每次构建一条 warning）。**刻意不**跟着
-//   升 AGP：8.9+ 要 Gradle 8.11.1，那是全 lane 共用的 wrapper，而本仓没有用到任何 API 36 的
-//   新符号，warning 只是噪音。等真要写 36 专属代码时再一并升。
-// - targetSdk 36 的两条行为变更对本外壳都是空：edge-to-edge 取消 opt-out（我们本来就是
-//   `setDecorFitsSystemWindows(false)` + 沉浸式，见 MainActivity.applyImmersiveMode），
-//   以及 ≥600dp 屏忽略 `screenOrientation`（手机 411dp 不受影响；平板会自由旋转，
-//   版面按屏宽反推列数因此不会崩，只是不再是横屏 199 列）。
+// minSdk 24 后 core library desugaring 仍兜住 java.nio.file / java.time（java.time 原生要 API 26）。
+// targetSdk 36 的两条行为变更对本外壳都是空：edge-to-edge 取消 opt-out（我们本来就是
+// `setDecorFitsSystemWindows(false)` + 沉浸式，见 MainActivity.applyImmersiveMode），
+// 以及 ≥600dp 屏忽略 `screenOrientation`（手机 411dp 不受影响；平板会自由旋转，
+// 版面按屏宽反推列数因此不会崩，只是不再是横屏 199 列）。
 android {
     namespace = "com.eratw.port.android"
-    // A-5：compileSdk/minSdk/targetSdk 走 catalog 的 versions 段（值与改前逐字同值）。
-    compileSdk = libs.versions.compileSdk.get().toInt()
+    // W3（CONTRACT-KMP-IOS-2 §3.3 K-1）：compileSdk 37.1 带 minor API level，走 AGP 9 展开 DSL；
+    // 主版本/minor 从 catalog 字符串解析，不散落字面量。minSdk/targetSdk 仍走 catalog 的 Int 域。
+    val compileSdkVersion = libs.versions.compileSdk.get()
+    compileSdk {
+        version = release(compileSdkVersion.substringBefore('.').toInt()) {
+            minorApiLevel = compileSdkVersion.substringAfter('.').toInt()
+        }
+    }
 
 
     defaultConfig {
@@ -532,8 +556,14 @@ android {
         // 0.2.488 / 32（2026-12-03）：一键出包工具按发版要求自动抬号。
         // 0.2.489 / 33（2026-12-03）：一键出包工具按发版要求自动抬号。
         // 0.2.490 / 34（2026-12-07）：一键出包工具按发版要求自动抬号。
-        versionCode = 34
-        versionName = "0.2.490"
+        // 0.2.491 / 35（2026-12-11）：代码缓存回收策略四件套 + 回合取指画像（turn.end.prof）。
+        // 0.2.492 / 36（2026-12-11）：运行期语句物化默认关逐条 interning（单条 536→222us）。
+        // 0.2.493 / 37（2026-12-11）：物化单价再削 —— 枚举名解析表 + 惰性档短串备忘
+        // （探针顺序段 212→3.8us/条），回合触及块数读数 tch 随 turn.end.prof 上报。
+        // 0.2.494 / 38（2026-12-15）：wgpu 渲染缺省开启（构建期 opt-out 保留 -PeratwWgpuRender=0），
+        // 玩家用 surface 下沉出图，Canvas 退为自动降级兜底（WgpuRenderWatchdog）。
+        versionCode = 38
+        versionName = "0.2.494"
         // SHELL-PROFILE：第三方包用版本账本的值覆盖上面的 eraTW 号段（缺省 -P 时空 ⇒ 不覆盖）。
         // 覆盖写在字面量之后，pack_one 仍按第一处 `versionCode = <n>` 抬 eraTW 的号，互不干扰。
         if (versionCodeOverride > 0) versionCode = versionCodeOverride
@@ -591,9 +621,14 @@ android {
         val nativePluginsLiteral = nativePluginsRaw.replace("\\", "\\\\").replace("\"", "\\\"")
         buildConfigField("String", "eratwNativePlugins", "\"$nativePluginsLiteral\"")
 
+        // WGPU-RENDER 总开关（见脚本前部 wgpuRenderEnabled 的口径）：构建期常量，
+        // 运行时只读一次 —— 关态连 WgpuConsoleMount 都不构造。
+        buildConfigField("boolean", "eratwWgpuRender", wgpuRenderEnabled.toString())
 
-        // M10-CLOUD 取证装置（androidTest）需要；uiautomator 只能取 2.3.0——2.4.0 的 minSdk 是 23，
-        // 会在 manifest 合并处挡住本工程的 minSdk 21（runner/core 1.7.0 与 monitor 1.8.0 都是 minSdk 21）。
+
+        // M10-CLOUD 取证装置（androidTest）需要；uiautomator 钉 2.3.0（W3 前因 2.4.0 的 minSdk 23
+        // 挡住旧 minSdk 21 而锁版）。W3 已把 minSdk 抬到 24，2.4.0 的 minSdk 23 不再构成合并阻挡，
+        // 但测试依赖升级不属 K-1 版本面，本波不夹带，版本仍走 catalog。
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // 资源收紧：本 APK 自带资源只有字体、主题、一张图标和设置页「关于」卡的那张开发者头像，
@@ -603,9 +638,9 @@ android {
         // 密度：本工程没有任何 -hdpi/-xhdpi 限定目录，故无需 density 过滤，也不开 APK 分包
         // （目标是单个通用包，splits.density 会把安装步骤变复杂、收益为 0）。
 
-        // ABI 收紧：本工程是纯 JVM/Kotlin，当前没有任何 .so（jniLibs 为空），
-        // 这两条现在不改变体积，作用是挡住将来某个 AAR 带进 x86/mips 的 .so。
-        // 要跑 x86_64 模拟器时加 -PeratwAbi=x86_64（逗号分隔可写多个）。
+        // ABI 收紧：本工程唯一的 .so 是 liberatw_wgpu.so（R14 起由本模块打包，见文件下半部
+        // 的 syncWgpuJniLibs），其余依赖不带任何原生库。这两条同时把「将来某个 AAR 带进
+        // x86/mips」一起挡掉。要跑 x86_64 模拟器时加 -PeratwAbi=x86_64（逗号分隔可写多个）。
         ndk {
             abiFilters += abiList
         }
@@ -670,6 +705,11 @@ android {
         buildConfig = true
         // 壳层 Compose（2026-10-23）：游戏画面仍走 CanvasConsoleView，只壳层用 Composable。
         compose = true
+        // W3（AGP 9）：resValues 特性在 AGP 9 默认关闭（android.defaults.buildfeatures.resvalues
+        // 由 true 改 false），但 defaultConfig 有大量 resValue(...)（app_name / 上报通道 / 镜像表等），
+        // 必须显式开启，否则配置期报 "defaultConfig contains custom resource values, but the feature is disabled."
+        // 官方锚：AGP 9.0 release notes 行为变更表（developer.android.com/build/releases/agp-9-0-0-release-notes）。
+        resValues = true
     }
 
     // lintVital 缺省关（PERF-PACK-SPEED R1）。它是 `assembleRelease` 的隐式依赖，本机实测
@@ -733,18 +773,88 @@ kotlin {
     }
 }
 
+// ── liberatw_wgpu.so 的打包口（R14 迁入）─────────────────────────────────────────────
+// 为什么在 app 而不是 :render-wgpu：R14 把 :render-wgpu 改成纯 KMP 门面（commonMain 门面 +
+// jvmMain JNI 出口，Android 消费 jvm 变体），它不再有 Android 变体，也就没有 AAR 可承载
+// jniLibs。**原生产物随壳层走**：:app 是唯一装配 Android 产物的模块，.so 从这里进包。
+// 桌面（:desktop 将来）自取 dylib/so，iOS 走 framework，同一份口径。
+//
+// 源目录在 Rust 侧尚未构建时可能不存在：Sync 用 onlyIf 跳过，Sync 与 assembleDebug 都不得因此失败。
+// 路径基准 = Gradle 根 eratw-android/（crates/ 就在其下）。
+val wgpuJniLibsSrc = project.layout.projectDirectory.dir("../Kotera/crates/android-jni/jniLibs")
+val wgpuJniLibsOut = layout.buildDirectory.dir("generated/wgpuJniLibs")
+
+// ── liberatw_vm_native.so 的打包口（VM 原生快路径 H1-H7/H10）──────────────────────────
+// 与 wgpu 同口径：源目录由 devtools/build_vm_native_android.py 交叉编译产出
+// （arm64-v8a / armeabi-v7a / x86_64 三 ABI），缺目录时 Sync onlyIf 跳过、不阻断构建；
+// 运行期 core-vm 的 NativeFlatBridge 通过 System.loadLibrary("eratw_vm_native") 加载，
+// 加载失败或解析异常时自动回退 Kotlin 原路径（strict 仅测试显式开启）。
+val vmNativeJniLibsSrc = project.layout.projectDirectory.dir("../Kotera/crates/vm-native/jniLibs")
+val vmNativeJniLibsOut = layout.buildDirectory.dir("generated/vmNativeJniLibs")
+
+// 生成目录即使为空也必须存在：onlyIf 跳过时 Sync 的 doFirst 不会执行，故配置期先 mkdirs 兜底，
+// 保证 addStaticSourceDirectory 指向的绝对路径始终存在。
+wgpuJniLibsOut.get().asFile.mkdirs()
+vmNativeJniLibsOut.get().asFile.mkdirs()
+
+val syncWgpuJniLibs = tasks.register<Sync>("syncWgpuJniLibs") {
+    // 配置缓存（Gradle 9 默认开）只认序列化得动的捕获：`onlyIf` / `doFirst` 直接引用脚本作用域里的
+    // `wgpuJniLibsSrc` / `wgpuJniLibsOut` 会把整个 build script 对象拖进任务状态，构建在
+    // 「Configuration cache problems found」处整轮判失败 —— assembleRelease 已经把 APK 打出来了也白搭
+    // （2026-12-15 出正式包实测，连挂两轮）。下沉成 File 局部值后任务状态里只剩路径。
+    val srcDir = wgpuJniLibsSrc.asFile
+    val outDir = wgpuJniLibsOut.get().asFile
+    from(srcDir)
+    into(outDir)
+    onlyIf { srcDir.exists() }
+    doFirst { outDir.mkdirs() }
+}
+
+val syncVmNativeJniLibs = tasks.register<Sync>("syncVmNativeJniLibs") {
+    from(vmNativeJniLibsSrc)
+    into(vmNativeJniLibsOut)
+    onlyIf { vmNativeJniLibsSrc.asFile.exists() }
+    doFirst { vmNativeJniLibsOut.get().asFile.mkdirs() }
+}
+
+// AGP 9 禁止给 Android SourceSet API 塞 Provider（"You cannot add Provider instances to the
+// Android SourceSet API"），用 Variant Sources API 注册生成目录的绝对路径；
+// 任务先后顺序由下面 preBuild.dependsOn(...) 显式保证。
+androidComponents {
+    onVariants { variant ->
+        variant.sources.jniLibs?.addStaticSourceDirectory(wgpuJniLibsOut.get().asFile.absolutePath)
+        variant.sources.jniLibs?.addStaticSourceDirectory(vmNativeJniLibsOut.get().asFile.absolutePath)
+    }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn(syncWgpuJniLibs)
+    dependsOn(syncVmNativeJniLibs)
+}
+
 dependencies {
     implementation("com.eratw.port:core-vm")
+    // PLATFORM-SPLIT-A：app 源码直接 import 端口实现（`ModStore` / `AtomicFiles` / `HttpsRedirects`
+    // 现居 core-platform/jvmMain），不再靠 core-vm 的 api 链搭便车——直接用的 API 就直连声明。
+    implementation("com.eratw.port:core-platform")
     // ASYNC-C 第一期：宿主侧帧泵 / 心跳诊断 / 异步存档只用 core-async 的 P0 公开面
     // （EngineAsyncRuntime / JobSystem / VmMailbox / TimerQueue / EngineClock）。
     implementation("com.eratw.port:core-async")
+    // M4 / kmp3-m4：壳层 UI 契约（纯 JVM，零 UI 框架 import）；app 是消费方，方向 app -> ui-contract。
+    implementation(project(":ui-contract"))
     implementation(project(":render-canvas"))
-    implementation(project(":platform"))
-    // Himera Mod Framework 运行时（HIMERA-W1：宿主机 + 载体注册表同住一个模块）。
+    // WGPU-RENDER M1b：控制台呈现后端的装配口（WgpuConsoleMount，SurfaceView 下沉出图）。
+    // 受 BuildConfig.eratwWgpuRender 门控（缺省开；opt-out 构建 ⇒ 不进装配，零 surface / 零线程）。
+    implementation(project(":render-wgpu"))
+    // I3 方案 A（CONTRACT-PLATFORM-SPLIT-A）：原 `:platform` 拆成 android/通用两半；
+    // 本模块只点名 `:platform-android`（它 api 再导出 `:platform-common`），import 零变动。
+    implementation(project(":platform-android"))
+    // 引擎侧 Mod 框架运行时（HIMERA-W1 把宿主机 + 载体注册表合成一个模块；MODAPI-UNBRAND
+    // 2026-12-08 去品牌名 `himera-runtime` → `mod-runtime`）。
     // 2026-11-16 起载体名单由构建期扫 @ModCarrier 生成（ModRegistry.carriers），不在 app 里
-    // 逐个点名载体模块；各载体模块仍只 api :himera-api（F1 判据），core-vm 不从它们漏进宿主。
+    // 逐个点名载体模块；各载体模块仍只 api :mod-api（F1 判据），core-vm 不从它们漏进宿主。
     // 2026-12-07 HIMERA-W1 合流：原宿主机与载体注册表是两个模块、两行依赖，现在只认一个组合根。
-    implementation(project(":himera-runtime"))
+    implementation(project(":mod-runtime"))
     coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
     // 壳层 Compose：只用于输入条 / 右侧选项栏 / 覆盖层 / 设置入口；游戏画面仍是
     // CanvasConsoleView（经 AndroidView 嵌入），渲染与命中路径零改动。
@@ -754,8 +864,9 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.activity.compose)
-    // M10-CLOUD 取证装置。uiautomator 锁 2.3.0：2.4.0 的 minSdk 是 23，会在 manifest 合并处
-    // 挡住本工程（minSdk 21）。runner 1.7.0 以 compile 作用域带入 junit，故不单独声明。
+    // M10-CLOUD 取证装置。uiautomator 钉 2.3.0（W3 前因 2.4.0 的 minSdk 23 挡旧 minSdk 21）；
+    // W3 minSdk 抬到 24 后该阻挡消失，但测试依赖升级不属 K-1，本波不夹带。
+    // runner 1.7.0 以 compile 作用域带入 junit，故不单独声明。
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.uiautomator)
@@ -766,7 +877,7 @@ dependencies {
     // :tools:erbcc 的 ErbModuleCompiler / SignatureExport。test-only，不进 APK。
     testImplementation("com.eratw.port:erbcc")
     // 载体白盒集成测试（ModCarrierRegistryTest / ModHeirWireTest / ModArbitrationRoundWireTest
-    // 等直读 FamilyMod / CharacterMod 的实例面）：:himera-runtime 的载体依赖已改 implementation
+    // 等直读 FamilyMod / CharacterMod 的实例面）：:mod-runtime 的载体依赖已改 implementation
     // 做生产面编译期隔断，测试源集要自己点名。test-only：不进 APK，也不进生产编译面。
     testImplementation("com.eratw.port:samples-family")
     testImplementation("com.eratw.port:samples-memory")
@@ -788,9 +899,10 @@ dependencies {
 // 传的是原始端点/镜像串（它们本来就是包内明文资源，不是机密）；令牌只传布尔「有/无」，
 // 值绝不出现在系统属性、测试输出或任何产物里。
 tasks.withType<Test>().configureEach {
-    // 2026-11-26 接线：本模块测试此前无 maxHeapSize ⇒ 吃 Gradle 缺省 512 MB，
-    // 真口上整包导入链（KojoTranscodeChainEndToEndTest 判据3-3）会在「补丁产物编码失败：Java heap space」处中止。
-    // 把堆抬到 2 GB 后该格约 47s 跑完、整套件 5/0 绿。
+    // 2026-11-26 判词 20 收口时接线：本模块测试此前无 maxHeapSize ⇒ 吃 Gradle 缺省 512 MB，
+    // 真口上整包导入链（KojoTranscodeChainEndToEndTest 判据3-3）在 30.02s 处以「补丁产物编码失败：Java heap space」中止。
+    // 同一条命令把堆抬到 2 GB 后该格 46.691s 真跑完、整套件 5/0 绿（读数归档于本机验证记录，
+    // XML sha256 ad17c68ca5…；改前红 XML 快照见本机验证记录）。
     // 这是容量配置不是语义：堆上限抬高的同时把「真包体积」这条测得动，缺省值不动 core-vm/render 各模块的 3g/1g 口径。
     maxHeapSize = "2g"
     systemProperty("eratw.build.reportEndpoint", reportEndpointRaw)
@@ -814,7 +926,7 @@ tasks.register<ConvertArtProfileTask>("convertArtProfile") {
     val profPath = providers.gradleProperty("eratwArtProfile").orNull
         ?: throw GradleException(
                 "convertArtProfile 需要 -PeratwArtProfile=<设备上拉回来的 .prof>；" +
-                "采集方法见 profileable 构建的 art 采集说明",
+                "采集方法见 devtools/t63_profile.py 的 collect 子命令",
         )
     profileFile.set(file(profPath))
     val apkOverride = providers.gradleProperty("eratwArtApk").orNull
@@ -951,8 +1063,14 @@ if (bundlingEnabled) {
         }
         // root=game 的语料补丁（CSV/_Rename.csv 等）在 staging 时改随包字节；索引改了必须重跑。
         rootProject.file("devtools/corpus-patches").takeIf { it.isDirectory }?.let { corpusPatchesDir.set(it) }
-        erbccVersionSource.set(coreVmVersionSrc)
-        compilerSources.from(fileTree(coreVmKotlinSrc) { include("**/*.kt") })
+        erbccVersionSource.set(File(engineHome, "core-vm/src/main/kotlin/com/eratw/port/core/Version.kt"))
+        // compilerSources 保守增量指纹 = `ErbcFreshness.COMPILER_SOURCE_ROOTS` 与 Rust
+        // `compiler-digest` 同一三根：core-vm commonMain + jvmMain 两棵整树 + erbcc 驱动整树。
+        // 漏任一根都会让「改了编译器实现却命中 UP-TO-DATE」拿旧产物；运行期 manifest 闸只是
+        // 事后拦，不能替代输入面。
+        compilerSources.from(rootProject.fileTree(File(engineHome, "core-vm/src/main/kotlin")) { include("**/*.kt") })
+        
+        compilerSources.from(rootProject.fileTree(File(engineHome, "tools/erbcc/src/main/kotlin")) { include("**/*.kt") })
         repoRoot.set(engineHome)
         // PK-3：stageGameAssets 执行体内的 Rust manifest 新鲜度闸（buildSrc 调
         // devtools/rust_manifest_freshness.py）共用配置期解析出的 python；跨机复用 pin 产物时
@@ -962,7 +1080,16 @@ if (bundlingEnabled) {
             ?.let { corpusRootOverride.set(it) }
     }
 
-    android.sourceSets.getByName("main").assets.srcDir(gameAssetsRoot)
+    // W3（AGP 9）：legacy sourceSet `assets.srcDir(Provider<Directory>)` 被禁
+    // （android.sourceset.disallowProvider 默认 true），迁移到 Variant Sources API。
+    // stageGameAssets.outRoot 是 DirectoryProperty（buildSrc StageGameAssetsTask.kt:77），
+    // 走 addGeneratedSourceDirectory 由 AGP 把 stageGameAssets 接到各变体 assets 合并任务；
+    // 下面 preBuild 钩子保留作双保险（Gradle 对同一 task 的重复依赖去重，无副作用）。
+    androidComponents {
+        onVariants { variant ->
+            variant.sources.assets?.addGeneratedSourceDirectory(stageGameAssets) { it.outRoot }
+        }
+    }
     tasks.named("preBuild").configure { dependsOn(stageGameAssets) }
 } else if (skipBundledAssets) {
     // 两个开关同时给 = 自相矛盾：随包全关时 `stageGameAssets` 根本没注册，
@@ -1141,7 +1268,7 @@ tasks.register<Exec>("rustccCompileErbc") {
 // 断言「行恰为 1..MOD_ENGINE_API_VERSION」兜底。手写的失效模式是「bump 了版本、忘了补行」——
 // 测试只在人跑测试时报红，构建本身不拦，表就悄悄落后于引擎 API。
 //
-// 现在唯一真源是 `himera-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt`：
+// 现在唯一真源是 `mod-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt`：
 //   · 行集合 = 该文件 `object ModApi` 的 `const val VERSION`（= :app 侧 MOD_ENGINE_API_VERSION，
 //     见 app/src/main/kotlin/com/eratw/port/android/ModVersionReadout.kt:23 的转发常数）；
 //   · 每行说明 = 该对象 KDoc 里「`N` = …」版本条目的首段逐字截取 + 条目行号区间。
@@ -1157,13 +1284,19 @@ tasks.register<Exec>("rustccCompileErbc") {
 // 放行等于把闸关掉，比不放闸更糟。
 // ---------------------------------------------------------------------------
 
-val abiCompatRepoRoot = if (File(engineHome, "himera-api").isDirectory) engineHome else rootProject.projectDir
+val abiCompatRepoRoot = engineHome
 val abiCompatGenerator = rootProject.file("devtools/gen_abi_compat.py")
+// KMP 步 2 后 ModApi.kt 落在 commonMain（保留 jvmMain/main 候选）：候选链全缺即**配置期硬失败**，
+// 绝不因为搬了源集就让 ABI 闸读到不存在的文件、静默对空集放行。
 val abiCompatModApiSource = listOf(
-    File(engineHome, "himera-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt"),
-    rootProject.file("himera-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt"),
-).firstOrNull { it.isFile }
-    ?: throw GradleException("找不到 himera-api 的 ModApi.kt：请先初始化引擎子模块（git submodule update --init --recursive）")
+    "himera-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt",
+    "mod-api/src/jvmMain/kotlin/com/eratw/port/modapi/ModApi.kt",
+    "mod-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt",
+).map { File(engineHome, it) }.firstOrNull { it.exists() }
+    ?: throw GradleException(
+        "abiCompatModApiSource：mod-api 的 ModApi.kt 在 commonMain / jvmMain / main 下都不存在。" +
+            "ABI 兼容表不许静默对空集生成——搬源集后请同步本候选链。",
+    )
 val abiCompatAssetFile = file("src/main/assets/mod-api-abi-compat.tsv")
 
 // python 解析链（resolveEratwPython / eratwPython / eratwPythonMissingHint）已上移到脚本前部，

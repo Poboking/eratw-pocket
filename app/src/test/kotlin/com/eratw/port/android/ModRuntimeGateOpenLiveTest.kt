@@ -126,7 +126,7 @@ class ModRuntimeGateOpenLiveTest {
         ProgramLoader.loadMapped(erbc.resolve("program.erbc"))
 
     private fun baseMetadata(erbc: Path): BootMetadata =
-        BootMetadata.read(erbc.resolve("program.meta"))
+        BootMetadata.read(erbc.resolve("program.meta").toString())
 
     /** 临时游戏根：`erbc.v1/program.meta` 指向真 meta（同卷硬链优先，跨卷退复制）。 */
     private fun gameRoot(erbc: Path): File {
@@ -209,3 +209,4 @@ class ModRuntimeGateOpenLiveTest {
             if (gateOn() && erbcDirOrNull() != null) listOf(arrayOf<Any>()) else emptyList()
     }
 }
+

@@ -359,7 +359,7 @@ internal object CrashForensics {
             )
             val gameRootPath = runCatching {
                 // 会话里已有内存中的根，崩溃线程上零 IO；没有会话才回退到选根/建根。
-                crashHostProvider?.invoke()?.debugSession()?.gameRoot?.toFile()?.absolutePath
+                crashHostProvider?.invoke()?.debugSession()?.gameRoot?.let { java.io.File(it).absolutePath }
                     ?: GameStorage(context).gameRoot().absolutePath
             }.getOrDefault("")
             intent.putExtra(ThirdPartyFaultAttribution.EXTRA_GAME_ROOT, gameRootPath)

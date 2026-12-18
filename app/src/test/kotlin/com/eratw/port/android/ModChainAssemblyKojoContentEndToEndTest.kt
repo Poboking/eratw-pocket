@@ -151,7 +151,7 @@ class ModChainAssemblyKojoContentEndToEndTest {
 
     private fun baseProgram(corpus: Corpus) = ProgramLoader.loadMapped(corpus.erbc.resolve("program.erbc"))
 
-    private fun baseMetadata(corpus: Corpus) = BootMetadata.read(corpus.erbc.resolve("program.meta"))
+    private fun baseMetadata(corpus: Corpus) = BootMetadata.read(corpus.erbc.resolve("program.meta").toString())
 
     /** 临时游戏根：`erbc.v1/program.meta` 指真 meta（同卷硬链，跨卷退复制），mods 落临时根。 */
     private fun gameRoot(corpus: Corpus, name: String): File {
@@ -432,3 +432,4 @@ class ModChainAssemblyKojoContentEndToEndTest {
         const val KOJO_DIARY_PACKAGE = "kojo.remilia.diary"
     }
 }
+

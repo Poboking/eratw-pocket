@@ -28,7 +28,7 @@ import org.junit.rules.TemporaryFolder
  * MODDX3-A2 探针：ERB 数据轨（.erbm 口上包）加一个可攻略新角色「今天」的行为钉板
  * （CONTRACT-MODDX3-A2 §3；判词 = 部分可行，逐探针判据见
  * `fixtures/moddx-a2-chara/expected-outcomes.tsv`，六章论证见
- * `docs/agent/RECON-MODDX3-A2.md`）。
+ * `docs/RECON-MODDX3-A2.md`）。
  *
  * ## 探针矩阵（与夹具一一对应，全部走真导入链 / 真 VM）
  *

@@ -1,48 +1,59 @@
-# eratw-android 版本目录（A-5 波）：全仓依赖坐标与构建常量的唯一落点。
-# 纪律：只收纳现状，禁止顺手升级任何版本；JVM 面统一 17（纯 JVM 模块的
-# jvmToolchain 与 Android 模块的 jvmTarget / compileOptions 同值）；
-# compileSdk 以 app 为准（36）。render-canvas 仍锁 35 —— 本波零行为变化纪律
-# 只放行 platform 35 到 36 这一处，render-canvas 的对齐留给下一波决策
-# （见 render-canvas/build.gradle.kts 的原地注释）。
+# eratw-android 版本目录（W3 / CONTRACT-KMP-IOS-2 §3.3 K-1）：全仓依赖坐标与构建常量的唯一落点。
+# 纪律：版本面单源；JVM 面统一 17（纯 JVM 模块的 jvmToolchain 与 Android 模块的
+# jvmTarget / compileOptions 同值）。W3 起 compileSdk = 37.1（带 minor API level，
+# 使用处走 AGP 9 展开 DSL）、minSdk = 24（契约 §1.3 裁定，放弃 21，解除 CMP 下限）；
+# targetSdk 按最小改动保留 36。render-canvas 本波一并沿 catalog，不再锁字面 35。
 # 注：JUnit4 与 JUnit5 并存是刻意现状（本波只收纳不统一，统一另立波）。
 
 [versions]
-agp = "8.8.2"
-kotlin = "2.0.20"
+agp = "9.5.3"
+kotlin = "2.4.21"
 junitJupiter = "5.10.2"
+# 桌面图片解码：JDK 无内置 webp reader，素材集大量 .webp（神签/立绘等）在桌面端会解不动、
+# 降级成 <img src=...> 字面文本。TwelveMonkeys 的 imageio-webp 走 ImageIO SPI 自动注册，
+# JvmImageFrames 的 getImageReaders 路径无需改动即可命中（Android 侧走 BitmapFactory，不受影响）。
+twelvemonkeys = "3.12.0"
 junit4 = "4.13.2"
+# 桌面进程内 C ABI：JNA 只做「Kotlin 侧按 C 签名调 Rust dll」，边界仍是纯 C；
+# iOS/鸿蒙各自用自己的 interop 调同一套导出符号，不依赖 JNA。
+jna = "5.17.0"
 asm = "9.8"
 desugarJdkLibsNio = "2.1.5"
-composeBom = "2024.12.01"
+composeBom = "2026.11.01"
 activityCompose = "1.9.3"
 androidxTestRunner = "1.7.0"
 androidxTestCore = "1.7.0"
 androidxTestUiautomator = "2.3.0"
 androidxProfileinstaller = "1.4.1"
-# SQLite 迁移：2.5.2 是保留 minSdk 21 的最后一档 bundled 驱动；SQLite 3.46.0，
-# 16 KB page-size 对齐已实测。JVM 变体只用于桌面测试/vmdbg。
+# SQLite 迁移：2.5.2（SQLite 3.46.0，16 KB page-size 对齐已实测）；JVM 变体只用于桌面测试/vmdbg。
+# W3：minSdk 抬到 24 后 2.6+ 不再受旧下限阻挡，但 SQLite 驱动升级不属 K-1 版本面，本波不夹带。
 androidxSqlite = "2.5.2"
-# 构建常量：三个 sdk 值是 Int 域，使用处 toInt()；jvmTarget 同时喂
-# jvmToolchain(int)、JvmTarget.fromTarget(str) 与 JavaVersion.toVersion(str)。
-compileSdk = "36"
-minSdk = "21"
+# 构建常量：minSdk/targetSdk 是 Int 域（使用处 toInt()）；compileSdk 是带 minor 的 "37.1"
+# 字符串，使用处拆主版本/minor 走 AGP 9 展开 DSL（release(37) { minorApiLevel = 1 }）。
+# jvmTarget 同时喂 jvmToolchain(int)、JvmTarget.fromTarget(str) 与 JavaVersion.toVersion(str)。
+compileSdk = "37.1"
+minSdk = "24"
 targetSdk = "36"
 jvmTarget = "17"
-# A-6 质量闸：detekt 静态扫描；1.23.x 的最新补丁版，解析器兼容 Kotlin 2.0.20 源面。
+# 质量闸：detekt 静态扫描；1.23.8 是 Maven Central 最新稳定版（官方声明支持 Gradle 8.x，
+# 在 Gradle 9.6 的加载/执行以 W3 实跑为准；不擅自升 dev.detekt alpha）。
 detekt = "1.23.8"
 # 素材导入：7z 解包（纯 JVM，Android 可用）；xz 是 commons-compress 读 LZMA2 的可选依赖。
 commonsCompress = "1.26.2"
 xz = "1.10"
-# Compose Multiplatform（2026-11-11）：uipreview 的**壳层预览口**用它把 Compose 件真渲染成
-# 像素（Skiko 光栅化，Windows/Linux/macOS 通吃）。1.7.1 与 Kotlin 2.0.20 配对。
-composeMultiplatform = "1.7.1"
+# Compose Multiplatform（W3 升到 1.13.0，2026-12-01 发布）：uipreview 的壳层预览口用它把
+# Compose 件真渲染成像素（Skiko 光栅化，Windows/Linux/macOS 通吃）。1.13.0 与 Kotlin 2.4.20+
+# 配对，Android 侧 minSdk 24、compileSdk 37.1 必需。
+composeMultiplatform = "1.13.0"
 
 [libraries]
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junitJupiter" }
+twelvemonkeys-webp = { module = "com.twelvemonkeys.imageio:imageio-webp", version.ref = "twelvemonkeys" }
 # 无版本声明，与改前逐字同值：launcher 版由 junit-jupiter 的传递元数据供给。
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
 asm = { module = "org.ow2.asm:asm", version.ref = "asm" }
 junit4 = { module = "junit:junit", version.ref = "junit4" }
+jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 desugar-jdk-libs-nio = { module = "com.android.tools:desugar_jdk_libs_nio", version.ref = "desugarJdkLibsNio" }
 # Compose BOM 与三件套：ui / ui-graphics / material3 无版本（BOM 供版，与改前一致）。
 androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
@@ -63,6 +74,10 @@ xz = { module = "org.tukaani:xz", version.ref = "xz" }
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+# W3（AGP 9 内置 Kotlin）：Android 模块不再 apply kotlin-android（AGP 9.0 起内置 Kotlin 默认启用）；
+# 此声明保留供根 build.gradle.kts 的 `apply false` 版本对齐——根 plugins 块的 kotlin.jvm /
+# kotlin.compose 2.4.21 会把内置 KGP 对齐到 2.4.21。官方迁移：developer.android.com/build/migrate-to-built-in-kotlin
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 # 壳层 Compose（2026-10-23）：编译器插件版本必须与 Kotlin 同版，同走 kotlin ref。
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
@@ -70,5 +85,5 @@ kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "ko
 compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "composeMultiplatform" }
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
-# A-6 质量闸：detekt 只在根工程应用，单任务 `gradlew detekt` 全仓扫描（接线在根 build.gradle.kts）。
+# 质量闸：detekt 只在根工程应用，单任务 `gradlew detekt` 全仓扫描（接线在根 build.gradle.kts）。
 detekt = { id = "io.gitlab.arturbosch.detekt", version.ref = "detekt" }

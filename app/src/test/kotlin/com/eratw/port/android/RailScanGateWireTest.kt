@@ -109,7 +109,7 @@ class RailScanGateWireTest {
     fun `判据留在 platform 层可单测`() {
         val rel = "com/eratw/port/platform/input/RailScanGate.kt"
         // gradle test 的 cwd = app/；从仓库根跑时是另一条（与 appSource 同款双路径探测）。
-        for (base in listOf(File("../platform/src/main/kotlin"), File("platform/src/main/kotlin"))) {
+        for (base in listOf(File("../platform-common/src/main/kotlin"), File("platform-common/src/main/kotlin"))) {
             val f = File(base, rel)
             if (f.isFile) {
                 val text = f.readText()

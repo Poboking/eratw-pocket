@@ -9,6 +9,7 @@ import com.eratw.port.core.host.SingleDaemonSlot
 import com.eratw.port.core.proc.ProcessRuntime
 import com.eratw.port.core.proc.QueueInputSink
 import com.eratw.port.core.proc.VmIntrospection
+import com.eratw.port.android.render.WgpuDiagCommand
 import com.eratw.port.render.canvas.CanvasConsoleView
 import java.io.File
 import java.text.SimpleDateFormat
@@ -53,6 +54,8 @@ import java.util.Locale
  * - `tap <x> <y>` — 模拟点击命中（等价手指点屏幕上的按钮行）
  * - `modgate` — Mod 运行时总闸 / 本局会话 / 安装计数 / 存档侧车一行读数
  *   （[ModGateDiagnostics] 与设置页诊断卡同源）
+ * - `wgpu [png]` — wgpu 会话只读读数（adapter / stats 15 项 / textGeometry / lastError / 随包字体）；
+ *   `png` = PixelCopy 抓当前 SurfaceView（仅 debug 包、API 26+）。P4-2 采集与 P4-3 对拍的数据入口。
  *
  * ## 线程与安全
  *
@@ -135,6 +138,8 @@ class DevToolsHost private constructor(
                 "inputtrail" -> inputTrail()
                 "loadtrace" -> loadtrace()
                 "lockwatch" -> LockWatchCommand.execute(arg)
+                // P4-2/P4-3 取数口（CONVERGE-S4 §9 裁决 3）：只读读数 + PixelCopy 抓帧。
+                WgpuDiagCommand.NAME -> WgpuDiagCommand.execute(arg)
                 "modgate" -> ModGateDiagnostics.report(view.context)
                 "sample" -> sample(arg.toIntOrNull() ?: 3000)
                 "var" -> varRead(arg)
@@ -826,6 +831,8 @@ class DevToolsHost private constructor(
   loadtrace        本次装载逐段读数（段名/已用堆/毫秒）
   lockwatch [on|off|readout|reset|status]
                    锁持有/等待采样器（缺省关；readout 一行一个「挂载点+线程」；release 要玩家在设置页授权，且授权档只放开这一类只读命令）
+  wgpu [png]       wgpu 会话只读读数（adapter / stats 15 项 / textGeometry / lastError / 随包字体）；
+                   png = PixelCopy 抓当前 SurfaceView（仅 debug 包，API 26+）
   modgate          Mod 总闸 / 本局会话 / 安装计数 / 存档侧车（与设置页诊断卡同源）
   sample <ms>      VM 线程穷采样（聚合叶子帧 top 25，默认 3000）
   img <资源名>     试取图（宽高+命中文件）
@@ -991,6 +998,9 @@ internal val DIAG_COMMANDS: List<DiagCommand> = listOf(
     readonly("inputtrail", "  inputtrail       输入四层流水差分"),
     readonly("loadtrace", "  loadtrace        本次装载逐段读数"),
     readonly("lockwatch", "  lockwatch [on|off|readout|reset|status]  锁持有/等待采样器（判词 9 给玩家打开的就是这一格）"),
+    // `wgpu` 只读：读数不碰会话，`png` 子命令在实现里再判 FLAG_DEBUGGABLE（抓帧属取证面），
+    // 所以这条在授权档里只可能出「非 debug 包，抓帧不放开」的文本，不产生任何写面。
+    readonly("wgpu", "  wgpu [png]       wgpu 只读读数 / PixelCopy 抓帧（仅 debug 包）"),
     readonly("modgate", "  modgate          Mod 总闸 / 本局会话 / 安装计数 / 存档侧车"),
     readonly("sample", "  sample <ms>      VM 线程穷采样"),
     readonly("img", "  img <资源名>     试取图（宽高 + 命中文件）"),

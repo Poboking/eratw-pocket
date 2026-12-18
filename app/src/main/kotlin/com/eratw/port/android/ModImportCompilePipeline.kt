@@ -149,7 +149,7 @@ private fun ModImportController.buildCompileInputs(
     // 生效配置一口取定：`useERD` 决定补丁编译的折叠面是否含 ERD 表
     // （与全量编译 CorpusCompile 的 `ConfigKey.UseERD` 门同源）。
     val deviceConfig = ConfigStore()
-    EmueraConfigParser.loadChainFromDisk(gameRoot.toPath(), deviceConfig)
+    EmueraConfigParser.loadChainFromDisk(gameRoot.absolutePath, deviceConfig)
     val effective = EffectiveConfig.of(deviceConfig)
     val symbol = buildPatchSymbolTable(
         base.metadata,

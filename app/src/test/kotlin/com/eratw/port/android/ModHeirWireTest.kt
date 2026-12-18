@@ -5,7 +5,7 @@ import com.eratw.port.core.mod.ModDeclarationAdapter
 import com.eratw.port.core.mod.ModRuntimeHost
 import com.eratw.port.core.patch.ManifestCodec
 import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.HeirSelectionBridge
+import com.eratw.port.modapi.SuccessionBridge
 import com.eratw.port.modfamily.FamilyDeclarations
 import com.eratw.port.modfamily.FamilyMod
 import java.io.File
@@ -94,8 +94,8 @@ class ModHeirWireTest {
         }
 
     /** 本会话装进宿主的那件活载体的继任能力面（与生产同一条探测缝）；没装成活就带上装配日志。 */
-    private fun heirCarrier(session: ModRuntimeSession): Pair<String, HeirSelectionBridge> =
-        checkNotNull(ModCapabilityProbe.heirSelectionCarrier(session)) {
+    private fun heirCarrier(session: ModRuntimeSession): Pair<String, SuccessionBridge> =
+        checkNotNull(ModCapabilityProbe.successionCarrier(session)) {
             "本会话没有支持继任能力的载体（activePackages=${session.activePackages}）；" +
                 "装配日志：${logs.joinToString(" | ")}"
         }
@@ -105,7 +105,7 @@ class ModHeirWireTest {
         session.host.contextOf(pkg)?.settings?.enumName(FamilyDeclarations.SUCCESSION_MODE_KEY)
 
     /** GameHost.drainModHeirBridge 的测试镜像：drain → apply（生产接线由源码钉保证）。 */
-    private fun drainAndApply(carrier: Pair<String, HeirSelectionBridge>?): Boolean =
+    private fun drainAndApply(carrier: Pair<String, SuccessionBridge>?): Boolean =
         ModHeirBridge.apply(ModHeirRequests.drain(), carrier?.first, carrier?.second)
 
     @Test
@@ -351,3 +351,4 @@ class ModHeirWireTest {
         return file.readText().replace("\r\n", "\n")
     }
 }
+

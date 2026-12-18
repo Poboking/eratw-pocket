@@ -94,7 +94,7 @@ class ModSidecarWireTest {
         assertNotNull(session)
         val wiring = SidecarSaveWiring.of(store)
         assertNotNull("开态必须安装侧车接线", wiring)
-        assertEquals("事务根 = 游戏根", root.toAbsolutePath().normalize(), wiring!!.transactionRoot.toAbsolutePath().normalize())
+        assertEquals("事务根 = 游戏根", root.toAbsolutePath().normalize(), java.nio.file.Paths.get(wiring!!.transactionRoot).toAbsolutePath().normalize())
         session!!.shutdown()
     }
 
@@ -167,3 +167,4 @@ class ModSidecarWireTest {
         session.shutdown()
     }
 }
+

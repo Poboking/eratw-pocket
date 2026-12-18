@@ -8,9 +8,9 @@ import java.io.File
  *
  * @param version 台账末条记下的包版本（= 那次导入落进 `mods/rt2` 的市场包版本，不是 file system
  *   时间戳折的版本）。
- * @param live `mods/rt2/<packageId>.manifest` 当时在盘（导入产物在位）。产物被 GC / 手工删 /
- *   卸载联动删掉后为 false：台账还留着「这个包曾装进游戏」的事实，所以是**未生效**而不是
- *   「不知道」。
+ * @param live `mods/rt2/<packageId>.manifest` 当时在盘**且该包未被停用**（导入产物在位、玩家
+ *   没在游戏设置里按 `.off` 摘掉它）。产物被 GC / 手工删 / 卸载联动删掉、或玩家停用后为 false：
+ *   台账还留着「这个包曾装进游戏」的事实，所以是**未生效**而不是「不知道」。
  */
 data class MarketGameState(
     val version: String,
@@ -44,11 +44,16 @@ internal object MarketGameEffect {
      * @param records [MarketImportsLedger.all] 的原样读数（append 序；同键多条 = 历史，取末条，
      *   与台账「每键最新一条生效」同口径）。
      * @param rt2Dir 游戏侧 `mods/rt2` 目录（[ModRt2Paths.manifestDirFor]；不存在 = 全部未生效）。
+     * @param disabledPackageIds 盘上被玩家**停用**的包（`mods/rt2/<packageId>.off` 在场，
+     *   [com.eratw.port.android.ModEnablement.disabledPackageIds]）：停用 = 该包的 manifest 与
+     *   `.erbm` 一并摘出装配，产物文件却还在盘 —— 只看 manifest 在盘会把「停用」报成「已启用」，
+     *   玩家在工坊里就再看不到「启用」按钮（2026-12-12 边界）。缺省空集 = 只按产物在位判。
      */
     fun of(
         installed: List<InstalledPack>,
         records: List<MarketImportRecord>,
         rt2Dir: File,
+        disabledPackageIds: Set<String> = emptySet(),
     ): Map<String, MarketGameState> {
         if (installed.isEmpty() || records.isEmpty()) return emptyMap()
         // 同键多条 = 追加历史：associateBy 后写覆盖先写 ⇒ 末条生效（台账读路径的同一口径）。
@@ -57,9 +62,10 @@ internal object MarketGameEffect {
         for (pack in installed) {
             val key = keyOf(pack.kind, pack.id)
             val record = latest[key] ?: continue
+            val manifestOnDisk = File(rt2Dir, record.packageId + ModRt2Paths.MANIFEST_EXTENSION).isFile
             out[key] = MarketGameState(
                 version = record.version,
-                live = File(rt2Dir, record.packageId + ModRt2Paths.MANIFEST_EXTENSION).isFile,
+                live = manifestOnDisk && record.packageId !in disabledPackageIds,
             )
         }
         return out

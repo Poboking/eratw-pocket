@@ -121,7 +121,7 @@ class RealPkgPatchImportProbeTest {
         val programFile = File(erbcDir, "program.erbc")
         val program = ProgramLoader.loadMapped(programFile.toPath())
         return BaseCompileContext(
-            metadata = BootMetadata.read(metaFile.toPath()),
+            metadata = BootMetadata.read(metaFile.toString()),
             baseCounts = PatchCompiler.BaseCounts(
                 instructionCount = program.instructionCount,
                 functionCount = program.functions.size,
@@ -140,3 +140,4 @@ class RealPkgPatchImportProbeTest {
         val ERB_EXTENSIONS = setOf("ERB", "ERH")
     }
 }
+

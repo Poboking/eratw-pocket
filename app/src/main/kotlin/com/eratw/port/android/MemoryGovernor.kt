@@ -11,13 +11,17 @@ import com.eratw.port.core.host.CBG_SLOT
 import com.eratw.port.core.host.CbgPool
 import com.eratw.port.core.host.GRAPHICS_SLOT
 import com.eratw.port.core.host.GraphicsPool
+import com.eratw.port.core.host.ImageLoadFailure
 import com.eratw.port.core.host.MemoryBudget
+import com.eratw.port.core.host.MemoryGovernor as CoreMemoryGovernor
 import com.eratw.port.core.host.RuntimeAux
+import com.eratw.port.core.host.SPRITE_SLOT
 import com.eratw.port.core.host.SpriteEvictScratch
 import com.eratw.port.core.host.SpritePool
 import com.eratw.port.platform.image.SpriteBitmapSource
 import com.eratw.port.platform.image.SpriteThumbCache
 import com.eratw.port.render.canvas.CanvasConsoleView
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
@@ -73,11 +77,26 @@ internal class MemoryGovernor(
     @Volatile
     private var strongReclaimRequested = false
 
-    private val csvBudgetEvictScratch = SpriteEvictScratch()
-    private val resourceImageEvictScratch = SpriteEvictScratch()
-    private val compositedEvictScratch = SpriteEvictScratch()
-    private val releaseGuardScratch = SpriteEvictScratch()
-    private val cbgGuardScratch = SpriteEvictScratch()
+    private val csvBudgetEvictScratch = SpriteEvictScratch(CoreMemoryGovernor::noteGuardedGid)
+    private val resourceImageEvictScratch = SpriteEvictScratch(CoreMemoryGovernor::noteGuardedGid)
+    private val compositedEvictScratch = SpriteEvictScratch(CoreMemoryGovernor::noteGuardedGid)
+    private val releaseGuardScratch = SpriteEvictScratch(CoreMemoryGovernor::noteGuardedGid)
+    private val cbgGuardScratch = SpriteEvictScratch(CoreMemoryGovernor::noteGuardedGid)
+    private val shedGuardScratch = SpriteEvictScratch(CoreMemoryGovernor::noteGuardedGid)
+    private val shedInProgress = AtomicBoolean(false)
+
+    init {
+        val armed = DecodeShed.parseLedgerEnabled(System.getProperty(DecodeShed.LEDGER_SWITCH_PROPERTY))
+        CoreMemoryGovernor.ledger.enabled = armed
+        if (armed) {
+            Log.i(
+                TAG,
+                "mem.ledger 已武装（${DecodeShed.LEDGER_SWITCH_PROPERTY}=true；前置=当前 A2 接线 + " +
+                    "oom-fix-b B 相 + 验收；护单=isGuarded/在屏/CBG，屏外可逐缓冲）",
+            )
+        }
+        CoreMemoryGovernor.registerShedHook(::shedForDecodeGate)
+    }
 
     private var lastImageReleaseAtMs = -1L
     private var lastUnusedReleaseAtMs = -1L
@@ -129,12 +148,9 @@ internal class MemoryGovernor(
 
     fun releaseResourceImagePixels(): Long {
         val aux = currentAux() ?: return 0L
-        var pixels = runCatching {
+        var pixels = evictBytesOrZero("trim.release") {
             aux.peek<SpritePool>(SpriteBitmapSource.SLOT_SPRITE)
                 ?.evictDeferredPixels(scratch = resourceImageEvictScratch) ?: 0L
-        }.getOrElse {
-            Log.w(TAG, "trim.release 回收闸自身抛掷，跳过负号段这一发：${it.javaClass.name}")
-            0L
         }
         if (onVmThread()) {
             gfxSweepRequested = false
@@ -219,7 +235,7 @@ internal class MemoryGovernor(
         val evicted = runCatching {
             sprites.evictCompositedSpritesWithinBudget(resident, budget, keep, scratch = compositedEvictScratch)
         }.getOrElse {
-            Log.w(TAG, "trim.sprites 逐出闸自身抛掷，跳过这一发：${it.javaClass.name}")
+            logEvictFailure("trim.sprites", it)
             return 0L
         }
         val budgetLabel = if (budget == Long.MAX_VALUE) "不可知" else "${bytesToMiB(budget)}MiB"
@@ -294,13 +310,10 @@ internal class MemoryGovernor(
 
         currentAux()?.let { budgetAux ->
             val gfxResident = budgetAux.peek<GraphicsPool>(GRAPHICS_SLOT)?.residentBytes() ?: 0L
-            val freedPixels = runCatching {
+            val freedPixels = evictBytesOrZero("budget.csv") {
                 budgetAux.peek<SpritePool>(SpriteBitmapSource.SLOT_SPRITE)
                     ?.evictDeferredPixelsWithinSharedBudget(gfxResident, scratch = csvBudgetEvictScratch)
                     ?: 0L
-            }.getOrElse {
-                Log.w(TAG, "budget.csv 回收闸自身抛掷，跳过这一发：${it.javaClass.name}")
-                0L
             }
             if (freedPixels > 0L) {
                 val freedMiB = pixelsToMiB(freedPixels)
@@ -615,6 +628,56 @@ internal class MemoryGovernor(
 
     private fun pixelsToMiB(pixels: Long): Long = (pixels * BYTES_PER_PIXEL) / BYTES_PER_MIB
 
+    private inline fun evictBytesOrZero(label: String, block: () -> Long): Long =
+        runCatching(block).getOrElse {
+            logEvictFailure(label, it)
+            0L
+        }
+
+    private fun logEvictFailure(label: String, t: Throwable) {
+        if (t is ImageLoadFailure) {
+            Log.w(
+                TAG,
+                "$label 图片降级失败（reason=${t.reason} resource=${t.resource} " +
+                    "peak=${t.peak} available=${t.available} shed=${t.shedBytes}），本次按未释放降级",
+            )
+        } else {
+            Log.w(TAG, "$label 回收闸自身抛掷，跳过这一发：${t.javaClass.name}", t)
+        }
+    }
+
+    /**
+     * DecodeGate 逐出入口：shed 可能在解码 worker（非 VM）或 GraphicsPool.get 持锁的 VM
+     * 路径里进入。非 VM 不碰池（GraphicsPool 仅 VM 可改）；VM 持锁时只退 deferred 像素，
+     * 不调用会 dispose 当前 protect 缓冲的 releaseUnused；CAS 防重入与跨线程互锁。
+     */
+    private fun shedForDecodeGate(wanted: Long): Long {
+        if (wanted <= 0L) return 0L
+        val onVm = runCatching { onVmThread() }.getOrDefault(false)
+        if (!onVm) {
+            Log.i(TAG, "trim.shed 非 VM 线程进入（wanted=${bytesToMiB(wanted)}MiB），按只读口径返回 0")
+            return 0L
+        }
+        if (!shedInProgress.compareAndSet(false, true)) {
+            Log.i(TAG, "trim.shed 重入（wanted=${bytesToMiB(wanted)}MiB），返回 0 避免递归")
+            return 0L
+        }
+        return try {
+            runCatching {
+                val aux = currentAux() ?: return@runCatching 0L
+                val gfx = aux.peek<GraphicsPool>(GRAPHICS_SLOT) ?: return@runCatching 0L
+                DecodeShed.shed(aux, gfx, shedGuardScratch, wanted) { message, error ->
+                    if (error == null) Log.i(TAG, message) else Log.w(TAG, message, error)
+                }
+            }.getOrElse {
+                logEvictFailure("trim.shed", it)
+                0L
+            }
+        } finally {
+            shedInProgress.set(false)
+        }
+    }
+
     companion object {
         private const val TAG = "GameHost"
         private const val BYTES_PER_PIXEL = 4L
@@ -622,6 +685,72 @@ internal class MemoryGovernor(
         private const val BYTES_PER_MIB = 1024L * 1024L
         private const val MIN_UNUSED_RELEASE_PIXELS = 256 * 256
         internal const val BUDGET_REAP_MIN_PIXELS = 64 * 64
+    }
+}
+
+/**
+ * A2 接线的纯 JVM 可测部分（app 定向单测不碰 Android stub）。
+ *
+ * `shed(wanted)` 只释放 GraphicsPool 中未被护单表引用的已建缓冲，不调用任何解码/编码；
+ * 返回按 residentBytes 差值计的实际释放字节。护单来源 = SpritePool 引用、CBG 在屏图元、
+ * 以及 core [CoreMemoryGovernor.guardedGids] 的进程级镜像（跨面共享，边界见报告）。
+ * 约束：调用方已保证在 VM 线程。正常路径只 dispose 屏外无护单且无文件源的缓冲；若本方法
+ * 在 GraphicsPool.get 的持锁路径内被调（`Thread.holdsLock(gfx)`），改走
+ * `evictDeferredPixels()`，不 dispose 当前 protect 缓冲。
+ */
+internal object DecodeShed {
+    /**
+     * 宿主武装开关：JVM 系统属性，未设置/空/0/false/off/no = false（默认关）。
+     *
+     * 武装前置：本 A2 接线 + oom-fix-b B 相零分配 + 验收；未武装时 DecodeGate 只记账不拒，
+     * 既有路径逐字不变。护单语义：`isGuarded(gid)` 读 core 全局镜像，shed 另收 SpritePool
+ * 引用（具名/动画/CSV 父图）与 CbgPool 在屏层和按钮图；正常路径下在屏/被护缓冲整条跳过，
+ * 屏外无护单且无文件源的缓冲才 dispose；持锁路径只退可重解的 deferred 像素、不 dispose。
+     */
+    internal const val LEDGER_SWITCH_PROPERTY = "eratw.memory.ledger"
+    private const val TAG_BYTES = 1024L * 1024L
+
+    internal fun parseLedgerEnabled(raw: String?): Boolean =
+        raw?.trim()?.lowercase() in setOf("1", "true", "on", "yes")
+
+    internal fun shed(
+        aux: RuntimeAux,
+        gfx: GraphicsPool,
+        guardFace: SpriteEvictScratch,
+        wanted: Long,
+        onLog: (String, Throwable?) -> Unit,
+    ): Long {
+        if (wanted <= 0L) return 0L
+        val before = gfx.residentBytes()
+        if (before <= 0L) return 0L
+        if (Thread.holdsLock(gfx)) {
+            val pixels = gfx.evictDeferredPixels()
+            val after = gfx.residentBytes()
+            val freed = (before - after).coerceAtLeast(0L)
+            onLog(
+                "trim.shed deferred-only wanted=${wanted / TAG_BYTES}MiB freed=${freed / TAG_BYTES}MiB " +
+                    "pixels=$pixels（持 GraphicsPool 锁，跳过缓冲 dispose）",
+                null,
+            )
+            return freed
+        }
+        guardFace.clear()
+        aux.peek<SpritePool>(SPRITE_SLOT)?.addReferencedGuards(guardFace)
+        aux.peek<CbgPool>(CBG_SLOT)?.addReferencedGuards(gfx, guardFace)
+        for (gid in CoreMemoryGovernor.guardedGids()) {
+            gfx.peek(gid)?.let { guardFace.addGuard(it) }
+        }
+        val target = (before - wanted.coerceAtLeast(1L)).coerceAtLeast(0L)
+        if (target >= before) return 0L
+        val released = gfx.releaseUnused(guardFace, 1, target)
+        val after = gfx.residentBytes()
+        val freed = (before - after).coerceAtLeast(0L)
+        onLog(
+            "trim.shed wanted=${wanted / TAG_BYTES}MiB freed=${freed / TAG_BYTES}MiB " +
+                "buffers=${released.buffers} guards=${guardFace.guardCount()} resident=${after / TAG_BYTES}MiB",
+            null,
+        )
+        return freed
     }
 }
 

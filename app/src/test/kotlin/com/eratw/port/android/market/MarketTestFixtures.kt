@@ -18,7 +18,7 @@ import java.util.zip.DeflaterOutputStream
  *
  * 成对同步纪律：改任一侧必须同步另一侧，行为判据（裸 deflate nowrap / 声明尺寸真实 / CRC 0 /
  * 每连接一响应）与真源逐字一致；两边分叉会表现为一侧过、另一侧红。后续若引入
- * java-test-fixtures 插件可通过 testFixtures(project(":himera-runtime")) 收掉这份副本。
+ * java-test-fixtures 插件可通过 testFixtures(project(":mod-runtime")) 收掉这份副本。
  */
 
 /** CP932 测试夹具：windows-31j 缺席时退 Shift_JIS（与主实现同一对候选）。 */

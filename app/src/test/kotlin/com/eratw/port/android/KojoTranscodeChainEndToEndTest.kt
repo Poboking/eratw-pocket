@@ -90,7 +90,7 @@ class KojoTranscodeChainEndToEndTest {
         val gameDir: Path,
         val kojoContent: Path,
     ) {
-        val metadata: BootMetadata = BootMetadata.read(erbcDir.resolve("program.meta"))
+        val metadata: BootMetadata = BootMetadata.read(erbcDir.resolve("program.meta").toString())
         val base = ProgramLoader.loadMapped(erbcDir.resolve("program.erbc"))
         val counts = PatchCompiler.BaseCounts(
             instructionCount = base.instructionCount,
@@ -668,3 +668,4 @@ class KojoTranscodeChainEndToEndTest {
         const val PAIR_PROBE_PACKAGE = "ktrans-pair-probe"
     }
 }
+

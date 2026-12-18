@@ -4,6 +4,7 @@ import com.eratw.port.render.RunKind
 import com.eratw.port.render.displaylist.DrawCmd
 import com.eratw.port.render.displaylist.InlineGraphic
 import com.eratw.port.render.view.RowLayout
+import com.eratw.port.render.view.ShapePositionShift
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -294,3 +295,4 @@ class MappingColorScanTest {
         )
     }
 }
+

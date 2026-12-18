@@ -143,7 +143,7 @@ private fun tailLines(input: ModDiagnosticReportInput): List<String> {
  *
  * 口径：本读数是取证面错误报告正文（AGENTS §6.1 例外：取证面不算 UI 文案），标签固定中文，
  * 不进 [SettingsStrings] 三语表；壳层按钮 / 弹窗标题 / 说明 / 复制等才走三语表（封账裁定见
- * `docs/agent/CONTRACT-GREENSUITE-1.md` §6.4 在册不做第 4 条）。
+ * `docs/CONTRACT-GREENSUITE-1.md` §6.4 在册不做第 4 条）。
  */
 private fun gateText(actual: Boolean, default: Boolean, offText: String): String {
     val defaultText = if (default) "开" else "关"

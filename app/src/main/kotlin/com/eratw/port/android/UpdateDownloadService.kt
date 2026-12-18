@@ -14,6 +14,7 @@ import android.os.Looper
 import android.util.Log
 import android.widget.Toast
 import com.eratw.port.core.update.Artifact
+import com.eratw.port.core.update.ModPatchChannel
 import com.eratw.port.core.update.UpdatePolicy
 import com.eratw.port.platform.storage.GameStorage
 import java.io.File
@@ -85,6 +86,10 @@ class UpdateDownloadService : Service() {
         const val EXTRA_KIND = "update_kind"
         const val EXTRA_ASSETS_VERSION = "update_assets_version"
         const val EXTRA_APK_PATH = "update_apk_path"
+        /** mod 补丁通道专有：清单条目包 ID（与版本号成对穿过意图；其余通道恒不写）。 */
+        const val EXTRA_MOD_PKG = "update_mod_pkg"
+        /** mod 补丁通道专有：清单条目单调修复序号。 */
+        const val EXTRA_MOD_VERSION = "update_mod_version"
 
         const val CHANNEL_PROGRESS = "eratw_update_progress"
         const val CHANNEL_RESULT = "eratw_update_result"
@@ -109,13 +114,43 @@ class UpdateDownloadService : Service() {
         fun start(context: Context, job: DownloadJob) {
             val intent = Intent(context, UpdateDownloadService::class.java).apply {
                 action = ACTION_DOWNLOAD
-                putExtra(EXTRA_FILE_NAME, job.artifact.fileName)
-                putExtra(EXTRA_SIZE_BYTES, job.artifact.sizeBytes)
-                putExtra(EXTRA_SHA256, job.artifact.sha256Hex)
-                putExtra(EXTRA_KIND, job.kind.name)
-                putExtra(EXTRA_ASSETS_VERSION, job.assetsVersion)
+                applyDownloadExtras(this, job)
             }
             if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
+        }
+
+        /**
+         * 成单摘要写进下载意图（start / retryIntent 同源）：产物三件套 + 通道 + 数据版本；
+         * mod 补丁通道额外带上清单条目（包 ID + 单调版本号），缺了这两件应用端无法对账身份与记账。
+         */
+        private fun applyDownloadExtras(intent: Intent, job: DownloadJob) {
+            intent.putExtra(EXTRA_FILE_NAME, job.artifact.fileName)
+            intent.putExtra(EXTRA_SIZE_BYTES, job.artifact.sizeBytes)
+            intent.putExtra(EXTRA_SHA256, job.artifact.sha256Hex)
+            intent.putExtra(EXTRA_KIND, job.kind.name)
+            intent.putExtra(EXTRA_ASSETS_VERSION, job.assetsVersion)
+            job.modPatch?.let { entry ->
+                intent.putExtra(EXTRA_MOD_PKG, entry.packageId)
+                intent.putExtra(EXTRA_MOD_VERSION, entry.version)
+            }
+        }
+
+        /**
+         * 把意图/失败单里带回的清单条目读数还原成 mod 补丁条目（纯函数，可 JVM 直测）。
+         *
+         * fail-closed：非 ModPatch 通道恒 null；包 ID 过 [ModEnablement.isValidPackageId] 形状闸、
+         * 版本号必须为正，任一不过返 null —— 不允许带着缺条目/坏形状的单子走到应用端才跳过。
+         */
+        internal fun modPatchEntry(
+            kind: UpdateDownloadKind,
+            pkg: String?,
+            version: Long,
+            artifact: Artifact,
+        ): ModPatchChannel? {
+            if (kind != UpdateDownloadKind.ModPatch) return null
+            val packageId = pkg?.trim().orEmpty()
+            if (!ModEnablement.isValidPackageId(packageId) || version <= 0L) return null
+            return ModPatchChannel(packageId, version, artifact)
         }
 
         private fun cancelIntent(context: Context): Intent =
@@ -129,11 +164,7 @@ class UpdateDownloadService : Service() {
         private fun retryIntent(context: Context, job: DownloadJob): Intent {
             val intent = Intent(context, UpdateDownloadService::class.java).apply {
                 action = ACTION_DOWNLOAD
-                putExtra(EXTRA_FILE_NAME, job.artifact.fileName)
-                putExtra(EXTRA_SIZE_BYTES, job.artifact.sizeBytes)
-                putExtra(EXTRA_SHA256, job.artifact.sha256Hex)
-                putExtra(EXTRA_KIND, job.kind.name)
-                putExtra(EXTRA_ASSETS_VERSION, job.assetsVersion)
+                applyDownloadExtras(this, job)
             }
             return intent
         }
@@ -168,6 +199,8 @@ class UpdateDownloadService : Service() {
                         sha256Hex = job.artifact.sha256Hex,
                         kind = job.kind,
                         assetsVersion = job.assetsVersion,
+                        modPackageId = job.modPatch?.packageId,
+                        modPatchVersion = job.modPatch?.version ?: 0L,
                     ),
                 )
             }.onFailure { Log.w(TAG, "失败单落盘没写成（只影响进程重启后的重试入口）", it) }
@@ -197,11 +230,20 @@ class UpdateDownloadService : Service() {
             // → start → intent）只带 artifact/kind/assetsVersion，label 无人消费；通知正文按 kind
             // + 渲染期语言现推（renderProgressLocked 口径）。静态函数拿不到 applicationContext，
             // 也不该为一句没人读的标签再开一处取语言入口。
+            val artifact = Artifact(record.fileName, record.sizeBytes, record.sha256Hex)
+            val modPatch = modPatchEntry(
+                kind = record.kind,
+                pkg = record.modPackageId,
+                version = record.modPatchVersion,
+                artifact = artifact,
+            )
+            if (record.kind == UpdateDownloadKind.ModPatch && modPatch == null) return null
             return DownloadJob(
-                Artifact(record.fileName, record.sizeBytes, record.sha256Hex),
+                artifact,
                 record.kind,
                 "",
                 record.assetsVersion,
+                modPatch,
             )
         }
 
@@ -1002,11 +1044,20 @@ class UpdateDownloadService : Service() {
         // kind=Apk 却在意图里带个 zip/tmp（历史形状或伪造 intent）就在这里作废，
         // 否则下载完几百 MiB 才在 Provider 的 SecurityException 上失败（玩家白跑流量）。
         if (kind == UpdateDownloadKind.Apk && !name.endsWith(UpdateDownloadPlan.APK_SUFFIX)) return null
+        val artifact = Artifact(name, size, sha)
+        val modPatch = modPatchEntry(
+            kind = kind,
+            pkg = intent.getStringExtra(EXTRA_MOD_PKG),
+            version = intent.getLongExtra(EXTRA_MOD_VERSION, 0L),
+            artifact = artifact,
+        )
+        if (kind == UpdateDownloadKind.ModPatch && modPatch == null) return null
         DownloadJob(
-            Artifact(name, size, sha),
+            artifact,
             kind,
             UpdateProgressText.labelFor(copy(), kind),
             intent.getLongExtra(EXTRA_ASSETS_VERSION, 0L),
+            modPatch,
         )
     }.getOrNull()
 
