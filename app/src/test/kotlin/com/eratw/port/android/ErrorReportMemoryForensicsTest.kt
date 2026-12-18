@@ -65,7 +65,7 @@ class ErrorReportMemoryForensicsTest {
         assertTrue(text.contains("报告类型：应用崩溃"))
         assertTrue(text.contains("报告时间：2026-11-01 08:00:00"))
         assertTrue(text.contains("类型：java.lang.RuntimeException"))
-        assertTrue("因果链最深层是能定位的那句话", text.contains("根因：java.lang.IllegalStateException：堆见底"))
+        assertTrue("因果链最深层是能定位的那句话", text.contains("根因：IllegalStateException：堆见底"))
         assertTrue(text.contains("报告结束"))
     }
 

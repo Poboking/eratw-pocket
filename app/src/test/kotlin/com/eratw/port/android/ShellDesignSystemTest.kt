@@ -730,17 +730,19 @@ class ShellDesignSystemTest {
     fun `Material 主题只有一份`() {
         // 壳层任何一个入口自建 colorScheme 都会让「没写样式的 Material 控件」分叉成两套深浅：
         // 主题只许在 ShellUi.kt 的 EratwTheme 里定义，设置页那份必须是转接。
+        val shellSource = sourceOf("ShellUi.kt")
         assertEquals(
-            "不许再出现第二份 colorScheme 定义",
+            "Material 色板构造必须收口在 shellColorScheme 一处（经典档与令牌档共用同一入口）",
             1,
-            Regex("darkColorScheme\\(").findAll(sourceOf("ShellUi.kt")).count(),
+            Regex("private fun shellColorScheme\\(").findAll(shellSource).count(),
         )
+        assertTrue("shellColorScheme 必须仍产出 Material 色板", shellSource.contains("darkColorScheme("))
         for (name in listOf("SettingsActivity.kt", "ModUiSurface.kt", "market/MarketUi.kt", "TutorialBook.kt")) {
             assertEquals("$name 不许自建 Material 主题", 0, Regex("darkColorScheme\\(").findAll(sourceOf(name)).count())
         }
         assertTrue(
             "设置页主题必须是 EratwTheme 的转接",
-            sourceOf("SettingsActivity.kt").contains("EratwTheme(content = content)"),
+            sourceOf("SettingsActivity.kt").contains("EratwTheme(theme = theme, content = content)"),
         )
     }
 

@@ -454,7 +454,9 @@ class UpdateChannelReadoutTest {
         val staleLabelReads = shellCode.filter {
             it.contains(".label") &&
                 !it.contains("UpdateProgressText.labelFor(") &&
-                !it.contains("postMaterialReport(")
+                !it.contains("postMaterialReport(") &&
+                // 主题卡片三档的显示名按当前 ThemeCopy 现取（option.label(copy)），不是下载单的旧语言标签。
+                !it.contains("option.label(copy)")
         }
         assertTrue(
             "设置页不许再回头读单子上那个旧语言的标签（label 只在成单那一刻有语言意义）：" +

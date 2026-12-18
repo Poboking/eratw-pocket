@@ -47,6 +47,20 @@ class MarketResourceInstallerTest {
             url: String,
             stagingName: String,
             onProgress: ((Long, Long) -> Unit)?,
+        ): DownloadResult = fakeDownload(request, url, stagingName, onProgress)
+
+        override fun downloadToStagingResumable(
+            request: ContainerDownload,
+            url: String,
+            stagingName: String,
+            onProgress: ((Long, Long) -> Unit)?,
+        ): DownloadResult = fakeDownload(request, url, stagingName, onProgress)
+
+        private fun fakeDownload(
+            request: ContainerDownload,
+            url: String,
+            stagingName: String,
+            onProgress: ((Long, Long) -> Unit)?,
         ): DownloadResult {
             maxBytesSeen = request.maxBytes
             timeoutSeen = request.timeoutMs

@@ -93,8 +93,8 @@ class ErrorReportVmStackTest {
         )
         assertFalse("帧名不许再走 FunctionInfo 面", code.contains("FunctionInfo"))
         assertTrue(
-            "帧名应走 FunctionTable.byFunctionIndex（数组读，不碰映射页）",
-            code.contains("byFunctionIndex"),
+            "帧名应走 ProcessRuntime.functionNameAt（运行期函数表数组读，不碰映射页）",
+            code.contains("functionNameAt("),
         )
     }
 

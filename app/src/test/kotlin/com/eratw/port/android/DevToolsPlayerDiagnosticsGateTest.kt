@@ -43,7 +43,7 @@ private val WRITE_NAMES = listOf(
 )
 
 private val READONLY_NAMES = listOf("state", "gen", "rev", "stats", "view", "img", "bg", "lines", "chips", "hits",
-    "frames", "turnlog", "inputtrail", "loadtrace", "lockwatch", "modgate", "sample",
+    "frames", "turnlog", "inputtrail", "loadtrace", "lockwatch", "wgpu", "modgate", "sample",
     "var", "vars", "callstack", "where", "dating", "dumpvars", "caps", "events")
 
 class DevToolsPlayerDiagnosticsGateTest {
@@ -126,21 +126,23 @@ class DevToolsPlayerDiagnosticsGateTest {
             if (b < 0 || b == a + 1) return@mapNotNull null
             val rest = line.substring(b + 1)
             if ("->" !in rest) null else line.substring(a + 1, b)
-        }.toSet()
-        assertEquals("分发器分支数（从源码解析）", 35, arms.size)
+        }.toMutableSet()
+        // wgpu 分支的命令名来自 WgpuDiagCommand.NAME 常量（与 DIV 分区表同一字面），补进解析结果。
+        if (body.contains("WgpuDiagCommand.NAME ->") || body.contains("\"wgpu\" ->")) arms += "wgpu"
+        assertEquals("分发器分支数（从源码解析）", 36, arms.size)
         val unclassified = arms - READONLY_COMMANDS - WRITE_COMMANDS
         assertTrue("分发器里有未归类命令 $unclassified（必须先进两张名单之一）", unclassified.isEmpty())
         val extraInTables = (READONLY_COMMANDS + WRITE_COMMANDS) - arms
         assertTrue("分区表里有源码不存在的命令 $extraInTables", extraInTables.isEmpty())
         val overlap = READONLY_COMMANDS intersect WRITE_COMMANDS
         assertTrue("两张名单不许有交集：$overlap", overlap.isEmpty())
-        assertEquals("授权档放开面必须是 25 条", 25, READONLY_COMMANDS.size)
+        assertEquals("授权档放开面必须是 26 条", 26, READONLY_COMMANDS.size)
         assertEquals("授权档必拒面必须是 10 条", 10, WRITE_COMMANDS.size)
         // 锁表：生产表与测试侧字面量清单必须逐名相同（表被摘/塞一名 ⇒ 这格与上面的差集一起红）
         assertEquals("字面量写侧清单与生产表不一致（表被动过）", WRITE_NAMES.toSet(), WRITE_COMMANDS)
         assertEquals("字面量只读清单与生产表不一致（表被动过）", READONLY_NAMES.toSet(), READONLY_COMMANDS)
         assertEquals("字面量写侧清单条数", 10, WRITE_NAMES.size)
-        assertEquals("字面量只读清单条数", 25, READONLY_NAMES.size)
+        assertEquals("字面量只读清单条数", 26, READONLY_NAMES.size)
     }
 
     /**
@@ -264,7 +266,7 @@ class DevToolsPlayerDiagnosticsGateTest {
         assertEquals("取证面固定两行", 2, on.size)
         assertTrue("第一行要写档位：${on[0]}", "玩家授权只读档" in on[0])
         assertTrue("第一行要写授权位与距今秒数：${on[0]}", "玩家授权位=true" in on[0] && "60 秒" in on[0])
-        assertTrue("第二行要写放开面与拒绝面条数：${on[1]}", "25 条" in on[1] && "10 条" in on[1])
+        assertTrue("第二行要写放开面与拒绝面条数：${on[1]}", "26 条" in on[1] && "10 条" in on[1])
         assertTrue("第二行要写明不自动上传：${on[1]}", "不自动上传" in on[1])
         val off = DevToolsHost.authorizationReportLines(
             readOnlySession = false,
@@ -292,7 +294,7 @@ class DevToolsPlayerDiagnosticsGateTest {
             .map { it.trim().substringBefore(" ").trim() }
             .filter { it.isNotEmpty() }
             .toSet()
-        assertEquals("授权档清单列出的命令名必须正好是 25 条放开面", READONLY_NAMES.toSet(), listed)
+        assertEquals("授权档清单列出的命令名必须正好是 26 条放开面", READONLY_NAMES.toSet(), listed)
         val refusalLine = AUTHORIZED_USAGE.lines().firstOrNull { "不放开" in it } ?: ""
         assertTrue("usage 必须有「不放开」那一排：$AUTHORIZED_USAGE", refusalLine.isNotEmpty())
         val refused = refusalLine.substringAfter(":").trim().split(" ").filter { it.isNotBlank() }.toSet()

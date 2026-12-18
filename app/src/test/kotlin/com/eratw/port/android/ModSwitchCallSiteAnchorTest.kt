@@ -108,20 +108,22 @@ class ModSwitchCallSiteAnchorTest {
             subject = "ModEnablement.setEnabled",
             expected = mapOf(
                 // TP-FAULT：崩溃屏的「卸载并禁用」也读这条闸（2026-12-11 新增消费点）。
-            "CrashScreenActivity.kt" to 1,
-            "KojoManageCard.kt" to 1,
+                "CrashScreenActivity.kt" to 1,
+                "KojoManageCard.kt" to 1,
+                // 失败屏的「停用相关附加内容 / 停用全部附加内容」两条路径。
+                "MainActivity.kt" to 2,
                 ACTIVITY to 2,
             ),
             actual = callSites("ModEnablement.setEnabled("),
         )
-        // 写点只许在设置页两个 UI 文件里：装配/扫描/注册表不许反写 marker（那会让「设置页是
-        // 唯一写面」这条不变量失效，重开询问也就没有触发点）。
+        // 写点只许在设置页两个 UI 文件 / 崩溃屏 / 失败屏处置里：装配/扫描/注册表不许反写 marker
+        //（那会让「设置页是唯一写面」这条不变量失效，重开询问也就没有触发点）。
         val writers = callSites("ModEnablement.setEnabled(").keys
         assertEquals(
-            "启停标记只许由设置页两张卡与崩溃屏的卸载动作写：$writers",
+            "启停标记只许由设置页两张卡、崩溃屏卸载与失败屏停用动作写：$writers",
             // TP-FAULT（2026-12-11）：崩溃屏的「卸载并禁用」是第三个写面 —— 第三方内容故障要能一键停用，
             // 而那一刻玩家不在设置页。它仍属「显式用户动作」，不破「不许让装配/扫描反写 marker」这条。
-            setOf("KojoManageCard.kt", ACTIVITY, "CrashScreenActivity.kt"),
+            setOf("KojoManageCard.kt", ACTIVITY, "CrashScreenActivity.kt", "MainActivity.kt"),
             writers,
         )
     }
@@ -149,6 +151,7 @@ class ModSwitchCallSiteAnchorTest {
             expected = mapOf(
                 "ModCodeCarrierProvider.kt" to 1,
                 "ModCarrierRegistry.kt" to 2,
+                ACTIVITY to 1,
             ),
             actual = callSites("ModEnablement.disabledPackageIds("),
         )

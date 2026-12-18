@@ -155,7 +155,7 @@ class HimeraArchitectureTest {
     }
 
     /**
-     * `himera-runtime` 里显式写死的载体清单（`val himeraCarriers: List<String> = listOf(...)` 的字符串项）。
+     * `mod-runtime` 里显式写死的载体清单（`val modCarriers: List<String> = listOf(...)` 的字符串项）。
      *
      * 先剥 `//` 行注释再匹配：清单是靠**注释掉一行**来临时减载体的，注释里的路径不算登记
      * （这条是 2026-12-07 反向证明时踩出来的 —— 不剥注释，注释掉 memory 后清单仍被读成三条，
@@ -164,8 +164,8 @@ class HimeraArchitectureTest {
     private fun manifestCarriers(): List<String> {
         val lines = File(shellModule(":mod-runtime"), "build.gradle.kts").readLines()
             .map { it.substringBefore("//") }
-        val start = lines.indexOfFirst { it.contains("val himeraCarriers") }
-        assertTrue("himera-runtime/build.gradle.kts 里找不到 val himeraCarriers 清单", start >= 0)
+        val start = lines.indexOfFirst { it.contains("val modCarriers") || it.contains("val himeraCarriers") }
+        assertTrue("mod-runtime/build.gradle.kts 里找不到 val modCarriers 清单", start >= 0)
         val block = lines.drop(start).takeWhile { !it.trim().startsWith(")") }.joinToString("\n")
         return Regex(""":([A-Za-z0-9_]+):([A-Za-z0-9_]+)""")
             .findAll(block)
@@ -185,7 +185,9 @@ class HimeraArchitectureTest {
     fun `himera module graph matches the declared shape`() {
         requireEngine()
         val shellExpected = setOf(":mod-runtime")
-        val shellActual = includes().filter { it.startsWith(":himera") || it.startsWith(":samples") }.toSet()
+        val shellActual = includes()
+            .filter { it.startsWith(":himera") || it.startsWith(":samples") || it == ":mod-runtime" }
+            .toSet()
         assertEquals("壳层仓的 Himera 面与声明不符（settings.gradle.kts 的 include）", shellExpected, shellActual)
 
         val engineExpected = setOf(
@@ -199,7 +201,7 @@ class HimeraArchitectureTest {
         val engineActual = engineIncludes().filter { it.startsWith(":himera") || it.startsWith(":samples") }.toSet()
         assertEquals("引擎仓的 Himera 面与声明不符（settings.gradle.kts 的 include）", engineExpected, engineActual)
 
-        val legacy = (includes() + engineIncludes()).filter { it.startsWith(":mod-") }
+        val legacy = (includes() + engineIncludes()).filter { it.startsWith(":mod-") && it != ":mod-runtime" }
         assertTrue("settings.gradle.kts 仍 include 旧模块：$legacy（HIMERA-W1 已 8 → 3 + samples）", legacy.isEmpty())
 
         // 只钉搬迁前那 8 个模块目录；作者用 `new-mod` 就地生成的 `mod-<名字>` 是合法工作区状态，
@@ -238,7 +240,7 @@ class HimeraArchitectureTest {
     @Test
     fun `himera-runtime never depends on ui or build tooling`() {
         val deps = mainDeps(shellModule(":mod-runtime"))
-        val allowedFixed = setOf(":core-vm", ":himera-api", ":render-api")
+        val allowedFixed = setOf(":core-vm", ":core-platform", ":himera-api", ":render-api")
         val allowedCarriers = manifestCarriers().toSet()
         val illegal = deps - allowedFixed - allowedCarriers
         assertTrue("himera-runtime 出现非法 main 依赖：$illegal（宿主层不是 UI 层，也不是构建期工具）", illegal.isEmpty())
@@ -274,8 +276,8 @@ class HimeraArchitectureTest {
     fun `core-vm reaches the author face only through himera-api`() {
         requireEngine()
         assertEquals(
-            "core-vm 的 main 依赖只允许 :himera-api 与 :render-api",
-            setOf(":himera-api", ":render-api"),
+            "core-vm 的 main 依赖只允许 :himera-api、:render-api 与 :core-platform",
+            setOf(":himera-api", ":render-api", ":core-platform"),
             mainDeps(engineModule(":core-vm")),
         )
         val test = testDeps(engineModule(":core-vm"))
@@ -301,7 +303,7 @@ class HimeraArchitectureTest {
     /** 规则 6：非 Android 模块的 main 源集不得 import `android.*`（`androidx` 只留 JVM 产物那一族）。 */
     @Test
     fun `pure jvm modules never import android`() {
-        val androidModules = setOf(":app", ":platform", ":render-canvas")
+        val androidModules = setOf(":app", ":platform-android", ":render-canvas")
         val jvmModules = (includes() + engineIncludes()) - androidModules
         val offenders = mutableListOf<String>()
         jvmModules.map { module(it) to it }.filter { it.first.isDirectory }.forEach { (dir, name) ->

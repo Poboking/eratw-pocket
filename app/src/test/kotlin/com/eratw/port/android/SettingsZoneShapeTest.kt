@@ -164,6 +164,7 @@ class SettingsZoneShapeTest {
                 "save-export",
                 "ui-prefs-header",
                 "language",
+                "theme",
                 "display-group-header",
                 "ui-font",
                 "ui-portrait-font",

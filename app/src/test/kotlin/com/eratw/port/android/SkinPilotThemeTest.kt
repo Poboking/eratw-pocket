@@ -40,7 +40,11 @@ class SkinPilotThemeTest {
     @Test
     fun overlayHostInjectsThemeAfterIdleGuard() {
         val source = sourceOf("hybrid/HybridOverlayHost.kt")
-        assertTrue("唯一装配入口必须带主题参数", source.contains("theme: ShellTheme = ClassicShellTheme"))
+        assertTrue("唯一装配入口必须接受主题参数（缺省跟随时可为空）", source.contains("theme: ShellTheme? = null"))
+        assertTrue(
+            "未显式指定主题时必须按 overlayThemeOf 的回落链取当前主题",
+            source.contains("overlayThemeOf(theme, state.themeId, currentShellTheme())"),
+        )
         assertTrue("缺省 = 经典档（关态/未接线 = 改造前像素）", source.contains("HybridOverlaySlot("))
         val guard = source.indexOf("if (!state.enabled || state.slots.isEmpty() || state.metrics == null) return")
         // SKIN-1 L3：主题节点改由 ProvidePilotSkin 下发（内部仍调 ProvideShellTheme，

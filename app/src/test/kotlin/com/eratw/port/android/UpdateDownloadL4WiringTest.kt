@@ -39,14 +39,16 @@ class UpdateDownloadL4WiringTest {
             }
             .joinToString("\n")
 
-    /** himera-runtime 侧的代码行（逐跳 HTTPS 闸 / 原子落盘原语的唯一实现都在这里）。 */
+    /** 引擎平台层的代码行（逐跳 HTTPS 闸 / 原子落盘原语的唯一实现都在 Kotera/core-platform）。 */
     private fun runtimeCodeLines(relative: String): String {
         val candidates = listOf(
+            File(moduleRoot(), "../Kotera/core-platform/src/main/kotlin/$relative"),
+            File("Kotera/core-platform/src/main/kotlin/$relative"),
             File(moduleRoot(), "../mod-runtime/src/main/kotlin/$relative"),
             File("mod-runtime/src/main/kotlin/$relative"),
         )
         val file = candidates.firstOrNull { it.isFile }
-            ?: error("找不到 himera-runtime 源：$relative")
+            ?: error("找不到引擎平台层源：$relative")
         return file.readText(Charsets.UTF_8)
             .lines()
             .filterNot { line ->
