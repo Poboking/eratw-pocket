@@ -70,7 +70,7 @@ class AndroidGlyphRasterShapeTest {
     fun `AndroidGlyphRaster 是 Typeface 加 Paint 后端 整条路径吞异常不抛且字号入键`() {
         assertTrue(rasterCode.contains("Typeface.create("), "真机后端必须走 Typeface.create 加 Paint")
         assertTrue(rasterCode.contains("Paint("), "真机后端必须走 Typeface.create 加 Paint")
-        assertTrue(rasterCode.contains("catch (ignored: Throwable)"), "不许把字体栈异常抛给调用方")
+        assertTrue(rasterCode.contains("catch (ignored: Exception)"), "普通异常不许抛给调用方（Error 按纪律上抛）")
         assertTrue(rasterCode.contains("CellMetrics(sizePx)"), "字号必须进入度量换算，不许被吞掉")
     }
 
@@ -89,7 +89,7 @@ class AndroidGlyphRasterShapeTest {
     @Test
     fun `关态分支先于缓存路径且关态既有语句仍在`() {
         val guardIdx = viewCode.indexOf("if (glyphCacheEnabled)")
-        val getIdx = viewCode.indexOf("glyphCache().get(")
+        val getIdx = viewCode.lastIndexOf("glyphCache().get(")
         assertTrue(guardIdx >= 0, "drawCmdText 与 metricOf 必须各有一个关态 guard")
         assertTrue(getIdx >= 0, "开态的 GlyphCache 取数路径必须存在")
         assertTrue(

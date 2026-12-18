@@ -112,23 +112,23 @@ class CanvasViewportMetricsParityTest {
      * 第一次反向证明只红 1 例就是这样）。改用**单行锚点的 indexOf 区间**，与换行符无关；
      * 既有 `CanvasLiveReflowTest.attachedBranch` 的同类弱点另登记，不在本波改面。
      */
-    private val rebuildBody: String by lazy { bodyOf("private fun rebuildScreen(w: Int, h: Int)") }
+    private val rebuildBody: String by lazy {
+        bodyOf("private fun rebuildAttached(w: Int, h: Int, attached: ConsoleFeed, contentHeight: Int)")
+    }
+    private val rebuildScreenBody: String by lazy { bodyOf("private fun rebuildScreen(w: Int, h: Int)") }
 
-    private val attachedStart: Int get() = rebuildBody.indexOf("if (attached != null)")
+    private val attachedStart: Int get() = rebuildScreenBody.indexOf("if (attached != null)")
     private val attachedLayoutAt: Int get() =
-        rebuildBody.indexOf("val layout = resolveFor(w, h)", attachedStart.coerceAtLeast(0))
+        rebuildBody.indexOf("val layout = resolveFor(w, h)", 0)
     /** 换代行全文第一次出现（必须落在 attached 的 resolveFor 之后、回调分支之前）。 */
     private val applyAt: Int get() =
         rebuildBody.indexOf("applyMetrics(layout.metrics)", attachedLayoutAt.coerceAtLeast(0))
     private val liveReflowAt: Int get() =
         rebuildBody.indexOf("if (liveReflow)", attachedLayoutAt.coerceAtLeast(0))
     private val detachedLayoutAt: Int get() =
-        rebuildBody.indexOf("val layout = resolveFor(w, h)", liveReflowAt.coerceAtLeast(0))
-    /** attached 分支区间（截止到非 attached 路径的版面解算）。 */
-    private val attachedBranch: String get() = rebuildBody.substring(
-        attachedStart.coerceAtLeast(0),
-        if (detachedLayoutAt > 0) detachedLayoutAt else rebuildBody.length,
-    )
+        rebuildScreenBody.indexOf("val layout = resolveFor(w, h)", attachedStart.coerceAtLeast(0))
+    /** attached 分支区间（rebuildAttached 的函数体）。 */
+    private val attachedBranch: String get() = rebuildBody
 
     // ==================================================================
     // 1) 源码面：换代必须挂在 attached 分支，且关态也要走
@@ -137,7 +137,11 @@ class CanvasViewportMetricsParityTest {
     @Test
     fun `attached 分支解算版面后必须同步换渲染度量`() {
         assertTrue(attachedStart > 0, "rebuildScreen 必须仍有 feed 已挂分支")
-        assertTrue(attachedLayoutAt > attachedStart, "attached 分支仍须重解版面几何")
+        assertTrue(
+            rebuildScreenBody.substring(attachedStart).contains("rebuildAttached("),
+            "attached 分支必须委托 rebuildAttached",
+        )
+        assertTrue(attachedLayoutAt >= 0, "attached 分支仍须重解版面几何")
         assertTrue(applyAt > attachedLayoutAt, "resolveFor 之后必须把 layout.metrics 换进生效度量")
         assertTrue(
             applyAt < liveReflowAt,
@@ -155,7 +159,8 @@ class CanvasViewportMetricsParityTest {
             "换代不能塞进 if (liveReflow) 里：两套宽出现在默认关态，关态也必须同源",
         )
         assertTrue(
-            rebuildBody.indexOf("applyMetrics(layout.metrics)", applyAt + 1) > detachedLayoutAt,
+            detachedLayoutAt >= 0 &&
+                rebuildScreenBody.indexOf("applyMetrics(layout.metrics)", detachedLayoutAt) > detachedLayoutAt,
             "非 attached 路径原有的换代必须原样保留（本次只补 attached 那一处）",
         )
     }
@@ -164,7 +169,7 @@ class CanvasViewportMetricsParityTest {
     fun `换代不许顺手改会话折行宽或配置字号`() {
         val branch = attachedBranch
         assertTrue(
-            branch.contains("resizeFeedScreen(attached.screen, rows)"),
+            branch.contains("resizeFeedScreen(attached.screen, rowsFor(contentHeight))"),
             "rows-only 路径原样保留：换度量不重排文字",
         )
         val forbidden = listOf(

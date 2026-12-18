@@ -179,9 +179,9 @@ class CanvasLiveReflowTest {
         assertEquals(44, screen.heightLines, "新屏可见行数必须等于本次解出的 layout.rows")
         assertEquals(Grid.MAX_LOG_DEFAULT, screen.maxLog, "MAXLOG 语义不动：仍取 Grid.MAX_LOG_DEFAULT")
         assertEquals(
-            44 + ConsoleAdapter.DRAW_EXTRA_ABOVE,
+            44 + ConsoleScreen.DRAW_WINDOW_SLACK,
             screen.list.maxRows,
-            "绘制列表容量 = 可见行数 + 多取的那一排",
+            "绘制列表容量 = 可见行数 + 自适应上扩窗口余量（DRAW_WINDOW_SLACK）",
         )
         assertEquals(emptyList<String>(), screen.snapshotText(), "换屏目标必须是空屏（swapScreen 的前提）")
         assertEquals(0, screen.log.size, "新屏日志必须为空")
@@ -192,11 +192,7 @@ class CanvasLiveReflowTest {
     // ==================================================================
 
     private val attachedBranch: String by lazy {
-        val body = bodyOf("private fun rebuildScreen(w: Int, h: Int)")
-        // 只取 `feed != null` 那一段：到非 attached 路径的版面解算（8 空格缩进那一处）之前。
-        // 用缩进区分：新分支里也有一句 `val layout = resolveFor(w, h)`，但它缩进更深。
-        body.substringAfter("if (attached != null)")
-            .substringBefore("\n        val layout = resolveFor(w, h)\n        applyMetrics(layout.metrics)")
+        bodyOf("private fun rebuildAttached(w: Int, h: Int, attached: ConsoleFeed, contentHeight: Int)")
     }
 
     /** 回调分支必须整体落在 `if (liveReflow)` 里：几何/度量同代是关态也要做的，回调不许。 */
@@ -268,7 +264,7 @@ class CanvasLiveReflowTest {
     fun `rebuildScreen_触发后不再走 rows-only 路径`() {
         val branch = attachedBranch
         val notify = branch.indexOf("notify(")
-        val resize = branch.indexOf("resizeFeedScreen(attached.screen, rows)")
+        val resize = branch.indexOf("resizeFeedScreen(attached.screen, rowsFor(contentHeight))")
         assertTrue(notify >= 0, "attached 分支里找不到回调调用")
         assertTrue(resize > notify, "旧路径必须仍在新分支之后（触发时先 return，到不了它）")
         val between = branch.substring(notify, resize)
@@ -279,10 +275,12 @@ class CanvasLiveReflowTest {
     @Test
     fun `rebuildScreen_关态旧路径原样保留`() {
         val branch = attachedBranch
-        assertTrue(branch.contains("resizeFeedScreen(attached.screen, rows)"), "rows-only 路径必须还在")
+        assertTrue(branch.contains("resizeFeedScreen(attached.screen, rowsFor(contentHeight))"), "rows-only 路径必须还在")
         assertTrue(branch.contains("syncFeedLayout()"), "旧路径的展平同步必须还在")
+        val rowsFor = src.substringAfter("private fun rowsFor(contentHeight: Int): Int =")
+            .substringBefore("private fun resizeFeedScreen(")
         assertTrue(
-            branch.contains("val rows = if (contentHeight > 0)"),
+            rowsFor.contains("contentHeight > 0") && rowsFor.contains("contentHeight / lineHeightPx"),
             "行数仍按内容高 / 行高算（宽度不变时唯一会变的维度）",
         )
     }

@@ -199,7 +199,7 @@ class CanvasContentInsetSingleSourceTest {
     @Test
     fun `图形段原点首参只能是内容左沿或内容区坐标原点`() {
         val calls = Regex("""graphicOriginLeftPx\s*\(\s*([^,\n]+?)\s*,""").findAll(code).toList()
-        assertEquals(2, calls.size, "CanvasConsoleView 里应有 drawDivCmd / drawCmd 两处图形原点调用")
+        assertEquals(3, calls.size, "CanvasConsoleView 里应有图形段三处 graphicOriginLeftPx 调用")
         val allowedFirstArgs = setOf("contentLeftPx()", "originX", "contentLeft")
         for (match in calls) {
             val firstArg = match.groupValues[1].trim()

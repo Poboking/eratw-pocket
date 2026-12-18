@@ -79,7 +79,7 @@ class ImageLayerExactGeometryAuditTest {
         return src.substring(open, close)
     }
 
-    private val layersBody: String by lazy { bodyOf("fun drawImageLayers(") }
+    private val layersBody: String by lazy { bodyOf("private fun imageLayerQuad(") }
 
     /** 几何走精确式：`layerBoxPxExact` 是唯一落位调用，旧 tops 近似调用点已移除。 */
     @Test
