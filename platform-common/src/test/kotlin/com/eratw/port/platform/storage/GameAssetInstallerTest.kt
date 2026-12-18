@@ -702,7 +702,7 @@ class GameAssetInstallerTest {
         )
         assertTrue(
             "app 侧后缀必须转取自 ModRt2Paths",
-            source.contains("const val MANIFEST_EXTENSION: String = \".manifest\""),
+            source.contains("const val MANIFEST_EXTENSION: String = ModRt2Paths.MANIFEST_EXTENSION"),
         )
     }
 
