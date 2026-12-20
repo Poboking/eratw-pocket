@@ -897,7 +897,10 @@ async function handleUpdates(request, env, url) {
   }
   // 统计内部对象与更新产物共用同一个 R2 桶，但不作为下载产物暴露：值只是日期或 1 字节，
   // 没有隐私面，可也不能让玩家拿 /updates/player/<id> 把内部命名空间当文件列表翻。
-  if (key.startsWith(PLAYER_PREFIX) || key.startsWith(ACTIVE_PREFIX) || key.startsWith("market/")) {
+  // 同桶的其余内部命名空间一并拒收：site/（站点统计与访客/浏览/下载去重键）、
+  // meta/（玩家数快照）、market/（市场待审原件）。
+  const internalPrefixes = [PLAYER_PREFIX, ACTIVE_PREFIX, SITE_PREFIX, "meta/", "market/"];
+  if (internalPrefixes.some((prefix) => key.startsWith(prefix))) {
     return json({ error: "统计内部对象不可下载" }, 404);
   }
 
