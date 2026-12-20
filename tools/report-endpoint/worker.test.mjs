@@ -545,6 +545,22 @@ async function main() {
     new Request("https://eratw.example/updates/active/2026-11-08/" + "a".repeat(64)), makeEnv(makeKv()), {},
   );
   expect(internalActive.status === 404, "统计内部 active/ 前缀同样拒收");
+  // 其余同桶内部前缀（site/ 站点统计、meta/ 玩家数快照、market/ 市场待审）此前漏在拒收表外：
+  // 往桶里真放对象，证明 404 是前缀闸拦下的，不是「键不存在」凑巧 404。
+  for (const [internalKey, label] of [
+    ["site/rollup.json", "站点统计 site/ 前缀"],
+    ["site/peak-dau.json", "站点活跃峰值"],
+    [`site/visitor/${"b".repeat(32)}`, "站点访客键"],
+    ["meta/player-count.json", "玩家数快照 meta/ 前缀"],
+    ["market/pending/demo-1.0.0-1.zip", "市场待审原件 market/ 前缀"],
+  ]) {
+    const keepBucket = makeR2();
+    keepBucket.store.set(internalKey, { body: "internal", size: 8, uploaded: new Date() });
+    const kept = await worker.fetch(
+      new Request(`https://eratw.example/updates/${internalKey}`), makeEnv(makeKv(), keepBucket), {},
+    );
+    expect(kept.status === 404, `${label} 不许被 /updates/ 当更新产物下载（对象存在也 404）`);
+  }
 
   // 产物名里的 `+`（2026-12-09 玩家报「镜像下不动」的那条）：键名不解码就必然落空，
   // 字面 `+` 与转义 `%2B` 必须命中同一个 R2 对象。
