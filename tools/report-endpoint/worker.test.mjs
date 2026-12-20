@@ -508,6 +508,19 @@ async function main() {
   expect(missing.response.status === 404, "指纹没有索引时 /sample 回 404（不许假 200）");
   const badFp = await getRaw(kv, `/sample/not-a-fp?token=${TOKEN}`);
   expect(badFp.response.status === 400, "非法指纹回 400");
+  // 畸形百分号编码在 decodeURIComponent 里会抛 URIError：两条读面都要回 400，不许冒成 Worker 500。
+  const badSampleEscape = await worker.fetch(
+    new Request(`https://eratw.example/sample/%ZZ?token=${TOKEN}`), makeEnv(kv), {},
+  );
+  expect(badSampleEscape.status === 400, "畸形百分号编码的 /sample/ 回 400");
+  const emptyReportKey = await worker.fetch(
+    new Request(`https://eratw.example/report/?token=${TOKEN}`), makeEnv(kv), {},
+  );
+  expect(emptyReportKey.status === 400, "空的 /report/ 键名回 400");
+  const badReportEscape = await worker.fetch(
+    new Request(`https://eratw.example/report/%ZZ?token=${TOKEN}`), makeEnv(kv), {},
+  );
+  expect(badReportEscape.status === 400, "畸形百分号编码的 /report/<键> 回 400");
   expect(labelKeys(kv).length === 2, "lbl 每个签名簇一条（两簇 ⇒ 两条，不随上传数涨）");
 
   // ---- 6. 不丢报告：正文写不进去就是 5xx，让 App 留着文件重发 ----
