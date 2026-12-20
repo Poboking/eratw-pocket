@@ -15,8 +15,9 @@ APK 用临时 zip 构造，基线对拍用 dry-run 参数级断言。erbcc 的 `
 - 印章四字段逐字等于同步表（schema/profile/engine/version）；
 - TARGETS 单源对拍（§8.0.1 / CONTRACT-ENGCPL E1）：python 侧三元组 == 生成物 yaml 的
   targets 段（不再读 Kotlin 源码文本，禁止跨语言正则对拍）；
-- pack 零干扰（I7）：无 `--engine-config` 时 run_build 的 gradle 参数序列与改动前
-  基线逐 token 一致（基线逐字转录自改动前 pack_release.py:557-589 的参数构造）；
+- pack 零干扰（I7）：无 `--engine-config` 时 run_build 的 gradle 参数序列与默认
+  基线逐 token 一致（基线含后续合入的默认开关 --configuration-cache /
+  -PeratwFatApk=1，见 _baseline_tasks）；
 - `--verify-only` 印章回读比对（临时 zip 构造带/不带印章两例）；
 - 报告渲染（§8.0.3 JSON → md：目标档、行号、「未检查（二期）」）；
 - 反向证明①：删掉「无配置早退」⇒ 零干扰用例红；反向证明②：印章写死
@@ -47,7 +48,17 @@ import engine_compat_report  # noqa: E402
 import pack_release as pr  # noqa: E402
 
 # 生成物（机器可读投影）：档位三元组的对拍对象。
-GENERATED_SPEC_FILE = os.path.join(APP_ROOT, "specs", "engine-profiles.yaml")
+# specs/ 在单仓布局位于本仓，在子模块布局位于 Kotera/specs（与 engine_compat.input_spec_path /
+# pack_release._specs_dir 同一套候选顺序）；只认 <repo>/specs 会让子模块检出直接读不到表。
+def _spec_path(filename: str) -> str:
+    local = os.path.join(APP_ROOT, "specs", filename)
+    if os.path.isfile(local):
+        return local
+    sibling = os.path.join(APP_ROOT, "Kotera", "specs", filename)
+    return sibling if os.path.isfile(sibling) else local
+
+
+GENERATED_SPEC_FILE = _spec_path("engine-profiles.yaml")
 
 THREE_VALID_CONFIGS = (
     {"schema": 1, "engine": "snake", "version": "4.981"},
@@ -77,8 +88,9 @@ def _load_mutant(rel_path: str, replacements: list, name: str):
     with open(path, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(src)
     # 手写引擎身份表按模块自身路径解析；补一份同路径副本，免得「读不到 input yaml」
-    # 把反向证明变成假红（变异只该影响被变异的那一行）。
-    spec_src = os.path.join(APP_ROOT, engine_compat.INPUT_SPEC_REL)
+    # 把反向证明变成假红（变异只该影响被变异的那一行）。源文件按真实模块同款候选顺序找
+    # （ERATW_ENGINE_SPEC → <repo>/specs → Kotera/specs），而不是写死 <repo>/specs。
+    spec_src = engine_compat.input_spec_path()
     if os.path.isfile(spec_src):
         spec_dst = os.path.join(tmpdir, engine_compat.INPUT_SPEC_REL)
         os.makedirs(os.path.dirname(spec_dst), exist_ok=True)
@@ -86,7 +98,8 @@ def _load_mutant(rel_path: str, replacements: list, name: str):
     # CONTRACT-ENGCPL L3：pack_release 的语料根名改读**生成物** specs/engine-profiles.yaml
     # （corpora 段），同样按模块自身路径解析 —— 与 input 表成对补齐。缺它变异模块在 import
     # 期就停在「语料身份表不存在」，反向证明会变成与变异无关的假红。
-    generated_src = os.path.join(APP_ROOT, "specs", "engine-profiles.yaml")
+    # 生成物同样可能在 Kotera/specs（子模块布局）：直接取 pack_release 已解析好的路径。
+    generated_src = str(pr.SPEC_CORPORA_YAML)
     if os.path.isfile(generated_src):
         generated_dst = os.path.join(tmpdir, "specs", "engine-profiles.yaml")
         os.makedirs(os.path.dirname(generated_dst), exist_ok=True)
@@ -110,21 +123,24 @@ def _source_normalized(rel_path: str) -> str:
 
 
 def _baseline_tasks(module) -> list:
-    """改动前 pack_release.py run_build 的 gradle 参数序列（逐字转录基线）。
+    """当前无配置路径的默认 gradle 参数序列（逐字基线）。
 
-    基线对拍证据：静态 token 逐字取自改动前 run_build:557-589 的构造顺序
-    （--configure-on-demand 起、-PeratwReportToken 止），动态值（worker 数、
-    BuildStamp）取调用模块自己的同源函数。无配置时实际输出必须与本表**完全相等**，
-    多一个 token 都算零干扰破坏。
+    基线逐字取自 run_build 默认路径的构造顺序（--configure-on-demand 起、
+    -PeratwReportToken 止），动态值（worker 数、BuildStamp）取调用模块自己的同源函数。
+    后续合入的默认开关也在这里登记：--configuration-cache（CONFIG-CACHE，config_cache
+    缺省 True）与 -PeratwFatApk=1（R3 大块素材后置追加，真随包时的缺省）。无配置时实际
+    输出必须与本表**完全相等**，多一个 token 都算零干扰破坏。
     """
     return [
         "--configure-on-demand",
         ":app:assembleRelease",
+        "--configuration-cache",
         "--parallel",
         "--build-cache",
         f"--max-workers={module.gradle_worker_count()}",
         f"-PeratwBuildStamp={module.git_head()}",
         "-PeratwErbcCompress",
+        "-PeratwFatApk=1",
         "-PeratwGameRoot=C:/gr",
         "-PeratwReportEndpoint=https://ep.example/report",
         "-PeratwReportToken=***",  # run_build 会把令牌掩码成 *** 再打印
