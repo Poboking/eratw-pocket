@@ -1479,7 +1479,13 @@ async function handleStats(env, url) {
 
 /** 按指纹取首份正文：判读侧每簇只拉一份样张，不必把 617 份全拉下来。 */
 async function handleSample(env, url) {
-  const fp = decodeURIComponent(url.pathname.slice("/sample/".length));
+  let fp;
+  try {
+    fp = decodeURIComponent(url.pathname.slice("/sample/".length));
+  } catch {
+    // 畸形百分号序列（%ZZ）会抛 URIError；按坏请求回 400，不让它冒成 Worker 500。
+    return json({ error: "指纹不合法（要 sha256 十六进制 64 位）" }, 400);
+  }
   if (!/^[0-9a-f]{64}$/.test(fp)) return json({ error: "指纹不合法（要 sha256 十六进制 64 位）" }, 400);
   const raw = await env.REPORTS.get(INDEX_PREFIX + fp);
   if (raw === null) return json({ error: "这个指纹没有索引（历史报告要先 POST /reindex 回填）" }, 404);
@@ -1790,7 +1796,14 @@ export default {
       if (url.pathname.startsWith("/sample/")) return handleSample(env, url);
 
       if (url.pathname.startsWith("/report/")) {
-        const key = decodeURIComponent(url.pathname.slice("/report/".length));
+        let key;
+        try {
+          key = decodeURIComponent(url.pathname.slice("/report/".length));
+        } catch {
+          // 同 /updates/：畸形百分号编码是客户端坏 URL，回 400 而不是未捕获的 500。
+          return json({ error: "报告键名不是合法的 URL 编码" }, 400);
+        }
+        if (!key) return json({ error: "报告键名不能为空" }, 400);
         const text = await env.REPORTS.get(key);
         if (text === null) return json({ error: "报告不存在" }, 404);
         return new Response(text, {
