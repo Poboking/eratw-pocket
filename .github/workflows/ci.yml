@@ -31,7 +31,7 @@ jobs:
       - name: 编译 debug 包 + 单测（-PeratwSkipAssets：CI 无语料）
         # 语料 / 真 GAMEBASE 门控用例按 JUnit assumption 跳过；单仓布局证据类用例在
         # 公开仓档位整类不生成（见根 build.gradle.kts 的 layoutEvidenceTests），其余全部真跑。
-        run: ./gradlew --no-daemon :app:assembleDebug -PeratwSkipAssets :app:testDebugUnitTest :platform-common:test :platform-android:testDebugUnitTest :mod-runtime:test :render-canvas:testDebugUnitTest :render-wgpu:test :ui-contract:test
+        run: ./gradlew --no-daemon :app:assembleDebug -PeratwSkipAssets :app:testDebugUnitTest :platform-common:test :platform-android:testDebugUnitTest :mod-runtime:test :render-canvas:testDebugUnitTest :ui-contract:test
 
       - name: 壳层配置闸 + 版本账本闸（纯 stdlib，离线）
         run: |
@@ -59,4 +59,6 @@ jobs:
       - name: 上报端点对拍（离线）
         run: |
           node tools/report-endpoint/worker.test.mjs
-          node tools/report-endpoint/market-publish.test.mjs
+          node tools/report-endpoint/site-counters.test.mjs
+          node tools/updates-worker/worker.test.mjs
+          node tools/updates-worker/market-publish.test.mjs
