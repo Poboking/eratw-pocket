@@ -1,7 +1,7 @@
 /**
  * `market-publish.js`（`POST /market/publish`）的本地对拍（node，**不部署**）。
  *
- * 跑法：node tools/report-endpoint/market-publish.test.mjs
+ * 跑法：node eratw-android/tools/updates-worker/market-publish.test.mjs
  *
  * 自证四件事：
  * 1. **路径闸**：穿越 / 盘符 / 反斜杠 / 深度 / 长度，逐条与注册表 `market.mjs` 同判定。
@@ -406,6 +406,8 @@ eq("文本闸：DEL 也算控制字符", textProblem("a\u007fb", 10, "x") !== nu
     eq("索引：只代理注册表那一个固定源", hit, "https://poboking.github.io/eratw-market/index.json");
     eq("索引：GET 200", res.status, 200);
     ok("索引：内容透传", (await res.text()).includes('"packs"'));
+    const head = await handleMarketIndex({ method: "HEAD", headers: new Headers() }, {});
+    eq("索引：HEAD 200 无正文", head.status === 200 && (await head.text()) === "", true);
     const post = await handleMarketIndex({ method: "POST", headers: new Headers() }, {});
     eq("索引：非 GET 405", post.status, 405);
   } finally { globalThis.fetch = original; }
@@ -492,6 +494,13 @@ eq("文本闸：DEL 也算控制字符", textProblem("a\u007fb", 10, "x") !== nu
     // 白名单按「在册资产各有其位」断言，不数条数：2026-12-05 加口上包镜像时这条
     // 硬编码的 2 红过一次（机制没错，是读数过期）
     eq("镜像：BGM 也在白名单内", Boolean(VAULT_ASSETS["tw-bgm-20261105.7z"]), true);
+    // 2026-12-12 上架的口上包必须在表里，否则注册表 CI 的 vault 闸 HEAD 探测 404 →
+    // 索引不落地（PR #4 合并那轮就是这么红的）
+    eq(
+      "镜像：新上架口上包在表内且指注册表 Release",
+      VAULT_ASSETS["rala.potion-no-water-1.0.0.zip"],
+      "https://github.com/Poboking/eratw-market/releases/download/rala.potion-no-water-v1.0.0/rala.potion-no-water-1.0.0.zip",
+    );
     // 2026-12-09 下架的口上包不许留在白名单里：索引已无此条，镜像再指向被删的 Release
     // 只会把 CF 边缘的 404 递给玩家（下架 = 三处同时撤：注册表源 / Release / 这里）
     eq("镜像：已下架的口上包不在白名单内", VAULT_ASSETS["my.kojo.pack-1.0.0.zip"], undefined);

@@ -23,12 +23,15 @@
  *    逐条证明 /updates 仍照常吐 APK；玩家登记失败回 503 可重试、徽章降级成短缓存 unknown。
  * 6. **第三方内容故障 m 码**（第 11 节，TP-FAULT C 路）：类型码/label、签名盐只加在 m 上，
  *    老类型签名码逐字节钉基线；m 独立计数不进脚本运行报错桶；writeLabel 的 nosig 跳过不变。
+ * 7. **口上资源标签与评价**（第 13 节，P9-1/P9-2，DESIGN.md §22）：内存 D1/R2 桩覆盖
+ *    标签差量/幂等/拒绝、评价幂等/越权/正文校验/编辑退回/删除清 body/举报阈值/限频 429、
+ *    管理令牌、开关、Cron 快照（计数/仅 published/空库/超限保留/contentType）与既有接口回归。
  */
 
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import worker, { kindCodeOf, KIND_LABELS } from "./worker.js";
+import worker, { kindCodeOf, KIND_LABELS, KOJO_FEEDBACK_SCHEMA, KOJO_TAG_INDEX, normalizeKojoReviewBody } from "./worker.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const TOKEN = "test-token-never-printed";
@@ -124,12 +127,14 @@ function makeR2() {
   const store = new Map([["demo.apk", { body: "0123456789", size: 10 }]]);
   const counters = { head: 0, put: 0, list: 0, get: 0 };
   const putCalls = [];
+  const putOptions = [];
   let failPut = false;
   let failList = false;
   return {
     store,
     counters,
     putCalls,
+    putOptions,
     setFailPut(flag) { failPut = flag; },
     setFailList(flag) { failList = flag; },
     async head(key) {
@@ -137,12 +142,18 @@ function makeR2() {
       const obj = store.get(key);
       return obj ? { key, size: obj.size } : null;
     },
-    async put(key, value) {
+    async put(key, value, options) {
       counters.put += 1;
       putCalls.push(key);
+      putOptions.push({ key, options });
       if (failPut) throw new Error("桩：R2 写入失败");
       const body = typeof value === "string" ? value : String(value);
-      store.set(key, { body, size: body.length, uploaded: new Date() });
+      store.set(key, {
+        body,
+        size: body.length,
+        uploaded: new Date(),
+        httpMetadata: options?.httpMetadata || null,
+      });
       return { key, size: body.length };
     },
     async get(key, opts) {
@@ -197,12 +208,267 @@ function makeR2() {
   };
 }
 
-function makeEnv(kv, bucket = makeR2()) {
+function makeEnv(kv, bucket = makeR2(), db = null) {
   return {
     REPORT_TOKEN: TOKEN,
     REPORTS: kv,
-    UPDATES: bucket,
+    TELEMETRY: bucket,
+    TELEMETRY_DB: db,
     __r2: bucket,
+  };
+}
+
+/**
+ * D1 桩：内存表 + 最小 SQL 执行器，只实现 worker.js 反馈面用到的语句形状。
+ * 真 D1 走 prepare().bind().first()/all()/run() 与 db.batch([...])，桩同形；
+ * 不引 npm 依赖，CLI 本机没有 D1 运行时。
+ */
+function makeD1() {
+  const tables = {
+    tag_votes: [],
+    tag_counts: [],
+    reviews: [],
+    review_reports: [],
+    rate_limits: [],
+    tag_rate_windows: [],
+    meta: [],
+    funnel_counts: [],
+  };
+  const calls = [];
+  let failAll = false;
+
+  function norm(sql) {
+    return sql.replace(/\s+/g, " ").trim().toLowerCase();
+  }
+
+  function execute(sql, params) {
+    const s = norm(sql);
+    calls.push(s);
+    if (failAll) throw new Error("桩：D1 整个不可用");
+    const p = params || [];
+
+    if (s.startsWith("select")) {
+      if (s.includes("from meta")) {
+        const row = tables.meta.find((r) => r.key === p[0]);
+        return row ? [row] : [];
+      }
+      if (s.includes("from tag_votes")) {
+        return tables.tag_votes.filter((r) => r.user_key === p[0] && r.target_key === p[1]);
+      }
+      if (s.includes("from tag_counts")) {
+        if (s.includes("where n > 0")) return tables.tag_counts.filter((r) => Number(r.n) > 0);
+        return tables.tag_counts.slice();
+      }
+      if (s.includes("from review_reports")) {
+        if (s.includes("count(*) as n") && s.includes("reporter_key")) {
+          return [{ n: tables.review_reports.filter((r) => r.reporter_key === p[0] && r.created_at >= p[1]).length }];
+        }
+        if (s.includes("count(*) as n")) {
+          return [{ n: tables.review_reports.filter((r) => r.review_id === p[0]).length }];
+        }
+        if (s.includes("select 1 as one")) {
+          const row = tables.review_reports.find((r) => r.review_id === p[0] && r.reporter_key === p[1]);
+          return row ? [{ one: 1 }] : [];
+        }
+      }
+      if (s.includes("from rate_limits")) {
+        const row = tables.rate_limits.find((r) => r.user_key === p[0]);
+        return row ? [row] : [];
+      }
+      if (s.includes("from tag_rate_windows")) {
+        const row = tables.tag_rate_windows.find((r) => r.user_key === p[0] && r.window_minute === p[1]);
+        return row ? [row] : [];
+      }
+      if (s.includes("from funnel_counts")) {
+        return tables.funnel_counts.slice().sort((a, b) =>
+          a.day < b.day ? -1 : a.day > b.day ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+      }
+      if (s.includes("from reviews")) {
+        if (s.includes("group by target_key")) {
+          const map = new Map();
+          for (const r of tables.reviews.filter((r) => r.status === "published")) {
+            map.set(r.target_key, (map.get(r.target_key) || 0) + 1);
+          }
+          return [...map.entries()].map(([target_key, n]) => ({ target_key, n }));
+        }
+        if (s.includes("count(*) as n") && s.includes("from reviews") && s.includes("status = 'pending'")) {
+          return [{ n: tables.reviews.filter((r) => r.status === "pending").length }];
+        }
+        if (s.includes("status = 'pending'") && s.includes("order by created_at asc")) {
+          const limit = Number(p[0]) || 200;
+          const offset = Number(p[1]) || 0;
+          return tables.reviews.filter((r) => r.status === "pending")
+            .sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : 1))
+            .slice(offset, offset + limit);
+        }
+        if (s.includes("status = 'published'")) {
+          // 窗口函数查询桩不实现 ROW_NUMBER：返回全部 published，由 worker JS 侧 slice(0,5) 兜底。
+          return tables.reviews.filter((r) => r.status === "published")
+            .sort((a, b) => b.created_at - a.created_at || (a.id < b.id ? 1 : -1));
+        }
+        if (s.includes("id = ? or client_event_id = ?")) {
+          const row = tables.reviews.find((r) => r.id === p[0] || r.client_event_id === p[1]);
+          return row ? [row] : [];
+        }
+        if (s.includes("where id = ?")) {
+          const row = tables.reviews.find((r) => r.id === p[0]);
+          return row ? [row] : [];
+        }
+      }
+      throw new Error(`桩：未实现的 SELECT：${s.slice(0, 120)}`);
+    }
+
+    if (s.startsWith("insert into funnel_counts")) {
+      const [day, name, add] = p;
+      const row = tables.funnel_counts.find((r) => r.day === day && r.name === name);
+      if (row) row.count = Number(row.count) + Number(add);
+      else tables.funnel_counts.push({ day, name, count: Number(add) });
+      return { success: true, meta: { changes: 1 } };
+    }
+    if (s.startsWith("insert into tag_votes") || s.startsWith("insert or ignore into tag_votes")) {
+      if (!tables.tag_votes.some((r) => r.user_key === p[0] && r.target_key === p[1] && r.tag_id === p[2])) {
+        tables.tag_votes.push({ user_key: p[0], target_key: p[1], tag_id: p[2], updated_at: p[3] });
+      }
+      return { success: true };
+    }
+    if (s.startsWith("insert into tag_counts") && s.includes("select")) {
+      // 标签整组覆盖后的重算：以 tag_votes 为真相重建该 target 计数（模拟单 batch 事务）。
+      const target = p[0];
+      tables.tag_counts = tables.tag_counts.filter((r) => r.target_key !== target);
+      const counts = new Map();
+      for (const v of tables.tag_votes.filter((r) => r.target_key === target)) {
+        counts.set(v.tag_id, (counts.get(v.tag_id) || 0) + 1);
+      }
+      for (const [tag_id, n] of counts) tables.tag_counts.push({ target_key: target, tag_id, n });
+      return { success: true, meta: { changes: counts.size } };
+    }
+    if (s.startsWith("insert into tag_counts")) {
+      const [target_key, tag_id] = p;
+      const delta = s.includes("n - 1") ? -1 : 1;
+      const row = tables.tag_counts.find((r) => r.target_key === target_key && r.tag_id === tag_id);
+      if (row) row.n = Math.max(0, Number(row.n) + delta);
+      else tables.tag_counts.push({ target_key, tag_id, n: delta < 0 ? 0 : 1 });
+      return { success: true };
+    }
+    if (s.startsWith("insert into reviews")) {
+      if (tables.reviews.some((r) => r.id === p[0] || r.client_event_id === p[4])) {
+        throw new Error("桩：reviews 唯一约束冲突");
+      }
+      tables.reviews.push({
+        id: p[0], user_key: p[1], target_key: p[2], body: p[3], status: "pending",
+        client_event_id: p[4], created_at: p[5], updated_at: p[6], moderation_note: null,
+      });
+      return { success: true };
+    }
+    if (s.startsWith("insert into review_reports")) {
+      if (tables.review_reports.some((r) => r.review_id === p[0] && r.reporter_key === p[1])) {
+        throw new Error("桩：review_reports 唯一约束冲突");
+      }
+      // 原子限频条件插入：SELECT ... WHERE 当日计数 < 上限；changes=0 表示被限频。
+      if (s.includes("select") && s.includes("where")) {
+        const reporter = p[4];
+        const dayStart = p[5];
+        const limit = p[6];
+        const used = tables.review_reports.filter((r) => r.reporter_key === reporter && r.created_at >= dayStart).length;
+        if (used >= limit) return { success: true, meta: { changes: 0 } };
+      }
+      tables.review_reports.push({
+        id: tables.review_reports.length + 1, review_id: p[0], reporter_key: p[1],
+        reason: p[2], created_at: p[3],
+      });
+      return { success: true, meta: { changes: 1 } };
+    }
+    if (s.startsWith("insert into rate_limits")) {
+      const [user_key, window_day, last_action_at] = p;
+      const row = tables.rate_limits.find((r) => r.user_key === user_key);
+      let dayCount;
+      if (row) {
+        dayCount = row.window_day === window_day ? Number(row.day_count) + 1 : 1;
+        row.day_count = dayCount;
+        row.window_day = window_day;
+        row.last_action_at = last_action_at;
+      } else {
+        dayCount = 1;
+        tables.rate_limits.push({ user_key, window_day, day_count: 1, last_action_at });
+      }
+      return s.includes("returning day_count") ? [{ day_count: dayCount }] : { success: true };
+    }
+    if (s.startsWith("insert into tag_rate_windows")) {
+      const [user_key, window_minute, updated_at] = p;
+      const row = tables.tag_rate_windows.find((r) => r.user_key === user_key && r.window_minute === window_minute);
+      let count;
+      if (row) { count = row.count + 1; row.count = count; row.updated_at = updated_at; }
+      else { count = 1; tables.tag_rate_windows.push({ user_key, window_minute, count: 1, updated_at }); }
+      return s.includes("returning count") ? [{ count }] : { success: true };
+    }
+
+    if (s.startsWith("update reviews")) {
+      if (s.includes("status = 'deleted'")) {
+        const row = tables.reviews.find((r) => r.id === p[1] && r.user_key === p[2]);
+        if (row) { row.status = "deleted"; row.body = ""; row.updated_at = p[0]; }
+        return { success: true };
+      }
+      if (s.includes("status = 'hidden'")) {
+        const row = tables.reviews.find((r) => r.id === p[1]);
+        if (row && (row.status === "pending" || row.status === "published")) {
+          row.status = "hidden"; row.updated_at = p[0];
+        }
+        return { success: true };
+      }
+      if (s.includes("moderation_note")) {
+        // 新 SQL 参数顺序：status, note, updated_at, statusForCase, id
+        const id = p[4] !== undefined ? p[4] : p[3];
+        const row = tables.reviews.find((r) => r.id === id);
+        if (row) {
+          row.status = p[0]; row.moderation_note = p[1]; row.updated_at = p[2];
+          if (p[3] === "deleted") row.body = "";
+        }
+        return { success: true, meta: { changes: row ? 1 : 0 } };
+      }
+      const row = tables.reviews.find((r) => r.id === p[2] && r.user_key === p[3]);
+      if (row) { row.body = p[0]; row.status = "pending"; row.updated_at = p[1]; }
+      return { success: true };
+    }
+
+    if (s.startsWith("delete from tag_votes")) {
+      const before = tables.tag_votes.length;
+      tables.tag_votes = tables.tag_votes.filter((r) => {
+        if (r.user_key !== p[0] || r.target_key !== p[1]) return true;
+        if (p.length >= 3 && p[2] !== undefined) return r.tag_id !== p[2];
+        return false; // 仅 user+target 两参：清空该用户在本 target 的全部票
+      });
+      return { success: true, changes: before - tables.tag_votes.length };
+    }
+    if (s.startsWith("delete from tag_counts")) {
+      const before = tables.tag_counts.length;
+      tables.tag_counts = tables.tag_counts.filter((r) => r.target_key !== p[0]);
+      return { success: true, changes: before - tables.tag_counts.length };
+    }
+
+    throw new Error(`桩：未实现的 SQL：${s.slice(0, 120)}`);
+  }
+
+  function makeStmt(sql) {
+    let params = [];
+    const stmt = {
+      bind(...args) { params = args; return stmt; },
+      async first() { return execute(sql, params)[0] || null; },
+      async all() { return { results: execute(sql, params) }; },
+      async run() { return execute(sql, params); },
+    };
+    return stmt;
+  }
+
+  return {
+    tables,
+    calls,
+    setFailAll(flag) { failAll = flag; },
+    prepare(sql) { return makeStmt(sql); },
+    async batch(stmts) {
+      const out = [];
+      for (const stmt of stmts) out.push(await stmt.run());
+      return out;
+    },
   };
 }
 
@@ -681,17 +947,86 @@ async function main() {
     ![...p2.store.keys()].some((k) => k.includes("1.2.3.4") || k.includes("probe")),
   "多带的字段不进任何对象键（服务端不存 IP / UA）");
 
-  // 新分流不许把漏斗批吞掉，也不许把错误报告当登记。漏斗仍写 KV，与统计面井水不犯河水。
-  const funnelPing = await postReport(
-    pkv,
-    JSON.stringify({ kind: "update-funnel", events: [{ event: "check_started", at: Date.now() }] }),
-    "funnel-after-presence.txt",
-    p2,
+  // 新分流不许把漏斗批吞掉，也不许把错误报告当登记。漏斗走 D1，不写 KV、不占 KV 额度。
+  const funnelDb = makeD1();
+  const funnelEnv = { ...makeEnv(pkv, p2), TELEMETRY_DB: funnelDb };
+  const funnelPutBefore = pkv.counters.put;
+  const funnelNow = Date.now();
+  const funnelPing = await worker.fetch(
+    new Request("https://eratw.example/report", {
+      method: "POST",
+      headers: { "X-Eratw-Token": TOKEN, "X-Eratw-Report-Name": "funnel-after-presence.txt" },
+      body: JSON.stringify({
+        kind: "update-funnel",
+        events: [
+          { event: "check_started", at: funnelNow },
+          { event: "check_started", at: funnelNow },
+          { event: "assets_applied", at: funnelNow, outcome: "success", kind: "block_delta" },
+          { event: "assets_applied", at: funnelNow, outcome: "failed", failure: "disk_full" },
+          { event: "unknown_event", at: funnelNow },
+        ],
+      }),
+    }),
+    funnelEnv,
+    {},
   );
   const funnelJson = await funnelPing.json();
-  expect(funnelPing.status === 200 && funnelJson.counted === 1 &&
-    [...pkv.store.keys()].some((k) => k.startsWith("funnel/")),
-  "加了登记分流后漏斗批仍然照常聚合（KV 那一面没被动过）");
+  expect(funnelPing.status === 200 && funnelJson.counted === 4,
+    "漏斗批照常聚合（5 条里 1 条未知事件被拒，计 4）");
+  expect(pkv.counters.put === funnelPutBefore && ![...pkv.store.keys()].some((k) => k.startsWith("funnel/")),
+    "漏斗一次 KV 写都不碰（免费 1000 写/日留给错误报告）");
+  const funnelDay = new Date(funnelNow).toISOString().slice(0, 10);
+  expect(funnelDb.tables.funnel_counts.some((r) => r.day === funnelDay && r.name === "check_started" && r.count === 2) &&
+    funnelDb.tables.funnel_counts.some((r) => r.name === "assets_applied/block_delta" && r.count === 1) &&
+    funnelDb.tables.funnel_counts.some((r) => r.name === "assets_applied" && r.count === 1),
+  "D1 按日+事件名累加，assets_applied 成功/失败分桶正确");
+  const funnelRetry = await worker.fetch(
+    new Request("https://eratw.example/report", {
+      method: "POST",
+      headers: { "X-Eratw-Token": TOKEN },
+      body: JSON.stringify({ kind: "update-funnel", events: [{ event: "check_started", at: funnelNow }] }),
+    }),
+    funnelEnv,
+    {},
+  );
+  expect(funnelRetry.status === 200 &&
+    funnelDb.tables.funnel_counts.find((r) => r.day === funnelDay && r.name === "check_started").count === 3,
+  "同键再次上报在 D1 原子累加（不依赖 KV 读改写）");
+  const funnelStatsRes = await worker.fetch(
+    new Request(`https://eratw.example/funnel-stats?token=${TOKEN}`),
+    funnelEnv,
+    {},
+  );
+  const funnelStats = { response: funnelStatsRes, json: await funnelStatsRes.json() };
+  expect(funnelStats.response.status === 200 && funnelStats.json.kind === "update-funnel" &&
+    funnelStats.json.days[funnelDay].check_started === 3 &&
+    funnelStats.json.days[funnelDay]["assets_applied/block_delta"] === 1,
+  "/funnel-stats 改读 D1，回包形状与旧 KV 口径一致");
+  const funnelFailDb = makeD1();
+  funnelFailDb.setFailAll(true);
+  const funnelFailRes = await worker.fetch(
+    new Request("https://eratw.example/report", {
+      method: "POST",
+      headers: { "X-Eratw-Token": TOKEN },
+      body: JSON.stringify({ kind: "update-funnel", events: [{ event: "check_ok", at: funnelNow }] }),
+    }),
+    { ...makeEnv(pkv, p2), TELEMETRY_DB: funnelFailDb },
+    {},
+  );
+  expect(funnelFailRes.status === 200 && (await funnelFailRes.json()).counted === 0,
+    "D1 故障时漏斗 best-effort 不抛 500（不触发客户端重试风暴）");
+  const funnelStatsFail = await worker.fetch(
+    new Request(`https://eratw.example/funnel-stats?token=${TOKEN}`),
+    { ...makeEnv(pkv, p2), TELEMETRY_DB: funnelFailDb },
+    {},
+  );
+  expect(funnelStatsFail.status === 503, "D1 故障时 /funnel-stats 明确 503");
+  const funnelStatsNoDb = await worker.fetch(
+    new Request(`https://eratw.example/funnel-stats?token=${TOKEN}`),
+    { ...makeEnv(pkv, p2), TELEMETRY_DB: null },
+    {},
+  );
+  expect(funnelStatsNoDb.status === 503, "未绑定 TELEMETRY_DB 时 /funnel-stats 明确 503");
 
   // 徽章：免令牌、只回总数、一个 id 都不出网；且读的是 R2 不是 KV。
   p2.counters.list = 0;
@@ -1037,6 +1372,613 @@ async function main() {
   await postReport(withMsgKv, tpBody, "tp-with-msg.txt");
   expect(labelKeys(withMsgKv).length === 1,
     "有信息有脚本位置的 m 报告照常写 lbl（跳过条件没被扩大）");
+
+  // ---- 13. 口上资源标签与评价（P9-1/P9-2，DESIGN.md §22）----
+  const KOJO_SALT = "test-kojo-salt-0123456789abcdef";
+  const KOJO_ADMIN = "test-admin-token-never-printed";
+  const installA = "a".repeat(64);
+  const installB = "b".repeat(64);
+  const installC = "c".repeat(64);
+  const installD = "d".repeat(64);
+  const kojoEnv = (d1, r2 = makeR2(), extra = {}) => ({
+    REPORT_TOKEN: TOKEN,
+    REPORTS: makeKv(),
+    TELEMETRY: r2,
+    KOJO_DB: d1,
+    KOJO_ID_SALT: KOJO_SALT,
+    KOJO_ADMIN_TOKEN: KOJO_ADMIN,
+    KOJO_FEEDBACK_ENABLED: "true",
+    ...extra,
+  });
+  async function kojoCall(d1, method, path, body, opts = {}) {
+    const headers = { "content-type": "application/json; charset=utf-8" };
+    if (opts.admin) headers.authorization = `Bearer ${KOJO_ADMIN}`;
+    const init = { method, headers };
+    if (body !== undefined) init.body = typeof body === "string" ? body : JSON.stringify(body);
+    const res = await worker.fetch(
+      new Request(`https://eratw.example${path}`, init),
+      kojoEnv(d1, opts.r2, opts.env),
+      {},
+    );
+    const text = await res.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch (_) { /* 非 JSON 响应 */ }
+    return { status: res.status, json, text, headers: res.headers };
+  }
+  const kojoTags = (d1, installId, targetKey, tagIds, opts) =>
+    kojoCall(d1, "PUT", "/kojo/feedback/tags", { schemaVersion: 1, installId, targetKey, tagIds }, opts);
+  const kojoReview = (d1, installId, targetKey, id, body, clientEventId, opts) =>
+    kojoCall(d1, "POST", "/kojo/feedback/reviews", {
+      schemaVersion: 1, installId, targetKey, id,
+      clientEventId: clientEventId || `evt-${id}`, body,
+    }, opts);
+  const kojoAdmin = (d1, method, path, body) => kojoCall(d1, method, path, body, { admin: true });
+  const countTag = (d1, targetKey, tagId) => {
+    const row = d1.tables.tag_counts.find((r) => r.target_key === targetKey && r.tag_id === tagId);
+    return row ? Number(row.n) : 0;
+  };
+  const kojoFetch = (d1, method, path, body, extraEnv = {}) =>
+    worker.fetch(
+      new Request(`https://eratw.example${path}`, {
+        method,
+        headers: { "content-type": "application/json; charset=utf-8" },
+        body: typeof body === "string" ? body : JSON.stringify(body),
+      }),
+      kojoEnv(d1, makeR2(), extraEnv),
+      {},
+    );
+
+  // 13.1 无 D1 / 路由在 REPORT_TOKEN 门之前 / 更新面回归
+  const noDbRes = await kojoFetch(undefined, "PUT", "/kojo/feedback/tags", {
+    schemaVersion: 1, installId: installA, targetKey: "kojo:1", tagIds: ["pure_love"],
+  });
+  expect(noDbRes.status === 503, "无 KOJO_DB 时标签写回 503（不崩）");
+  const noDbReview = await kojoFetch(undefined, "POST", "/kojo/feedback/reviews", {
+    schemaVersion: 1, installId: installA, targetKey: "kojo:1", id: "11111111-1111-4111-8111-111111111111",
+    clientEventId: "e", body: "x",
+  });
+  expect(noDbReview.status === 503, "无 KOJO_DB 时评价写回 503");
+  const noDbAdmin = await worker.fetch(
+    new Request("https://eratw.example/kojo/feedback/admin/pending", { headers: { authorization: `Bearer ${KOJO_ADMIN}` } }),
+    kojoEnv(undefined), {},
+  );
+  expect(noDbAdmin.status === 503, "无 KOJO_DB 时管理接口 503");
+  const noTokenEnv = kojoEnv(makeD1());
+  delete noTokenEnv.REPORT_TOKEN;
+  const noTokenTags = await worker.fetch(
+    new Request("https://eratw.example/kojo/feedback/tags", {
+      method: "PUT", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ schemaVersion: 1, installId: installA, targetKey: "kojo:9876351692", tagIds: ["pure_love"] }),
+    }),
+    noTokenEnv, {},
+  );
+  expect(noTokenTags.status === 200, "反馈路由排在 REPORT_TOKEN 门之前（不依赖共享上报令牌）");
+  const updateAfterKojo = await worker.fetch(
+    new Request("https://eratw.example/updates/demo.apk"), kojoEnv(makeD1()), {},
+  );
+  expect(updateAfterKojo.status === 200, "反馈面加入后 /updates 仍 200");
+
+  // 13.2 标签差量计数、幂等、整组覆盖与各类拒绝
+  const d1 = makeD1();
+  const t1 = await kojoTags(d1, installA, "kojo:9876351692", ["pure_love", "ntr"]);
+  expect(t1.status === 200, "标签写入 200");
+  expect(countTag(d1, "kojo:9876351692", "pure_love") === 1
+    && countTag(d1, "kojo:9876351692", "ntr") === 1, "两个标签计数各 1");
+  expect(d1.tables.tag_votes.length === 2, "tag_votes 落两行");
+  expect(d1.tables.tag_votes.every((r) => r.user_key.startsWith("u") && !r.user_key.includes(installA)),
+    "只存 HMAC user_key，不存原始 installId");
+  expect(!JSON.stringify(d1.tables).includes(installA), "D1 全表不含原始 installId");
+  const t1dup = await kojoTags(d1, installA, "kojo:9876351692", ["pure_love", "ntr"]);
+  expect(t1dup.status === 200
+    && countTag(d1, "kojo:9876351692", "pure_love") === 1
+    && countTag(d1, "kojo:9876351692", "ntr") === 1
+    && d1.tables.tag_votes.length === 2, "同集合重复提交幂等不双计");
+  const t1change = await kojoTags(d1, installA, "kojo:9876351692", ["pure_love"]);
+  expect(t1change.status === 200, "整组覆盖 200");
+  expect(countTag(d1, "kojo:9876351692", "ntr") === 0
+    && countTag(d1, "kojo:9876351692", "pure_love") === 1, "移除标签计数递减到 0");
+  expect(d1.tables.tag_votes.filter((r) => r.target_key === "kojo:9876351692").length === 1, "tag_votes 差量删除");
+  const unknown = await kojoTags(d1, installA, "kojo:9876351692", ["nope"]);
+  expect(unknown.status === 400 && unknown.json.code === "tag_unknown", "未知 tagId 400");
+  const wrongCat = await kojoTags(d1, installA, "kojo:9876351692", ["valid"]);
+  expect(wrongCat.status === 400 && wrongCat.json.code === "tag_unknown", "链接标签不能标到口上目标（错类目）");
+  const retiredTag = { id: "__retired_probe", label: "下线探针", group: "probe", mode: "multi", retired: true };
+  KOJO_FEEDBACK_SCHEMA.categories[0].tags.push(retiredTag);
+  KOJO_TAG_INDEX.set("__retired_probe", { category: "kojo", tag: retiredTag });
+  try {
+    const retired = await kojoTags(d1, installA, "kojo:9876351692", ["__retired_probe"]);
+    expect(retired.status === 400 && retired.json.code === "tag_retired", "退役标签拒绝");
+  } finally {
+    const idx = KOJO_FEEDBACK_SCHEMA.categories[0].tags.indexOf(retiredTag);
+    KOJO_FEEDBACK_SCHEMA.categories[0].tags.splice(idx, 1);
+    KOJO_TAG_INDEX.delete("__retired_probe");
+  }
+  const tooMany = await kojoTags(d1, installA, "kojo:9876351692", Array(17).fill("pure_love"));
+  expect(tooMany.status === 400 && tooMany.json.code === "tags_too_many", "超过 16 个标签拒绝");
+  const badTarget = await kojoTags(d1, installA, "kojo:bad id!", ["pure_love"]);
+  expect(badTarget.status === 400 && badTarget.json.code === "target_invalid", "非法 targetKey 拒绝");
+
+  // 13.3 链接单选覆盖与补丁组互斥
+  const linkKey = "link:kojo:9876351692:l7d240c6f2e7a";
+  const lv = await kojoTags(d1, installA, linkKey, ["valid"]);
+  expect(lv.status === 200 && countTag(d1, linkKey, "valid") === 1, "链接有效票 +1");
+  const ld = await kojoTags(d1, installA, linkKey, ["dead"]);
+  expect(ld.status === 200 && countTag(d1, linkKey, "dead") === 1 && countTag(d1, linkKey, "valid") === 0,
+    "单选覆盖：切到已失效，有效票清零");
+  const linkConflict = await kojoTags(d1, installA, linkKey, ["valid", "dead"]);
+  expect(linkConflict.status === 400 && linkConflict.json.code === "tag_group_conflict", "同组单选互斥");
+  const patchConflict = await kojoTags(d1, installA, "patch:10291806069", ["stable", "buggy"]);
+  expect(patchConflict.status === 400 && patchConflict.json.code === "tag_group_conflict", "补丁稳定性组单选互斥");
+  const patchOk = await kojoTags(d1, installA, "patch:10291806069", ["stable", "compatible"]);
+  expect(patchOk.status === 200, "补丁跨组多选允许");
+
+  // 13.4 评价幂等提交与正文校验
+  const d1r = makeD1();
+  const rv1 = "11111111-1111-4111-8111-111111111111";
+  const create1 = await kojoReview(d1r, installA, "kojo:9876351692", rv1, "口上很好玩", "evt-1");
+  expect(create1.status === 201 && create1.json.status === "pending", "新评价 201 pending");
+  const retry1 = await kojoReview(d1r, installA, "kojo:9876351692", rv1, "口上很好玩", "evt-1");
+  expect(retry1.status === 200 && retry1.json.duplicated === true && d1r.tables.reviews.length === 1,
+    "同 id+clientEventId 幂等不重复插");
+  const retryEvt = await kojoReview(
+    d1r, installA, "kojo:9876351692", "22222222-2222-4222-8222-222222222222", "口上很好玩", "evt-1",
+  );
+  expect(retryEvt.status === 200 && retryEvt.json.duplicated === true && d1r.tables.reviews.length === 1,
+    "同 clientEventId 不同 id 也幂等");
+  const badUrl = await kojoReview(d1r, installA, "kojo:9876351692", "33333333-3333-4333-8333-333333333333", "看 https://pan.baidu.com/s/xxx");
+  expect(badUrl.status === 400 && badUrl.json.code === "body_url_not_allowed", "含 URL 拒绝");
+  const badHtml = await kojoReview(d1r, installA, "kojo:9876351692", "44444444-4444-4444-8444-444444444444", "<script>x</script>");
+  expect(badHtml.status === 400 && badHtml.json.code === "body_url_not_allowed", "HTML 标签拒绝");
+  const badNul = await kojoReview(d1r, installA, "kojo:9876351692", "55555555-5555-4555-8555-555555555555", "a\u0000b");
+  expect(badNul.status === 400 && badNul.json.code === "body_control_char", "NUL 控制字符拒绝");
+  const badLong = await kojoReview(d1r, installA, "kojo:9876351692", "66666666-6666-4666-8666-666666666666", "好".repeat(301));
+  expect(badLong.status === 400 && badLong.json.code === "body_too_long", "超 300 码位拒绝");
+  const emptyReviewBody = await kojoReview(d1r, installA, "kojo:9876351692", "77777777-7777-4777-8777-777777777777", "   \n  ");
+  expect(emptyReviewBody.status === 400 && emptyReviewBody.json.code === "body_empty", "空白正文拒绝");
+  const badInstall = await kojoReview(d1r, "A".repeat(64), "kojo:9876351692", "88888888-8888-4888-8888-888888888888", "x");
+  expect(badInstall.status === 400 && badInstall.json.code === "bad_install_id", "大写/非法 installId 拒绝");
+  const badSchema = await kojoCall(d1r, "POST", "/kojo/feedback/reviews", {
+    schemaVersion: 2, installId: installA, targetKey: "kojo:1",
+    id: "99999999-9999-4999-8999-999999999999", clientEventId: "e", body: "x",
+  });
+  expect(badSchema.status === 400 && badSchema.json.code === "bad_schema", "schemaVersion 不符拒绝");
+  const badCtRes = await worker.fetch(
+    new Request("https://eratw.example/kojo/feedback/tags", {
+      method: "PUT", headers: { "content-type": "text/plain" }, body: "x",
+    }),
+    kojoEnv(d1r), {},
+  );
+  const badCtJson = JSON.parse(await badCtRes.text());
+  expect(badCtRes.status === 400 && badCtJson.code === "bad_content_type", "非 JSON Content-Type 拒绝");
+  const bigBody = JSON.stringify({
+    schemaVersion: 1, installId: installA, targetKey: "kojo:1", tagIds: ["pure_love"], pad: "x".repeat(5000),
+  });
+  const tooBig = await kojoCall(d1r, "PUT", "/kojo/feedback/tags", bigBody);
+  expect(tooBig.status === 413, "请求体 >4KB 回 413");
+
+  // 13.5 越权编辑/删除、编辑退回 pending、删除清 body
+  const d1e = makeD1();
+  const rv2 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  await kojoReview(d1e, installA, "kojo:9876351692", rv2, "原始评价", "evt-edit");
+  const editByB = await kojoCall(d1e, "POST", `/kojo/feedback/reviews/${rv2}/edit`, {
+    schemaVersion: 1, installId: installB, body: "B 改的",
+  });
+  expect(editByB.status === 403 && editByB.json.code === "not_owner", "越权编辑 403");
+  const delByB = await kojoCall(d1e, "POST", `/kojo/feedback/reviews/${rv2}/delete`, {
+    schemaVersion: 1, installId: installB,
+  });
+  expect(delByB.status === 403 && delByB.json.code === "not_owner", "越权删除 403");
+  const approve = await kojoAdmin(d1e, "POST", `/kojo/feedback/admin/reviews/${rv2}/status`, { status: "published" });
+  expect(approve.status === 200, "管理员审核通过 200");
+  const editA = await kojoCall(d1e, "POST", `/kojo/feedback/reviews/${rv2}/edit`, {
+    schemaVersion: 1, installId: installA, body: "作者修改后的正文",
+  });
+  expect(editA.status === 200 && editA.json.status === "pending", "作者编辑后退回 pending");
+  const rowAfterEdit = d1e.tables.reviews.find((r) => r.id === rv2);
+  expect(rowAfterEdit.status === "pending" && rowAfterEdit.body === "作者修改后的正文", "编辑落库且状态 pending");
+  const delA = await kojoCall(d1e, "POST", `/kojo/feedback/reviews/${rv2}/delete`, { schemaVersion: 1, installId: installA });
+  expect(delA.status === 200 && delA.json.status === "deleted", "作者删除 200");
+  const rowAfterDel = d1e.tables.reviews.find((r) => r.id === rv2);
+  expect(rowAfterDel.status === "deleted" && rowAfterDel.body === "", "删除置 deleted 并清空正文");
+  const missingDelete = await kojoCall(d1e, "POST", "/kojo/feedback/reviews/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/delete", {
+    schemaVersion: 1, installId: installA,
+  });
+  expect(missingDelete.status === 404, "删除不存在评价 404");
+
+  // 13.6 举报阈值隐藏与幂等
+  const d1rep = makeD1();
+  const rv3 = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  await kojoReview(d1rep, installA, "kojo:9876351692", rv3, "可疑评价", "evt-rep");
+  await kojoAdmin(d1rep, "POST", `/kojo/feedback/admin/reviews/${rv3}/status`, { status: "published" });
+  const repB = await kojoCall(d1rep, "POST", `/kojo/feedback/reviews/${rv3}/report`, { schemaVersion: 1, installId: installB, reason: "广告" });
+  expect(repB.status === 200 && repB.json.hidden === false, "首次举报不隐藏");
+  const repC = await kojoCall(d1rep, "POST", `/kojo/feedback/reviews/${rv3}/report`, { schemaVersion: 1, installId: installC, reason: "广告" });
+  expect(repC.status === 200 && repC.json.hidden === false, "第二次举报未达阈值");
+  const repD = await kojoCall(d1rep, "POST", `/kojo/feedback/reviews/${rv3}/report`, { schemaVersion: 1, installId: installD, reason: "广告" });
+  expect(repD.status === 200 && repD.json.hidden === true, "第三次举报达阈值置 hidden");
+  expect(d1rep.tables.reviews.find((r) => r.id === rv3).status === "hidden", "评价状态 hidden");
+  const repDup = await kojoCall(d1rep, "POST", `/kojo/feedback/reviews/${rv3}/report`, { schemaVersion: 1, installId: installB, reason: "广告" });
+  expect(repDup.status === 200 && repDup.json.duplicated === true, "同一用户重复举报幂等");
+  const repMissing = await kojoCall(d1rep, "POST", "/kojo/feedback/reviews/dddddddd-dddd-4ddd-8ddd-dddddddddddd/report", {
+    schemaVersion: 1, installId: installB, reason: "x",
+  });
+  expect(repMissing.status === 404, "举报不存在评价 404");
+
+  // 13.7 限流 429 + Retry-After
+  const d1rl = makeD1();
+  let tag429 = null;
+  for (let i = 0; i < 31; i++) {
+    const r = await kojoTags(d1rl, installA, "kojo:9876351692", ["pure_love"]);
+    if (r.status === 429) { tag429 = r; break; }
+  }
+  expect(!!tag429 && tag429.json.code === "rate_limited" && Number(tag429.headers.get("retry-after")) > 0,
+    "标签写入超 30/分钟回 429 + Retry-After");
+  const d1rv = makeD1();
+  let review429 = null;
+  for (let i = 0; i < 6; i++) {
+    const id = `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+    const r = await kojoReview(d1rv, installA, "kojo:9876351692", id, "评价", `evt-rl-${i}`);
+    if (r.status === 429) { review429 = r; break; }
+  }
+  expect(!!review429 && review429.json.code === "rate_limited", "评价提交超 5/天回 429");
+  const d1repRate = makeD1();
+  const reportAuthors = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "b"].map((ch) => ch.repeat(64));
+  for (let i = 0; i < 11; i++) {
+    const id = `10000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+    const cr = await kojoReview(d1repRate, reportAuthors[i], "kojo:9876351692", id, `评价${i}`, `evt-rr-${i}`);
+    expect(cr.status === 201, `举报限频夹具评价 ${i} 创建成功`);
+  }
+  let report429 = null;
+  for (let i = 0; i < 11; i++) {
+    const id = `10000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+    const r = await kojoCall(d1repRate, "POST", `/kojo/feedback/reviews/${id}/report`, {
+      schemaVersion: 1, installId: installA, reason: "广告",
+    });
+    if (r.status === 429) { report429 = r; break; }
+  }
+  expect(!!report429 && report429.json.code === "rate_limited" && Number(report429.headers.get("retry-after")) > 0,
+    "举报超 10/天回 429 + Retry-After");
+
+  // 13.8 管理令牌与审核
+  const d1a = makeD1();
+  const noAuth = await kojoCall(d1a, "GET", "/kojo/feedback/admin/pending");
+  expect(noAuth.status === 401, "管理接口无令牌 401");
+  const wrongAuth = await worker.fetch(
+    new Request("https://eratw.example/kojo/feedback/admin/pending", { headers: { authorization: "Bearer wrong" } }),
+    kojoEnv(d1a), {},
+  );
+  expect(wrongAuth.status === 401, "错误管理令牌 401");
+  const okPending = await kojoAdmin(d1a, "GET", "/kojo/feedback/admin/pending");
+  expect(okPending.status === 200 && Array.isArray(okPending.json.reviews), "正确令牌列出待审");
+  const noSecretEnv = kojoEnv(d1a);
+  delete noSecretEnv.KOJO_ADMIN_TOKEN;
+  const noSecret = await worker.fetch(
+    new Request("https://eratw.example/kojo/feedback/admin/pending", { headers: { authorization: "Bearer x" } }),
+    noSecretEnv, {},
+  );
+  const noSecretJson = JSON.parse(await noSecret.text());
+  expect(noSecret.status === 503 && noSecretJson.code === "admin_not_configured", "缺 KOJO_ADMIN_TOKEN 管理接口 503");
+  const badStatus = await kojoAdmin(d1a, "POST", "/kojo/feedback/admin/reviews/11111111-1111-4111-8111-111111111111/status", { status: "nope" });
+  expect(badStatus.status === 400, "非法审核状态 400");
+  const missingStatus = await kojoAdmin(d1a, "POST", "/kojo/feedback/admin/reviews/11111111-1111-4111-8111-111111111111/status", { status: "published" });
+  expect(missingStatus.status === 404, "审核不存在评价 404");
+  const d1empty = makeD1();
+  const rvDel = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  await kojoReview(d1empty, installA, "kojo:1", rvDel, "x", "evt-del");
+  await kojoAdmin(d1empty, "POST", `/kojo/feedback/admin/reviews/${rvDel}/status`, { status: "published" });
+  await kojoCall(d1empty, "POST", `/kojo/feedback/reviews/${rvDel}/delete`, { schemaVersion: 1, installId: installA });
+  const publishEmpty = await kojoAdmin(d1empty, "POST", `/kojo/feedback/admin/reviews/${rvDel}/status`, { status: "published" });
+  expect(publishEmpty.status === 400 && publishEmpty.json.code === "empty_body", "空正文不允许发布");
+
+  // 13.9 关闭开关（变量 + meta）
+  const d1off = makeD1();
+  const offEnv = kojoEnv(d1off, makeR2(), { KOJO_FEEDBACK_ENABLED: "false" });
+  const offTags = await worker.fetch(
+    new Request("https://eratw.example/kojo/feedback/tags", {
+      method: "PUT", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ schemaVersion: 1, installId: installA, targetKey: "kojo:1", tagIds: ["pure_love"] }),
+    }),
+    offEnv, {},
+  );
+  const offTagsJson = JSON.parse(await offTags.text());
+  expect(offTags.status === 503 && offTagsJson.code === "feedback_disabled", "变量开关关闭写接口 503");
+  const offReview = await worker.fetch(
+    new Request("https://eratw.example/kojo/feedback/reviews", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ schemaVersion: 1, installId: installA, targetKey: "kojo:1", id: "11111111-1111-4111-8111-111111111111", clientEventId: "e", body: "x" }),
+    }),
+    offEnv, {},
+  );
+  expect(offReview.status === 503, "开关关闭时评价写接口 503");
+  const offAdmin = await worker.fetch(
+    new Request("https://eratw.example/kojo/feedback/admin/pending", { headers: { authorization: `Bearer ${KOJO_ADMIN}` } }),
+    offEnv, {},
+  );
+  expect(offAdmin.status === 200, "管理接口在关闭写入口时仍可用");
+  const d1meta = makeD1();
+  d1meta.tables.meta.push({ key: "enabled", value: "false" });
+  const metaOff = await kojoTags(d1meta, installA, "kojo:1", ["pure_love"]);
+  expect(metaOff.status === 503 && metaOff.json.code === "feedback_disabled", "meta.enabled=false 同样关闭");
+
+  // 13.10 Cron 聚合快照：计数、仅 published、camelCase、contentType、空库、超限保留、开关保留
+  const d1snap = makeD1();
+  const r2snap = makeR2();
+  await kojoTags(d1snap, installA, "kojo:9876351692", ["pure_love", "ntr"]);
+  await kojoTags(d1snap, installB, "kojo:9876351692", ["pure_love"]);
+  const rvPub = "f0000000-0000-4000-8000-000000000001";
+  await kojoReview(d1snap, installA, "kojo:9876351692", rvPub, "公开评价正文", "evt-pub");
+  await kojoAdmin(d1snap, "POST", `/kojo/feedback/admin/reviews/${rvPub}/status`, { status: "published" });
+  const rvPending = "f0000000-0000-4000-8000-000000000002";
+  await kojoReview(d1snap, installB, "kojo:9876351692", rvPending, "待审评价", "evt-pending");
+  const rvDelSnap = "f0000000-0000-4000-8000-000000000003";
+  await kojoReview(d1snap, installA, "kojo:9876351692", rvDelSnap, "将删除", "evt-del");
+  await kojoAdmin(d1snap, "POST", `/kojo/feedback/admin/reviews/${rvDelSnap}/status`, { status: "published" });
+  await kojoCall(d1snap, "POST", `/kojo/feedback/reviews/${rvDelSnap}/delete`, { schemaVersion: 1, installId: installA });
+  const snapEnv = kojoEnv(d1snap, r2snap);
+  await worker.scheduled({ cron: "*/15 * * * *" }, snapEnv, { waitUntil() {} });
+  const snapObj = r2snap.store.get("kojo/feedback.v1.json");
+  expect(!!snapObj, "Cron 写入 kojo/feedback.v1.json");
+  const snap = JSON.parse(snapObj.body);
+  expect(snap.schemaVersion === 1 && snap.vocabVersion === 1 && typeof snap.generatedAt === "string", "快照顶层字段");
+  expect(snap.enabled === true, "正常开关下快照 enabled=true");
+  const target = snap.targets["kojo:9876351692"];
+  expect(!!target, "快照含目标");
+  const pure = target.tags.find((t) => t.id === "pure_love");
+  expect(pure && pure.n === 2, "标签计数聚合（pure_love=2）");
+  expect(target.tags.find((t) => t.id === "ntr").n === 1, "ntr=1");
+  expect(target.reviewTotal === 1, "reviewTotal 只数 published（deleted/pending 不计）");
+  expect(target.reviews.length === 1 && target.reviews[0].id === rvPub
+    && target.reviews[0].body === "公开评价正文" && typeof target.reviews[0].createdAt === "number",
+  "reviews 仅 published 且 camelCase");
+  const putOpt = r2snap.putOptions.find((o) => o.key === "kojo/feedback.v1.json");
+  expect(!!putOpt && putOpt.options.httpMetadata.contentType === "application/json; charset=utf-8", "R2 contentType 正确");
+  const pendingList = await kojoAdmin(d1snap, "GET", "/kojo/feedback/admin/pending");
+  expect(pendingList.status === 200 && pendingList.json.reviews.some((r) => r.id === rvPending), "管理待审列表含 pending 评价");
+  const readSnap = await worker.fetch(new Request("https://eratw.example/updates/kojo/feedback.v1.json"), snapEnv, {});
+  expect(readSnap.status === 200 && (await readSnap.text()).includes('"schemaVersion":1'), "快照经既有 /updates 直读面公开可取");
+
+  const d1empty2 = makeD1();
+  const r2empty = makeR2();
+  await worker.scheduled({ cron: "*/15 * * * *" }, kojoEnv(d1empty2, r2empty), { waitUntil() {} });
+  const emptySnap = JSON.parse(r2empty.store.get("kojo/feedback.v1.json").body);
+  expect(emptySnap.schemaVersion === 1 && Object.keys(emptySnap.targets).length === 0, "空库生成合法快照 targets:{}");
+
+  const d1big = makeD1();
+  const r2old = makeR2();
+  r2old.store.set("kojo/feedback.v1.json", { body: "OLD-SNAPSHOT", size: 12, uploaded: new Date() });
+  await kojoTags(d1big, installA, "kojo:1", ["pure_love"]);
+  const bigEnv = kojoEnv(d1big, r2old, { KOJO_MAX_SNAPSHOT_BYTES: "1" });
+  const beforePuts = r2old.putCalls.length;
+  await worker.scheduled({ cron: "*/15 * * * *" }, bigEnv, { waitUntil() {} });
+  expect(r2old.store.get("kojo/feedback.v1.json").body === "OLD-SNAPSHOT", "超限失败保留旧快照不覆盖");
+  expect(r2old.putCalls.length === beforePuts, "超限不执行 PUT");
+
+  // 开关关闭语义（DESIGN §22.5）：Cron 仍构建并发布 enabled:false 合法快照，保留既有目标数据；
+  // 公开写接口 503（13.9 已覆盖），管理面不受影响。
+  const d1off2 = makeD1();
+  const r2off = makeR2();
+  await kojoTags(d1off2, installA, "kojo:9876351692", ["pure_love"]);
+  await worker.scheduled({ cron: "*/15 * * * *" }, kojoEnv(d1off2, r2off, { KOJO_FEEDBACK_ENABLED: "false" }), { waitUntil() {} });
+  const offSnap = JSON.parse(r2off.store.get("kojo/feedback.v1.json").body);
+  expect(offSnap.enabled === false, "变量开关关闭时 Cron 发布 enabled:false 快照");
+  expect(offSnap.targets["kojo:9876351692"]?.tags?.some((t) => t.id === "pure_love" && t.n === 1),
+    "enabled:false 快照保留既有目标计数");
+
+  const d1metaOff = makeD1();
+  d1metaOff.tables.meta.push({ key: "enabled", value: "false" });
+  const r2metaOff = makeR2();
+  await worker.scheduled({ cron: "*/15 * * * *" }, kojoEnv(d1metaOff, r2metaOff), { waitUntil() {} });
+  expect(JSON.parse(r2metaOff.store.get("kojo/feedback.v1.json").body).enabled === false,
+    "meta.enabled=false 时 Cron 同样发布 enabled:false");
+
+  // 乱序/重叠保护：旧对象 generatedAt 更新时跳过 PUT，旧对象原样保留。
+  const d1stale = makeD1();
+  const r2stale = makeR2();
+  const futureSnap = JSON.stringify({ schemaVersion: 1, vocabVersion: 1, generatedAt: "2099-01-01T00:00:00.000Z", enabled: true, targets: {} });
+  r2stale.store.set("kojo/feedback.v1.json", { body: futureSnap, size: futureSnap.length, uploaded: new Date() });
+  await kojoTags(d1stale, installA, "kojo:1", ["pure_love"]);
+  const putsBeforeStale = r2stale.putCalls.length;
+  await worker.scheduled({ cron: "*/15 * * * *" }, kojoEnv(d1stale, r2stale), { waitUntil() {} });
+  expect(r2stale.putCalls.length === putsBeforeStale, "旧快照 generatedAt 不早于本次构建时跳过 PUT");
+  expect(r2stale.store.get("kojo/feedback.v1.json").body === futureSnap, "乱序保护下旧快照原样保留");
+
+  // 13.11 既有 Android 接口回归护栏补充
+  const marketInternal = await worker.fetch(
+    new Request("https://eratw.example/updates/market/foo.zip"), makeEnv(makeKv()), {},
+  );
+  expect(marketInternal.status === 404, "/updates/market/ 前缀仍拒收（回归护栏）");
+  const updOptions = await worker.fetch(
+    new Request("https://eratw.example/updates/demo.apk", { method: "OPTIONS" }), makeEnv(makeKv()), {},
+  );
+  expect(updOptions.status === 204 && updOptions.headers.get("access-control-allow-origin") === "*", "/updates CORS 预检 204");
+  const kojoOptions = await worker.fetch(
+    new Request("https://eratw.example/kojo/feedback/tags", { method: "OPTIONS" }), kojoEnv(makeD1()), {},
+  );
+  expect(kojoOptions.status === 204 && kojoOptions.headers.get("access-control-allow-origin") === "*", "反馈面 CORS 预检 204");
+
+  // 13.12 鲁棒性边界：鉴权头、审核分页/note、deleted 终态、举报边界、文本口径、缓存头
+  const d1auth = makeD1();
+  for (const header of ["Bearer  ", "Basic abc", "Bearer a b", "Bearer"]) {
+    const r = await worker.fetch(
+      new Request("https://eratw.example/kojo/feedback/admin/pending", { headers: { authorization: header } }),
+      kojoEnv(d1auth), {},
+    );
+    expect(r.status === 401, `畸形 Authorization 头 ${JSON.stringify(header)} 回 401`);
+  }
+  const lowerBearer = await worker.fetch(
+    new Request("https://eratw.example/kojo/feedback/admin/pending", { headers: { authorization: `bearer ${KOJO_ADMIN}` } }),
+    kojoEnv(d1auth), {},
+  );
+  expect(lowerBearer.status === 200, "scheme 大小写不敏感（bearer 小写）");
+
+  const d1page = makeD1();
+  for (let i = 0; i < 3; i++) {
+    const id = `20000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+    await kojoReview(d1page, installA, "kojo:9876351692", id, `待审${i}`, `evt-page-${i}`);
+  }
+  const pg1 = await kojoAdmin(d1page, "GET", "/kojo/feedback/admin/pending?limit=2&offset=0");
+  expect(pg1.status === 200 && pg1.json.reviews.length === 2 && pg1.json.total === 3 && pg1.json.limit === 2 && pg1.json.offset === 0,
+    "pending 分页 limit/offset/total");
+  const pg2 = await kojoAdmin(d1page, "GET", "/kojo/feedback/admin/pending?limit=2&offset=2");
+  expect(pg2.json.reviews.length === 1, "offset=2 取最后一条");
+  const pg3 = await kojoAdmin(d1page, "GET", "/kojo/feedback/admin/pending?limit=999");
+  expect(pg3.json.limit === 200, "limit 上限钳制 200");
+
+  const d1note = makeD1();
+  const rvNote = "30000000-0000-4000-8000-000000000001";
+  await kojoReview(d1note, installA, "kojo:1", rvNote, "正文", "evt-note");
+  const noteLong = await kojoAdmin(d1note, "POST", `/kojo/feedback/admin/reviews/${rvNote}/status`, { status: "pending", note: "x".repeat(501) });
+  expect(noteLong.status === 400 && noteLong.json.code === "note_invalid", "note 超 500 码位 400");
+  const noteCtrl = await kojoAdmin(d1note, "POST", `/kojo/feedback/admin/reviews/${rvNote}/status`, { status: "pending", note: "a\u0000b" });
+  expect(noteCtrl.status === 400 && noteCtrl.json.code === "note_invalid", "note 含控制字符 400");
+  const noteOk = await kojoAdmin(d1note, "POST", `/kojo/feedback/admin/reviews/${rvNote}/status`, { status: "pending", note: "正常备注" });
+  expect(noteOk.status === 200, "合法 note 200");
+  const badStatusRes = await kojoAdmin(d1note, "POST", `/kojo/feedback/admin/reviews/${rvNote}/status`, { status: "wat" });
+  expect(badStatusRes.status === 400 && badStatusRes.json.code === "bad_status", "非法 status 稳定错误码");
+
+  const d1del = makeD1();
+  const rvDel2 = "40000000-0000-4000-8000-000000000001";
+  await kojoReview(d1del, installA, "kojo:1", rvDel2, "原始", "evt-del2");
+  await kojoAdmin(d1del, "POST", `/kojo/feedback/admin/reviews/${rvDel2}/status`, { status: "published" });
+  await kojoCall(d1del, "POST", `/kojo/feedback/reviews/${rvDel2}/delete`, { schemaVersion: 1, installId: installA });
+  const editDeleted = await kojoCall(d1del, "POST", `/kojo/feedback/reviews/${rvDel2}/edit`, { schemaVersion: 1, installId: installA, body: "试图复活" });
+  expect(editDeleted.status === 404, "deleted 评价作者编辑 404（不复活）");
+  const delRow = d1del.tables.reviews.find((r) => r.id === rvDel2);
+  expect(delRow.status === "deleted" && delRow.body === "", "编辑被拒后仍 deleted 且 body 为空");
+  const adminRestore = await kojoAdmin(d1del, "POST", `/kojo/feedback/admin/reviews/${rvDel2}/status`, { status: "pending" });
+  expect(adminRestore.status === 409 && adminRestore.json.code === "review_deleted", "管理面恢复 deleted 评价 409");
+  const adminDel = await kojoAdmin(d1del, "POST", `/kojo/feedback/admin/reviews/${rvDel2}/status`, { status: "deleted" });
+  expect(adminDel.status === 200, "admin 置 deleted 幂等 200");
+
+  const d1rep2 = makeD1();
+  const rvSelf = "50000000-0000-4000-8000-000000000001";
+  await kojoReview(d1rep2, installA, "kojo:1", rvSelf, "自评", "evt-self");
+  const selfRep = await kojoCall(d1rep2, "POST", `/kojo/feedback/reviews/${rvSelf}/report`, { schemaVersion: 1, installId: installA, reason: "x" });
+  expect(selfRep.status === 400 && selfRep.json.code === "report_self_not_allowed", "作者自举报 400");
+  const rvDelRep = "50000000-0000-4000-8000-000000000002";
+  await kojoReview(d1rep2, installB, "kojo:1", rvDelRep, "将删", "evt-delrep");
+  await kojoCall(d1rep2, "POST", `/kojo/feedback/reviews/${rvDelRep}/delete`, { schemaVersion: 1, installId: installB });
+  const repDeleted = await kojoCall(d1rep2, "POST", `/kojo/feedback/reviews/${rvDelRep}/report`, { schemaVersion: 1, installId: installA, reason: "x" });
+  expect(repDeleted.status === 404, "举报 deleted 评价 404");
+
+  // 文本口径（直接单测 + HTTP 边界），对齐 Rust normalize_review_body
+  expect(normalizeKojoReviewBody("a\r\nb\rc").body === "a\nb\nc", "CRLF/孤立 CR 统一为 LF");
+  expect(normalizeKojoReviewBody("a\u0080b").error === "body_control_char", "C1 控制字符 U+0080 拒绝");
+  expect(normalizeKojoReviewBody("a\tb").error === "body_control_char", "TAB 按 Rust is_control 拒绝");
+  expect(normalizeKojoReviewBody("😀".repeat(10)).body === "😀".repeat(10), "emoji 按码位计数放行");
+  expect(normalizeKojoReviewBody("e\u0301").body === "e\u0301", "组合字符放行");
+  expect(normalizeKojoReviewBody("a\u200Bb").body === "a\u200Bb", "零宽字符非控制字符放行");
+  expect(normalizeKojoReviewBody("a\uD800b").error === "body_invalid", "孤立代理项拒绝（不 500/不损坏 UTF-8）");
+  expect(normalizeKojoReviewBody("<3").body === "<3", "< 后非字母/斜杠放行");
+  expect(normalizeKojoReviewBody("<a").error === "body_url_not_allowed", "< 后接字母拒绝");
+  expect(normalizeKojoReviewBody("HTTP://X").error === "body_url_not_allowed", "URL 大小写不敏感拒绝");
+  expect(normalizeKojoReviewBody("好".repeat(300)).body.length === 300, "300 码位放行");
+  expect(normalizeKojoReviewBody("好".repeat(301)).error === "body_too_long", "301 码位拒绝");
+  expect(normalizeKojoReviewBody("x".repeat(1801)).error === "body_too_long", "超长正文拒绝（码位/字节上限）");
+  const d1txt = makeD1();
+  const ok300 = await kojoReview(d1txt, installA, "kojo:1", "60000000-0000-4000-8000-000000000001", "好".repeat(300), "evt-300");
+  expect(ok300.status === 201, "HTTP 300 码位评价 201");
+  const bad301 = await kojoReview(d1txt, installA, "kojo:1", "60000000-0000-4000-8000-000000000002", "好".repeat(301), "evt-301");
+  expect(bad301.status === 400, "HTTP 301 码位评价 400");
+  const loneHttp = await worker.fetch(new Request("https://eratw.example/kojo/feedback/reviews", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ schemaVersion: 1, installId: installA, targetKey: "kojo:1", id: "60000000-0000-4000-8000-000000000003", clientEventId: "evt-lone", body: "a\uD800b" }),
+  }), kojoEnv(d1txt), {});
+  expect(loneHttp.status === 400, "HTTP 孤立代理项 400（非 500）");
+
+  const r2cache = makeR2();
+  r2cache.store.set("kojo/feedback.v1.json", { body: '{"schemaVersion":1}', size: 18, uploaded: new Date() });
+  const cacheRes = await worker.fetch(new Request("https://eratw.example/updates/kojo/feedback.v1.json"), kojoEnv(makeD1(), r2cache), {});
+  expect(cacheRes.status === 200 && cacheRes.headers.get("cache-control") === "no-store", "feedback 快照 no-store");
+  const apkRes = await worker.fetch(new Request("https://eratw.example/updates/demo.apk"), kojoEnv(makeD1(), makeR2()), {});
+  expect(apkRes.status === 200 && !apkRes.headers.get("cache-control"), "既有 /updates 产物不被强加缓存头");
+  const r2cat = makeR2();
+  r2cat.store.set("catalog/latest.json", { body: '{"schemaVersion":1}', size: 19 });
+  r2cat.store.set("catalog/catalog.v1.json", { body: '{"schemaVersion":1}', size: 19 });
+  r2cat.store.set("catalog/v1/snapshots/a.json", { body: '{"schemaVersion":1}', size: 19 });
+  const catLatest = await worker.fetch(new Request("https://eratw.example/updates/catalog/latest.json"), kojoEnv(makeD1(), r2cat), {});
+  expect(catLatest.status === 200 && catLatest.headers.get("cache-control") === "no-store", "目录指针 no-store");
+  const catDirect = await worker.fetch(new Request("https://eratw.example/updates/catalog/catalog.v1.json"), kojoEnv(makeD1(), r2cat), {});
+  expect(catDirect.status === 200 && catDirect.headers.get("cache-control") === "no-store", "目录直读回退 no-store");
+  const catSnap = await worker.fetch(new Request("https://eratw.example/updates/catalog/v1/snapshots/a.json"), kojoEnv(makeD1(), r2cat), {});
+  expect(catSnap.status === 200 && catSnap.headers.get("cache-control") === "public, max-age=31536000, immutable", "目录不可变快照长缓存");
+
+  // 13.13 真实 SQL（node:sqlite）并发：标签整组重算事务 + 限频原子自增
+  const { DatabaseSync } = await import("node:sqlite");
+  const migrationSql = readFileSync(new URL("./migrations/0001_kojo_feedback.sql", import.meta.url), "utf8");
+  function makeSqliteD1() {
+    const db = new DatabaseSync(":memory:");
+    db.exec(migrationSql);
+    const prepare = (sql) => {
+      const stmt = db.prepare(sql);
+      let args = [];
+      const api = {
+        bind(...a) { args = a; return api; },
+        async first() { return stmt.get(...args) ?? null; },
+        async all() { return { results: stmt.all(...args) }; },
+        async run() {
+          const info = stmt.run(...args);
+          return { success: true, meta: { changes: info.changes, last_row_id: info.lastInsertRowid } };
+        },
+      };
+      return api;
+    };
+    return {
+      prepare,
+      // 同步跑完整个 batch：node:sqlite 调用本身同步，避免 await 让出导致同连接事务交错。
+      async batch(stmts) {
+        db.exec("BEGIN");
+        try {
+          for (const s of stmts) s.run();
+          db.exec("COMMIT");
+        } catch (e) {
+          try { db.exec("ROLLBACK"); } catch { /* 已回滚 */ }
+          throw e;
+        }
+      },
+      _db: db,
+    };
+  }
+  const sqlD1 = makeSqliteD1();
+  const sqlTarget = "kojo:7600000001";
+  await Promise.all(Array.from({ length: 12 }, () =>
+    kojoCall(sqlD1, "PUT", "/kojo/feedback/tags", { schemaVersion: 1, installId: installA, targetKey: sqlTarget, tagIds: ["pure_love", "ntr"] })));
+  const votes1 = sqlD1._db.prepare("SELECT tag_id, COUNT(*) AS c FROM tag_votes WHERE target_key=? GROUP BY tag_id").all(sqlTarget);
+  const counts1 = sqlD1._db.prepare("SELECT tag_id, n FROM tag_counts WHERE target_key=?").all(sqlTarget);
+  expect(votes1.length === 2 && votes1.every((r) => r.c === 1), "并发幂等：每标签仅 1 票");
+  expect(counts1.length === 2 && counts1.every((r) => r.n === 1), "并发幂等：计数各 1");
+
+  const sqlTarget2 = "kojo:7600000002";
+  await Promise.all(Array.from({ length: 12 }, (_, i) =>
+    kojoCall(sqlD1, "PUT", "/kojo/feedback/tags", { schemaVersion: 1, installId: installA, targetKey: sqlTarget2, tagIds: i % 2 ? ["ntr"] : ["pure_love"] })));
+  const votes2 = sqlD1._db.prepare("SELECT tag_id, COUNT(*) AS c FROM tag_votes WHERE target_key=? GROUP BY tag_id").all(sqlTarget2);
+  const counts2 = sqlD1._db.prepare("SELECT tag_id, n FROM tag_counts WHERE target_key=?").all(sqlTarget2);
+  const voteMap2 = new Map(votes2.map((r) => [r.tag_id, r.c]));
+  expect(votes2.length === 1, "交替并发后该用户最终只留最后一组票");
+  expect(counts2.length === votes2.length && counts2.every((r) => r.n === voteMap2.get(r.tag_id) && r.n > 0),
+    "交替并发后计数=票数且无负值/零行");
+
+  const sqlTarget3 = "kojo:7600000003";
+  await Promise.all([
+    ...Array.from({ length: 10 }, () => kojoCall(sqlD1, "PUT", "/kojo/feedback/tags", { schemaVersion: 1, installId: installB, targetKey: sqlTarget3, tagIds: ["pure_love"] })),
+    ...Array.from({ length: 10 }, () => kojoCall(sqlD1, "PUT", "/kojo/feedback/tags", { schemaVersion: 1, installId: installC, targetKey: sqlTarget3, tagIds: ["ntr"] })),
+  ]);
+  const counts3 = sqlD1._db.prepare("SELECT tag_id, n FROM tag_counts WHERE target_key=? ORDER BY tag_id").all(sqlTarget3);
+  expect(counts3.length === 2
+    && counts3.find((r) => r.tag_id === "pure_love").n === 1
+    && counts3.find((r) => r.tag_id === "ntr").n === 1, "跨用户并发计数正确（各 1，不互相覆盖）");
+
+  const sqlTarget4 = "kojo:7600000004";
+  const installE = "e".repeat(64);
+  const rateResults = await Promise.all(Array.from({ length: 35 }, () =>
+    kojoCall(sqlD1, "PUT", "/kojo/feedback/tags", { schemaVersion: 1, installId: installE, targetKey: sqlTarget4, tagIds: ["pure_love"] })));
+  const passN = rateResults.filter((r) => r.status === 200).length;
+  const limitedN = rateResults.filter((r) => r.status === 429).length;
+  expect(passN === 30 && limitedN === 5, `并发限频原子自增：30 通过/5 拒绝（实际 ${passN}/${limitedN}）`);
+  const rateRow = sqlD1._db.prepare(
+    "SELECT count FROM tag_rate_windows WHERE user_key=(SELECT user_key FROM tag_votes WHERE target_key=? LIMIT 1)",
+  ).get(sqlTarget4);
+  expect(rateRow && rateRow.count === 35, "限频窗口计数原子累计 35（含被拒请求）");
 
   console.log(`worker.test ok (${checks} checks)`);
   return 0;

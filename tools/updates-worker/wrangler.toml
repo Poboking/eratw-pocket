@@ -1,0 +1,26 @@
+# eratw-updates：OTA 产物 + /vault 镜像 + eratw 市场镜像/发布面的独立 Worker。
+# 只绑定 OTA 专用 R2 桶 eratw-updates；无 KV/D1/Cron。
+# 路径路由挂在唯一域名 eratw-android.asia 下；更具体路径优先于其他 Worker 的兜底自定义域。
+name = "eratw-updates"
+main = "worker.js"
+compatibility_date = "2026-10-01"
+workers_dev = false
+
+routes = [
+  { pattern = "eratw-android.asia/updates/*", zone_name = "eratw-android.asia" },
+  { pattern = "eratw-android.asia/vault/*", zone_name = "eratw-android.asia" },
+  { pattern = "eratw-android.asia/market/*", zone_name = "eratw-android.asia" },
+]
+
+[[r2_buckets]]
+binding = "UPDATES"
+bucket_name = "eratw-updates"
+
+[vars]
+# eratw 市场注册表仓（owner/repo）；/market/index.json 由它派生，/market/publish 向它开 PR。
+MARKET_REPO = "Poboking/eratw-market"
+
+# 需要的 secrets（wrangler secret put，不进本文件）：
+#   REPORT_TOKEN        —— 与遥测上报面同一把 APK 共享口令（/market/publish 的 X-Eratw-Token 校验）。
+#   GITHUB_MARKET_TOKEN —— 仅授 Poboking/eratw-market 的 Contents + Pull requests 读写。
+#                          不配 ⇒ /market/publish 回 503 publisher-offline，其余面不受影响。

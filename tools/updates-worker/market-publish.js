@@ -1,12 +1,14 @@
 /**
  * 口上包 / Mod 包发布面（`POST /market/publish`）—— eratw 市场的「一键上传」通道。
+ * 2026-12-18 随 `/market/*` 路由迁入 `eratw-updates` Worker（与 OTA/vault 同属 Android 分发面，
+ * 与遥测上报完全解耦；待审区仍是 `eratw-updates` 桶的 `market/pending/` 前缀）。
  *
- * ## 为什么在这里而不是独立服务
+ * ## 为什么挂在 eratw-updates 而不是独立服务
  *
  * 客户端要「一键上传到 GitHub 仓库待审」，就必须有一处持有 GitHub 写权限的凭据。
  * 把凭据放玩家手机上（GitHub 设备授权）会劝退绝大多数 EraTW 玩家；放服务端则要新开一台。
- * 本仓已有一台在跑的 Worker（报错上报 + 更新分发），这条路由挂在它上面**零新增运维**，
- * 且与更新产物共用 R2 桶（不同前缀），不需要新建任何云资源。
+ * 本仓已有一台在跑的 Android 分发 Worker（eratw-updates：OTA + 官方素材镜像 + 市场），
+ * 这条路由挂在它上面**零新增运维**，且与待审原件共用 eratw-updates 桶（不同前缀）。
  *
  * ## 分层校验（照 kojo-market-worker 的口径，理由相同）
  *
@@ -639,7 +641,7 @@ export async function handleMarketIndex(request, env) {
     });
   }
   const body = await res.text();
-  return new Response(body, {
+  return new Response(request.method === "HEAD" ? null : body, {
     status: 200,
     headers: {
       "content-type": "application/json; charset=utf-8",
@@ -653,11 +655,13 @@ export async function handleMarketIndex(request, env) {
  * ------------------------------------------------------------------ */
 
 /**
- * 官方资源包的下载白名单：资产名 → GitHub Release 直链。
+ * 索引里可下载资产的镜像白名单：资产名 → GitHub Release 直链。
  *
- * 只此两条，不接受任意路径参数当 URL —— 绝不把这条路由开放成通用反代，
- * 否则别人能拿我们的域名白嫖流量 / 绕过 CF 的滥用闸。新增素材包要改这里 + 注册表索引。
- * 名字与 `eratw-vault` Release v1.0.0 的 ASCII 资产名逐字一致。
+ * 逐项在册、不接受任意路径参数当 URL —— 绝不把这条路由开放成通用反代，
+ * 否则别人能拿我们的域名白嫖流量 / 绕过 CF 的滥用闸。**新增上架包必须同时改这里 +
+ * 部署 Worker，再重跑注册表 CI**：`publish.yml` 在改写 zip.url 之前会 HEAD 探测
+ * `/vault/<asset>`，不在表里就硬失败 ⇒ gh-pages 索引不会更新，玩家端看不到新包。
+ * 名字与注册表 CI 产出的 Release 资产名逐字一致（`<id>-<version>.zip`）。
  */
 export const VAULT_ASSETS = {
   "tw-background-20260807.zip":
@@ -668,6 +672,10 @@ export const VAULT_ASSETS = {
   // （口上包 zip.url 直链大陆超时）。该包因上游 bug 已从注册表下架、Release 一并删除，
   // 白名单跟着撤销——留一条指向死资产的条目只会让玩家拿到 CF 边缘的 404。
   // 重新上架时：注册表 packs/ 放回源 → CI 发新 Release → 这里加回条目 → 客户端索引自更新。
+  // 2026-12-12 新增：口上包 `rala.potion-no-water` v1.0.0（玩家 Ralata，注册表 PR #4）。
+  // 上一轮 master 发布即因本表缺这一条而在 vault 闸处 exit 1，索引没落地。
+  "rala.potion-no-water-1.0.0.zip":
+    "https://github.com/Poboking/eratw-market/releases/download/rala.potion-no-water-v1.0.0/rala.potion-no-water-1.0.0.zip",
 };
 
 /**
