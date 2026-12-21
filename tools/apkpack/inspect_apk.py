@@ -66,7 +66,7 @@ BUNDLED_DIRS = ("CSV", "resources", "sound", "plugins")
 # `package.report` 的 `staged-bytes`。少了它，只要没加 `-PeratwSkipBadFrames`，
 # 「报告 ↔ 实包」对账就恒差 42.9 MiB / 6,572 条（2026-12-08 实测：报告 11,480 / 实包 4,905）。
 # 它不进 BUNDLED_DIRS 是因为 `--require-bundled` 的「六类齐」判据不含 bad（bad 可被开关摘掉）。
-STAGED_DIRS = BUNDLED_DIRS + ("bad", "ERB")
+STAGED_DIRS = BUNDLED_DIRS + ("bad", "ERB", "ktx2")
 # staging 落在 assets 根的配置件（与 app/build.gradle.kts 的 stagedConfigFiles 同源）。
 BUNDLED_CONFIGS = ("emuera.config", "default.config", "fixed.config")
 

@@ -12,7 +12,7 @@ erbc 是「编译器源码 + 语料 + 语料内容补丁」的纯函数，与 ap
 本脚本复刻 `ErbcFreshness.compilerDigestOf()` / `ErbcCompilerDigest.compute()` 的**同一口径**，
 把两枚指纹与 `erbc.v1/manifest.txt` 里登记的值对账：
 
-  1. `compiler-digest` —— 两棵 `.kt` 树；
+  1. `compiler-digest` —— 生产口径：两棵扁平的 `.kt` 树（公开仓 `core-vm/src/main/kotlin`、`tools/erbcc/src/main/kotlin`）` + `tools/erbcc-rs/src/**/*.rs` 与 Cargo.toml / Cargo.lock / rust-toolchain.toml；
   2. `corpus-patches-digest` —— `devtools/corpus-patches` 整棵（index.yaml + *.patch）。
 
   * 两枚都一致 ⇒ `program.erbc` 可以复用（出包期 CMP-66 硬闸也只会得出同一结论）；
@@ -47,8 +47,19 @@ import sys
 import time
 from pathlib import Path
 
-SOURCE_ROOTS = ("core-vm/src/main/kotlin", "tools/erbcc/src/main/kotlin")
-MANIFEST_REL = Path("tools/erbcc/build/erbc-out/erbc.v1/manifest.txt")
+# 公开仓采用扁平纯 JVM 源集布局；Rust 前端转正为生产编译器后，
+# 生产指纹还必须覆盖 tools/erbcc-rs/src/**/*.rs 与构建输入。每根/每个文件都必须存在，缺一即 fail-closed。
+SOURCE_ROOTS = (
+    "core-vm/src/main/kotlin",
+    "tools/erbcc/src/main/kotlin",
+)
+RUST_SOURCE_DIR = "tools/erbcc-rs/src"
+RUST_BUILD_INPUTS = (
+    "tools/erbcc-rs/Cargo.toml",
+    "tools/erbcc-rs/Cargo.lock",
+    "tools/erbcc-rs/rust-toolchain.toml",
+)
+MANIFEST_REL = Path("Kotera/tools/erbcc/build/erbc-out/erbc.v1/manifest.txt")
 # 语料内容补丁资产（index.yaml + *.patch）：它们是「erbc 产物」的第三个输入面。
 # 2026-11-20 事故：只改这里的提交既不动 .kt 树（compiler-digest 不变）也不动语料树
 # （mtime 不变）⇒ 旧判据判「新鲜、复用」，补丁从没进过包。指纹进 match 判据后，
@@ -59,6 +70,17 @@ PATCHES_REL = Path("devtools/corpus-patches")
 def repo_root_of(script: Path) -> Path:
     """脚本固定挂在 <repo>/devtools/ 下；仓库根 = 脚本目录的父目录。"""
     return script.resolve().parent.parent
+
+
+def engine_root_of(repo_root: Path) -> Path:
+    """引擎源码根：单仓即仓库根；公开仓拆仓布局下为 Kotera 子模块。"""
+    root = repo_root.resolve()
+    if (root / "core-vm/src/main/kotlin").is_dir():
+        return root
+    nested = root / "Kotera"
+    if (nested / "core-vm/src/main/kotlin").is_dir():
+        return nested
+    return root
 
 
 def _framed_digest(pairs: list[tuple[str, Path]]) -> tuple[str, int]:
@@ -80,8 +102,12 @@ def _framed_digest(pairs: list[tuple[str, Path]]) -> tuple[str, int]:
 
 
 def compiler_digest(repo_root: Path) -> tuple[str, int]:
-    """与 ErbcCompilerDigest.compute / ErbcFreshness.compilerDigestOf 逐字同口径。"""
-    repo_root = repo_root.resolve()
+    """生产编译器指纹：Kotlin 三棵树 .kt + Rust 前端 src/**/*.rs 与构建输入。
+
+    与 Rust `digest::production_compiler_digest` 逐字节同口径（同相对路径、同全局排序、
+    同 u32be 帧）；旧 Kotlin `compiler_digest` 仅保留在 Rust 对拍单测里。
+    """
+    repo_root = engine_root_of(repo_root)
     pairs: list[tuple[str, Path]] = []
     for rel_root in SOURCE_ROOTS:
         base = repo_root / rel_root
@@ -90,6 +116,19 @@ def compiler_digest(repo_root: Path) -> tuple[str, int]:
         for p in base.rglob("*.kt"):
             if p.is_file():
                 pairs.append((p.relative_to(repo_root).as_posix(), p))
+    rust_src = repo_root / RUST_SOURCE_DIR
+    if not rust_src.is_dir():
+        raise FileNotFoundError(f"Rust 编译器源码树不存在：{rust_src}")
+    rust_rs = [p for p in rust_src.rglob("*.rs") if p.is_file()]
+    if not rust_rs:
+        raise RuntimeError(f"Rust 编译器源码树里没有 .rs 文件：{rust_src}")
+    for p in rust_rs:
+        pairs.append((p.relative_to(repo_root).as_posix(), p))
+    for rel in RUST_BUILD_INPUTS:
+        p = repo_root / rel
+        if not p.is_file():
+            raise FileNotFoundError(f"Rust 编译器构建输入缺失：{p}")
+        pairs.append((rel, p))
     if not pairs:
         raise RuntimeError(f"编译器源码树里没有 .kt 文件：{list(SOURCE_ROOTS)}")
     return _framed_digest(pairs)

@@ -63,14 +63,27 @@ fun sha256Of(file: File): String {
 fun ByteArray.hexLower(): String = joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
 /**
- * 编译器源码根集合（相对仓库根），与 erbcc 的 `ErbcCompilerDigest.SOURCE_ROOTS_REL`
- * 同值同序：core-vm KMP commonMain + jvmMain 两棵整树 + erbcc 驱动整树。缺一根 = 判据
+ * 编译器源码根集合（相对引擎仓库根），与 erbcc 的 `ErbcCompilerDigest.SOURCE_ROOTS_REL`
+ * 同值同序：公开仓 core-vm 单一主源集整树 + erbcc 驱动整树。缺一根 = 判据
  * 缺一角，[compilerDigestOf] 直接抛 [GradleException]，不许静默降级成单根继续算。
  */
 private val COMPILER_SOURCE_ROOTS = listOf(
-    "core-vm/src/commonMain/kotlin",
-    "core-vm/src/jvmMain/kotlin",
+    "core-vm/src/main/kotlin",
     "tools/erbcc/src/main/kotlin",
+)
+
+/**
+ * M7 生产编译器指纹的 Rust 腿：与 `digest.rs::production_compiler_digest`、
+ * `devtools/erbc_freshness_probe.py::compiler_digest` 同口径 —— 两棵 Kotlin 树之外，
+ * 把 `tools/erbcc-rs/src/**/*.rs` 与三件构建输入一起纳入同一帧摘要。
+ * 切到 Rust 前端后只改 `.rs` 必须让指纹变化，否则新鲜度闸会把旧字节码误判成新鲜。
+ */
+private val RUST_COMPILER_SOURCE_ROOT = "tools/erbcc-rs/src"
+
+private val RUST_COMPILER_BUILD_INPUTS = listOf(
+    "tools/erbcc-rs/Cargo.toml",
+    "tools/erbcc-rs/Cargo.lock",
+    "tools/erbcc-rs/rust-toolchain.toml",
 )
 
 /**
@@ -102,7 +115,29 @@ fun compilerDigestOf(repoRoot: File): Pair<String, Int> {
             .filter { it.isFile && it.name.endsWith(".kt") }
             .map { it.toRelativeString(repoRoot).replace('\\', '/') to it }
             .toList()
-    }.sortedBy { it.first }
+    }.plus(
+        run {
+            val rustRoot = File(repoRoot, RUST_COMPILER_SOURCE_ROOT)
+            if (!rustRoot.isDirectory) {
+                throw GradleException("找不到 Rust 编译器源码树 $rustRoot：compiler-digest 没有判据")
+            }
+            val rustFiles = rustRoot.walkTopDown()
+                .filter { it.isFile && it.name.endsWith(".rs") }
+                .map { it.toRelativeString(repoRoot).replace('\\', '/') to it }
+                .toList()
+            if (rustFiles.isEmpty()) {
+                throw GradleException("Rust 编译器源码树 $rustRoot 里没有 .rs 文件：compiler-digest 没有判据")
+            }
+            val buildInputs = RUST_COMPILER_BUILD_INPUTS.map { rel ->
+                val f = File(repoRoot, rel)
+                if (!f.isFile) {
+                    throw GradleException("Rust 编译器构建输入缺失 $f：compiler-digest 没有判据")
+                }
+                rel to f
+            }
+            rustFiles + buildInputs
+        }
+    ).sortedBy { it.first }
     if (files.isEmpty()) {
         throw GradleException("编译器源码树 $srcRoots 里没有 .kt 文件：compiler-digest 没有判据")
     }
@@ -185,4 +220,3 @@ fun verifyErbcFreshness(
  * ScenarioMirrorTest 以「message == 本前缀 + kernel 首条 detail」逐字钉死两侧镜像。
  */
 const val ERBC_FRESHNESS_REJECT_PREFIX = "CMP-66 新鲜度对账失败："
-

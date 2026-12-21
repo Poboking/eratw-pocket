@@ -1117,8 +1117,8 @@ def preflight_erbc_digest() -> list[str]:
             "随包 erbc 不是当前编译器源码的产物（compiler-digest 不符）："
             f"当前 {r['current'][:16]}… / 清单 {(r['manifest_digest'] or '')[:16]}…（{src}）",
             "先跑 " + _rustcc_entry_hint() + " 重编 erbc 再出包；"
-            "确系第三方源解析失败需 compat 容错档时走旧链 "
-            + _rustcc_entry_hint(legacy=True) + "；"
+            "确系第三方源解析失败需 compat 容错档时，在 devtools/erbc-degraded-allowlist.tsv 逐条登记后仍跑默认链"
+            "（入口自动切 --mode compat）；"
             "或直接用 devtools/pack_one/eratw-pack.exe（自动判重编）。",
         ]
     # 补丁资产指纹（2026-11-20 事故的根因闸）：只改 devtools/corpus-patches 的提交既不动 .kt
@@ -1820,9 +1820,9 @@ def preflight_native_plugins(expected_raw: str) -> list:
             overrides[name.strip().upper()] = value
 
     if sorted(actual) != sorted(expected):
-        # native 集合是 Kotlin/Gradle 编译腿的显式开关（Rust 入口 kernel 缺省读同一账本），
-        # 重编提示走 --legacy-kotlin 以逐项等价地透传 -PeratwNativePlugins。
-        hint = _rustcc_entry_hint(legacy=True, native_plugins=",".join(expected))
+        # native 集合是 Rust 入口的显式开关（缺省读同一账本 enabled.txt）；
+        # K10 起默认链承接 --native-plugins 透传，重编提示不再走 --legacy-kotlin。
+        hint = _rustcc_entry_hint(native_plugins=",".join(expected))
         problems.append(
             "随包 erbc 的 native-plugin 与本次 app 不一致："
             f"erbc = {'、'.join(actual) or '(未启用)'} / app = {'、'.join(expected) or '(未启用)'}"
