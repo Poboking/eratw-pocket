@@ -24,6 +24,8 @@ import com.eratw.port.render.sprite.SpriteAnimeClock
 import com.eratw.port.render.sprite.SpriteAnimeTimeline
 import com.eratw.port.render.view.ImageFrame
 import com.eratw.port.render.view.ImageFrameSource
+import com.eratw.port.render.view.Ktx2FrameSource
+import com.eratw.port.render.view.Ktx2Texture
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 import java.util.concurrent.TimeUnit
@@ -169,7 +171,20 @@ class SpriteBitmapSource(
      * 注意：sprite/gid 的 GraphicsBuffer 通道（[spriteFrame] → [bitmapOf]）不在本缝替换范围。
      */
     private val imageProvider: SceneImageProvider<Bitmap>? = null,
-) : ImageFrameSource, HtmlRunFlatten.ImageSizeSource {
+) : ImageFrameSource, HtmlRunFlatten.ImageSizeSource, Ktx2FrameSource {
+
+    /**
+     * KTX2 侧车（[Ktx2FrameSource]）：只认**文件层**图片 —— sprite 表命中的名字像素来自
+     * `GraphicsBuffer`（动态 RGBA，不是磁盘文件），一律 `null`；文件命中后查
+     * `<gameRoot>/ktx2/<镜像路径>.ktx2`，没有侧车也 `null`（调用方回落 RGBA8）。
+     */
+    override fun ktx2(resource: String): Ktx2Texture? {
+        if (resource.isEmpty()) return null
+        if (aux.peek<SpritePool>(SLOT_SPRITE)?.find(resource) != null) return null
+        val file = files.ktx2File(resource) ?: return null
+        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
+        return Ktx2Texture.ofBytes(bytes)
+    }
 
     /** 一帧可绘制内容：位图 + 子矩形 + 目标尺寸 + 落位（`ASprite` 的 pos 与动画帧 Offset）。 */
     class Frame(

@@ -213,6 +213,22 @@ class GameImageFiles(
     /** DevTools `img` 命令：资源名实际命中的文件（null = 索引与直查都miss）。 */
     fun locateForDebug(resource: String): File? = locate(resource)
 
+    /**
+     * KTX2 侧车定位：先按名命中源文件，再把「相对 gameRoot 的路径换 `.ktx2`」映到
+     * `<gameRoot>/ktx2/<镜像路径>`（与 `ktx2_pack` 的输出布局 / 桌面 `ERATW_KTX2_DIR` 同口径）。
+     *
+     * 例：`resources/背景图/foo.webp` → `<gameRoot>/ktx2/resources/背景图/foo.ktx2`。
+     * 源文件未命中（sprite 名 / 不存在）或侧车未随包一律 `null`（调用方回落 RGBA8）。
+     */
+    fun ktx2File(resource: String): File? {
+        val src = locate(resource) ?: return null
+        val rel = runCatching { src.relativeTo(gameRoot).invariantSeparatorsPath }.getOrNull() ?: return null
+        if (rel.startsWith("..")) return null
+        val relKtx2 = rel.substringBeforeLast('.', rel) + ".ktx2"
+        val mirror = File(File(gameRoot, KTX2_DIR), relKtx2)
+        return mirror.takeIf { it.isFile }
+    }
+
     /** 资源名 → 整文件解码；查不到 / 解不出返回 null。调用方负责缓存与回收。 */
     fun decodeByResourceName(resource: String): Bitmap? {
         val file = locate(resource) ?: return null
@@ -299,6 +315,9 @@ class GameImageFiles(
     companion object {
         /** 只在这些子目录里找（`resources` 是原版内容根，spec: `AppContents.cs:109-115` 的 `Program.ContentDir`）。 */
         private val CANDIDATE_DIRS = arrayOf("resources", "img", "dat")
+
+        /** KTX2 侧车根（相对 gameRoot）：与 `ktx2_pack --out` 的镜像布局同名，安装器按此目录解包。 */
+        const val KTX2_DIR = "ktx2"
         private val IMAGE_EXTENSIONS = setOf("png", "webp", "jpg", "jpeg", "bmp", "gif")
 
         /**

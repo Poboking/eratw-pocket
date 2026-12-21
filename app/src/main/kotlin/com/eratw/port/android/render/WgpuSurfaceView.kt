@@ -2,6 +2,7 @@ package com.eratw.port.android.render
 
 import android.content.Context
 import android.util.AttributeSet
+import android.util.Log
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -34,6 +35,7 @@ class WgpuSurfaceView @JvmOverloads constructor(
             field = value
             if (value != null && holder.surface.isValid) {
                 value.attach(holder.surface.asWgpuSurface())
+                logAttach("renderer 注入补挂", value)
                 if (lastWidth > 0 && lastHeight > 0) {
                     value.resize(lastWidth, lastHeight)
                 }
@@ -56,6 +58,7 @@ class WgpuSurfaceView @JvmOverloads constructor(
     override fun surfaceCreated(holder: SurfaceHolder) {
         val r = renderer ?: return
         r.attach(holder.surface.asWgpuSurface())
+        logAttach("surfaceCreated", r)
         if (r.isReady) {
             onRendererReady?.invoke(r)
         }
@@ -65,10 +68,25 @@ class WgpuSurfaceView @JvmOverloads constructor(
         lastWidth = width
         lastHeight = height
         renderer?.resize(width, height)
+        Log.i(TAG, "surfaceChanged ${width}x${height} ready=${renderer?.isReady == true}")
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         renderer?.detach()
+        Log.i(TAG, "surfaceDestroyed")
+    }
+
+    /** 原生会话 attach 结果落 logcat —— 真机排障时 `lastError` 是唯一能区分 Surface 失效与适配器缺失的线索。 */
+    private fun logAttach(where: String, renderer: WgpuRenderer) {
+        if (renderer.isReady) {
+            Log.i(TAG, "$where attach ok")
+        } else {
+            Log.w(TAG, "$where attach failed: ${renderer.diagnostics.lastError()}")
+        }
+    }
+
+    private companion object {
+        const val TAG = "EratwWgpuSurface"
     }
 }
 

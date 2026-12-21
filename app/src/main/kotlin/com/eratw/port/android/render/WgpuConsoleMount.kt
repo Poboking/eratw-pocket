@@ -21,8 +21,9 @@ import com.eratw.port.render.wgpu.WgpuRenderer
  *
  * 约束：
  * - [mount] 幂等，可在布局回调里反复调：控制台尚未布局（宽或高 ≤0）时返回 `false`；
- *   尺寸/位置变了由本类拆掉旧桥重建（`FrameIrBridge` 的宽高是构造期参数，与视图行缓存
- *   同一条重建纪律，不做「resize 后继续用旧桥」的半新半旧态）。
+ *   尺寸/位置变了**原位更新**（改 SurfaceView 布局参数 + `renderer.resize` + 重建帧桥），
+ *   不拆原生会话：IME 弹出/收起、导航栏 insets 变化只改几何，重建整个 wgpu 会话会闪屏、
+ *   重注册字体并重投显存资源，代价远高于一次 resize。父容器换了才拆桥重挂。
  * - 父容器必须是**会布局子视图**的 [FrameLayout]（壳层的 `ConsolePane` 就位为此提供）；
  *   其它类型直接返回 `false` —— Compose 的 `AndroidViewHolder` 只为它那一个子视图做
  *   测量/布局，往里插 SurfaceView 会永远停在 0×0，那种「静默黑屏」比拒装更难查。
@@ -113,17 +114,56 @@ class WgpuConsoleMount(
         return laidOut || surfaceView != null
     }
 
-    /** 已装且父容器/几何都对 ⇒ 什么都不做；否则拆旧桥再装。 */
+    /** 已装且父容器/几何都对 ⇒ 什么都不做；几何变化原位更新，父容器变了才拆旧桥重装。 */
     private fun remountIfStale(console: CanvasConsoleView, parent: FrameLayout) {
         val surface = surfaceView
         if (surface != null) {
-            val sameParent = surface.parent === parent
+            if (surface.parent !== parent) {
+                unmount(console)
+                mountNow(console, parent)
+                return
+            }
             val sameGeometry = console.width == mountedWidth && console.height == mountedHeight &&
                 console.left == mountedLeft && console.top == mountedTop
-            if (sameParent && sameGeometry) return
-            unmount(console)
+            if (sameGeometry) return
+            resizeMounted(console, surface)
+            return
         }
         mountNow(console, parent)
+    }
+
+    /**
+     * 几何变化时保留原生会话与 SurfaceView，只同步布局参数、画布尺寸与帧桥。
+     *
+     * `FrameIrBridge` 的宽高是构造期参数，尺寸变了必须换新桥；但 `WgpuRenderer` / 原生会话 /
+     * KTX2 上传缝都继续沿用，显存里已上传的贴图与字体不会因为一次 IME 弹起而丢掉。
+     * 仅位置变化时连帧桥都不必重建（尺寸没变），只挪 SurfaceView。
+     */
+    private fun resizeMounted(console: CanvasConsoleView, surface: WgpuSurfaceView) {
+        val width = console.width
+        val height = console.height
+        val sizeChanged = width != mountedWidth || height != mountedHeight
+        val params = surface.layoutParams as? FrameLayout.LayoutParams
+        if (params != null) {
+            params.width = width
+            params.height = height
+            params.leftMargin = console.left
+            params.topMargin = console.top
+            surface.layoutParams = params
+        }
+        mountedWidth = width
+        mountedHeight = height
+        mountedLeft = console.left
+        mountedTop = console.top
+        if (sizeChanged) {
+            renderer?.resize(width, height)
+            sink?.let { console.installFrameSink(WatchedFrameSink(it)) }
+        }
+        Log.i(
+            TAG,
+            "wgpu 几何原位更新：console=${width}x${height} at (${console.left},${console.top}) " +
+                "sizeChanged=$sizeChanged（保留原生会话）",
+        )
     }
 
     private fun mountNow(console: CanvasConsoleView, parent: FrameLayout) {
@@ -137,7 +177,22 @@ class WgpuConsoleMount(
             // 异步的（surfaceCreated）；切后台再回来会重新 attach ⇒ 这也就是「每次会话都注册」。
             // 必须在 `renderer = r` **之前**赋值：setter 在 surface 已就绪时会当场 attach，
             // 并立刻回调 onRendererReady —— 晚一行就漏掉那条路径的最关键一次注册。
-            onRendererReady = { readyRenderer -> registerBundledFonts(readyRenderer) }
+            onRendererReady = { readyRenderer ->
+                registerBundledFonts(readyRenderer)
+                // 新 session 的 surface 是空画面：上一 session 的「已上屏字节」不能用于去重跳过首帧。
+                sink?.resetDedup()
+                // KTX2 上传缝跟着会话走：每次 attach 重装（同时清 sent/cache），新会话显存是空的。
+                console.installKtx2Uploader { id, generation, bytes ->
+                    readyRenderer.uploadKtx2(id, generation, bytes)
+                }
+                // 只有原生会话真正就绪、能收下帧了才停 Canvas 落笔：attach 之前（或失败时）
+                // 控制台继续自己画，玩家不会看到 SurfaceView 没建起来的冻结帧。
+                console.externalPresenting = true
+                // 首帧闸只在原生会话真正就绪后起表：之前泵交来的帧会被未就绪拒绝，
+                // 那不是「渲染失败」，不能让 3 次拒绝把 wgpu 永久踢回 Canvas。
+                Log.i(TAG, "wgpu 原生会话就绪：开始首帧计时（${console.width}x${console.height}）")
+                startFirstFrameWindow(console)
+            }
             this.renderer = r
         }
         val params = FrameLayout.LayoutParams(console.width, console.height).apply {
@@ -145,8 +200,13 @@ class WgpuConsoleMount(
             topMargin = console.top
         }
         parent.addView(surface, VIEW_INDEX_BOTTOM, params)
-        // 控制台仍在它上面收触摸/命中，但不再落笔（M1 去双绘的唯一开关）。
-        console.externalPresenting = true
+        Log.i(
+            TAG,
+            "wgpu 挂载 SurfaceView：console=${console.width}x${console.height} " +
+                "at (${console.left},${console.top}) parent=${parent.javaClass.simpleName}",
+        )
+        // 控制台仍在它上面收触摸/命中；停掉 Canvas 落笔（externalPresenting）延后到
+        // onRendererReady：attach 之前控制台继续自行绘制，不出现冻结画面。
 
         surfaceView = surface
         renderer = r
@@ -157,10 +217,11 @@ class WgpuConsoleMount(
         mountedHeight = console.height
         mountedLeft = console.left
         mountedTop = console.top
-        // 防呆：先起首帧窗口再装 sink —— 反了会漏掉「第一帧落在窗口起点之前」那一支，
-        // 也会让 attach 前的提交计数在 [WgpuRenderWatchdog.onAttached] 里被白白清掉。
-        startFirstFrameWindow(console)
+        // 先装 sink（帧泵启动），首帧窗口等 `onRendererReady` 回调再起表；
+        // attach 探测独立周期运行，覆盖「surface 迟迟不就绪 / 原生 create 失败」。
         console.installFrameSink(WatchedFrameSink(frameSink))
+        console.removeCallbacks(attachProbe)
+        console.postDelayed(attachProbe, ATTACH_PROBE_DELAY_MS)
     }
 
     // ------------------------------------------------------------------
@@ -201,15 +262,13 @@ class WgpuConsoleMount(
     // 防呆：事件 → 状态机 → 降级
     // ------------------------------------------------------------------
 
-    /** attach 开始：重置首帧窗口并按剩余时长投递一次性计时器。 */
+    /** 原生 attach 成功：重置首帧窗口并按剩余时长投递一次性计时器。 */
     private fun startFirstFrameWindow(console: CanvasConsoleView) {
+        console.removeCallbacks(attachProbe)
         watchdog.onAttached(clock())
         console.removeCallbacks(firstFrameTimeout)
         val deadline = watchdog.firstFrameDeadlineMillis() ?: return
         console.postDelayed(firstFrameTimeout, (deadline - clock()).coerceAtLeast(0L))
-        // attach 探测：surface 已就绪却久久没有原生会话 = create/attach 失败（熔断的输入）。
-        console.removeCallbacks(attachProbe)
-        console.postDelayed(attachProbe, ATTACH_PROBE_DELAY_MS)
     }
 
     private fun onFirstFrameTimeout() {
@@ -222,12 +281,19 @@ class WgpuConsoleMount(
         if (blocked) return
         val surface = surfaceView
         val r = renderer
-        if (surface == null || r == null || r.isReady) return
-        // surface 还没建起来就不算 attach 失败：那还是「面没到」，首帧闸会兜底。
+        val c = console
+        if (surface == null || r == null || c == null || r.isReady) return
+        // surface 还没建起来就不算 attach 失败：继续探测，等 SurfaceHolder 回调先到。
         if (surface.holder.surface.isValid) {
+            Log.w(TAG, "wgpu attach 尚未就绪：${r.diagnostics.lastError().ifEmpty { "原生会话未建立" }}")
             val verdict = watchdog.onAttachFailed(clock())
-            if (verdict is WgpuVerdict.Degrade) degrade(verdict.reason)
+            if (verdict is WgpuVerdict.Degrade) {
+                degrade(verdict.reason)
+                return
+            }
         }
+        c.removeCallbacks(attachProbe)
+        c.postDelayed(attachProbe, ATTACH_PROBE_DELAY_MS)
     }
 
     /** 泵线程来的提交结论；触发阈值时回 UI 线程执行降级（视图只能在其所属线程动）。 */
@@ -269,6 +335,7 @@ class WgpuConsoleMount(
 
         override fun detachFrameSink() {
             c.installFrameSink(null)
+            c.installKtx2Uploader(null)
         }
 
         override fun unmountSurface() {
@@ -311,10 +378,56 @@ class WgpuConsoleMount(
      */
     private inner class WatchedFrameSink(private val delegate: WgpuFrameSink) : FrameIrSink {
 
+        private var statsWindowStartNs = 0L
+        private var statsFrames = 0
+        private var statsDeduped = 0
+        private var statsWallNs = 0L
+
         override fun onFrame(bytes: ByteArray, snapshot: FrameSnapshot) {
+            val frameStartNs = System.nanoTime()
             val rejectedBefore = delegate.rejected
+            val dedupedBefore = delegate.deduped
+            val readyBefore = renderer?.isReady == true
+            if (!readyBefore) delegate.resetDedup()
             delegate.onFrame(bytes, snapshot)
-            onSubmitResult(accepted = delegate.rejected == rejectedBefore)
+            recordFrameStats(frameStartNs, readyBefore, delegate.deduped != dedupedBefore)
+            // 未 attach / 未就绪时的提交被拒是预期态，不是渲染失败：不喂给连续失败计数。
+            if (!readyBefore) return
+            val submitFailed = delegate.rejected != rejectedBefore
+            onSubmitResult(accepted = !submitFailed)
+        }
+
+        /** 每 5 秒一条性能读数：区分「重复帧空转」「CPU 准备慢」「GPU/上屏慢」。 */
+        private fun recordFrameStats(frameStartNs: Long, ready: Boolean, deduped: Boolean) {
+            if (!ready) return
+            val now = System.nanoTime()
+            if (statsWindowStartNs == 0L) statsWindowStartNs = now
+            statsFrames++
+            if (deduped) statsDeduped++
+            statsWallNs += now - frameStartNs
+            val elapsedNs = now - statsWindowStartNs
+            if (elapsedNs < STATS_WINDOW_NS) return
+            val elapsedMs = (elapsedNs / NS_PER_MS).coerceAtLeast(1L)
+            val stats = renderer?.diagnostics?.stats()
+            val fpsTenths = statsFrames * FPS_TENTHS_SCALE / elapsedMs
+            val avgUs = statsWallNs / NS_PER_US / statsFrames
+            Log.i(
+                TAG,
+                "wgpu 性能 ${elapsedMs}ms: frames=$statsFrames dedup=$statsDeduped " +
+                    "fps=${fpsTenths / FPS_TENTHS_PER_FPS}.${fpsTenths % FPS_TENTHS_PER_FPS}" +
+                    " submitAvgUs=$avgUs" +
+                    if (stats != null) {
+                        " cpuPrepareUs=${stats.cpuPrepareUs} gpuFrameUs=${stats.gpuFrameUs}" +
+                            " drawCalls=${stats.drawCalls} instances=${stats.instances}" +
+                            " glyphUploads=${stats.glyphUploads} imageBytes=${stats.imageBytes}"
+                    } else {
+                        ""
+                    },
+            )
+            statsWindowStartNs = now
+            statsFrames = 0
+            statsDeduped = 0
+            statsWallNs = 0L
         }
     }
 
@@ -328,6 +441,16 @@ class WgpuConsoleMount(
          * 太晚则失去「5 次熔断」的早期拦截意义。
          */
         const val ATTACH_PROBE_DELAY_MS: Long = 1500L
+
+        /** 帧率/耗时诊断日志窗口：5 秒一条，够短能看交互响应，够长不刷爆 logcat。 */
+        const val STATS_WINDOW_NS: Long = 5_000_000_000L
+
+        const val NS_PER_MS: Long = 1_000_000L
+        const val NS_PER_US: Long = 1_000L
+
+        /** 帧数 × 1000 / 毫秒数 × 10 = 帧率 × 10（保留一位小数）。 */
+        const val FPS_TENTHS_SCALE: Long = 10_000L
+        const val FPS_TENTHS_PER_FPS: Long = 10L
 
         const val TAG = "EratwWgpuMount"
     }

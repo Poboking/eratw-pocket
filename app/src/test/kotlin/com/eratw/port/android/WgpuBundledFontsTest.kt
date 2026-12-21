@@ -237,6 +237,8 @@ class WgpuBundledFontsTest {
 
         override fun setTexturePolicy(handle: Long, format: Int): Int = 0
 
+        override fun uploadKtx2(handle: Long, textureId: Long, generation: Int, ktx2: ByteArray): Int = 0
+
         override fun submitFrame(handle: Long, frameIr: ByteArray): Int = 0
 
         override fun readPixels(handle: Long): ByteArray? = ByteArray(0)

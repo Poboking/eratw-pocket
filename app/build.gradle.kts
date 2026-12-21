@@ -254,6 +254,23 @@ val bundledErbcDir: File? = when {
         File(projectDir, "../tools/erbcc/erbc-out/erbc.v1"),
     ).firstOrNull { it.isDirectory }
 }
+/**
+ * 全量 KTX2 侧车目录（`ktx2_pack --out` 输出，内含 `resources/...` 镜像的 `.ktx2`）。
+ *
+ * 解析顺序：`-PeratwKtx2Dir` > `ERATW_KTX2_DIR` > 缺省 `build/ktx2-out`（存在才用）。
+ * 给了 ⇒ staging 根 junction `ktx2/`（APK 条目 `assets/ktx2/...`），运行时图片全走 KTX2。
+ * 都没有 ⇒ 不随包（正式包 `-PeratwRequireComplete` 会判缺 ktx2/）。
+ */
+val bundledKtx2Dir: File? = when {
+    skipBundledAssets -> null
+    providers.gradleProperty("eratwKtx2Dir").orNull?.trim()?.isNotEmpty() == true ->
+        requireDir("eratwKtx2Dir", providers.gradleProperty("eratwKtx2Dir").get().trim())
+    providers.environmentVariable("ERATW_KTX2_DIR").orNull?.trim()?.isNotEmpty() == true &&
+        File(providers.environmentVariable("ERATW_KTX2_DIR").get().trim()).isDirectory ->
+        File(providers.environmentVariable("ERATW_KTX2_DIR").get().trim())
+    else -> rootProject.layout.buildDirectory.dir("ktx2-out").get().asFile.takeIf { it.isDirectory }
+}
+
 val erbcChunkMiB = providers.gradleProperty("eratwErbcChunkMb").orNull?.trim()?.toIntOrNull() ?: 0
 
 /**
@@ -845,7 +862,7 @@ dependencies {
     implementation(project(":render-canvas"))
     // WGPU-RENDER M1b：控制台呈现后端的装配口（WgpuConsoleMount，SurfaceView 下沉出图）。
     // 受 BuildConfig.eratwWgpuRender 门控（缺省开；opt-out 构建 ⇒ 不进装配，零 surface / 零线程）。
-    implementation(project(":render-wgpu"))
+    implementation("com.eratw.port:render-wgpu")
     // I3 方案 A（CONTRACT-PLATFORM-SPLIT-A）：原 `:platform` 拆成 android/通用两半；
     // 本模块只点名 `:platform-android`（它 api 再导出 `:platform-common`），import 零变动。
     implementation(project(":platform-android"))
@@ -1001,6 +1018,7 @@ if (bundlingEnabled) {
     // 位置序号改成实名 —— 增量键改名会让本次改动后的首次构建重跑一次 staging，产物不变。
     // 注：cfg* 中转变量是必须的 —— 注册 lambda 的隐式接收者是任务实例，Kotlin 里
     // 接收者成员会遮蔽外层同名 val（requireComplete/allowStaleErbc 都重名），
+
     // 裸名引用会拿到 Property 而不是脚本侧的布尔值。
     val cfgChunkMiB = erbcChunkMiB
     val cfgRequireComplete = requireComplete
@@ -1030,6 +1048,7 @@ if (bundlingEnabled) {
     // 「跳过首次建图」预置库（可选）：配置期已校验存在/非空，这里只做接线。
     // 任务侧 @InputFile 会把它算进增量指纹（换了 seed 必重跑 staging）。
     val cfgSeedQolDb = bundledSeedQolDb
+    val cfgKtx2Dir = bundledKtx2Dir
     val stageGameAssets = tasks.register<StageGameAssetsTask>("stageGameAssets") {
         group = "eratw"
         description = "把 erbc 产物 + CSV/resources/sound/plugins/配置搬进 assets staging（装机即玩随包）"
@@ -1049,6 +1068,7 @@ if (bundlingEnabled) {
         apkOverheadAllowance.set(cfgApkOverhead)
         cfgEngineStampFile?.let { engineStampFile.set(File(it)) }
         cfgSeedQolDb?.let { seedQolDb.set(it) }
+        cfgKtx2Dir?.let { ktx2Dir.set(it) }
         outRoot.set(gameAssetsRoot)
         if (fatApkEnabled) bigRoot.set(bigAssetsRoot)
         // 输入指纹（与旧 inputs.dir/file 逐条同义）：erbcDir 已在上面 set（@Optional @InputDirectory），
@@ -1163,11 +1183,15 @@ if (fatApkEnabled && bundlingEnabled) {
         outputs.file(fatApk)
         executable = eratwPython ?: "python"
         workingDir = rootProject.projectDir
+        val fatDirs = buildList {
+            add("resources"); add("sound"); add("bad")
+            if (bundledKtx2Dir != null) add("ktx2")
+        }.joinToString(",")
         val argv = mutableListOf(
             "devtools/apk_fat.py",
             "--thin", thinApk.get().asFile.absolutePath,
             "--assets", bigAssetsRoot.get().asFile.absolutePath,
-            "--dirs", "resources,sound,bad",
+            "--dirs", fatDirs,
             "--out", fatApk.get().asFile.absolutePath,
             "--workers", (Runtime.getRuntime().availableProcessors()).toString(),
         )
@@ -1200,12 +1224,10 @@ if (fatApkEnabled && bundlingEnabled) {
 // rustcc_entry.py 一处，本任务不重复抄参数。
 //
 // 链选择与 devtools/pack_one/src/main.rs 的 step_erbc **同型**（一致性优先，不另发明一套）：
-//   · devtools/erbc-degraded-allowlist.tsv 在册降级 0 条（strict）→ rustcc_entry 默认链
-//     （cargo build + erbcc.exe compile，入口内建语料 staging + manifest 追记）；
-//   · 在册 >0 条（compat）→ 自动追加 --legacy-kotlin 走旧 Gradle 链。
-// 为什么需要这个条件：它**不是兜底**。Rust 默认链的诚实闸目前会拒绝 compat 模式（Rust 链尚未
-// 承接 compile --mode compat / --allow-parse-failures 的容错能力，那是 R9 lane 的事）；在册降级
-// 清零后本任务自动回到默认链，无需手改参数。
+//   · 生产出包恒走 rustcc_entry 默认链（cargo build + erbcc.exe compile）；
+//   · devtools/erbc-degraded-allowlist.tsv 在册降级 0 条 → 入口内 --mode strict；
+//     在册 >0 条 → 入口内自动 --mode compat --allow-parse-failures <在册清单>（K10 起 Rust 链
+//     承接 compat，不再改走旧 --legacy-kotlin Gradle 链；旧链仅供显式双跑/应急参照）。
 //
 // 本任务保持显式 opt-in，**不**挂进 preBuild / stageGameAssets 依赖图：stageGameAssets 只消费
 // 已产出的 erbc.v1（其新鲜度闸在任务执行体内调 devtools/rust_manifest_freshness.py，见
@@ -1221,35 +1243,30 @@ val degradedActiveCount: Int = if (degradedAllowlistFile.isFile) {
 } else {
     0
 }
-val rustccUseLegacyKotlin = degradedActiveCount > 0
 logger.lifecycle(
     "eratw: erbc 编译链选择：degraded 在册 $degradedActiveCount 条 → " +
-        if (rustccUseLegacyKotlin) {
-            "rustcc_entry --legacy-kotlin（compat 容错档；Rust 默认链尚未承接 compat，非兜底）"
-        } else {
-            "rustcc_entry 默认链（strict：cargo build + erbcc.exe compile，入口内建 staging）"
-        },
+        "rustcc_entry 默认链（" +
+        (if (degradedActiveCount > 0) "compat：--mode compat --allow-parse-failures 在册清单" else "strict") +
+        "；cargo build + erbcc.exe compile，入口内建 staging）",
 )
 tasks.register<Exec>("rustccCompileErbc") {
     group = "eratw"
-    description = "经 devtools/rustcc_entry.py 编译 erbc.v1 四件套（唯一编译入口；degraded>0 自动 --legacy-kotlin）"
+    description = "经 devtools/rustcc_entry.py 编译 erbc.v1 四件套（唯一编译入口；degraded>0 入口内自动切 compat）"
     executable = eratwPython ?: "python"
     val gameRoot = providers.gradleProperty("eratwGameRoot").orNull?.takeIf { it.isNotBlank() }
         ?: providers.environmentVariable("ERATW_GAMEDIR").orNull?.takeIf { it.isNotBlank() }
     val corpusArgs = if (gameRoot != null) listOf("--corpus", File(gameRoot, "ERB").absolutePath) else emptyList()
     val outArgs = providers.gradleProperty("eratwErbcDir").orNull?.takeIf { it.isNotBlank() }
         ?.let { listOf("--out", File(it).absolutePath) } ?: emptyList()
-    // 与 pack_one step_erbc 同型：在册降级 >0 才加 --legacy-kotlin；0 条走默认链。
-    val chainArgs = if (rustccUseLegacyKotlin) listOf("--legacy-kotlin") else emptyList()
+    // 与 pack_one step_erbc 同型：恒走默认链，strict/compat 由入口按在册降级条数决定。
     args = listOf("devtools/rustcc_entry.py") + corpusArgs + outArgs +
-        listOf("--native-plugins", nativePluginsRaw) + chainArgs
+        listOf("--native-plugins", nativePluginsRaw)
     workingDir = rootProject.projectDir
     doFirst {
-        if (rustccUseLegacyKotlin) {
+        if (degradedActiveCount > 0) {
             logger.lifecycle(
                 "eratw: rustccCompileErbc 执行档=compat（degraded 在册 $degradedActiveCount 条）→ " +
-                    "rustcc_entry --legacy-kotlin。这不是兜底：Rust 默认链的诚实闸目前拒绝 compat 模式" +
-                    "（compat 容错能力尚未由 Rust 链承接，属 R9 lane）；在册降级清零后自动回默认链。",
+                    "rustcc_entry 默认链（--mode compat --allow-parse-failures 在册清单）",
             )
         } else {
             logger.lifecycle(

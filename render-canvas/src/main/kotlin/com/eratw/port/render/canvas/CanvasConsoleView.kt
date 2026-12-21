@@ -54,6 +54,8 @@ import com.eratw.port.render.view.ShapePositionShift
 import com.eratw.port.render.view.hitRowForCell
 import com.eratw.port.render.view.ImageFrame
 import com.eratw.port.render.view.ImageFrameSource
+import com.eratw.port.render.view.Ktx2FrameSource
+import com.eratw.port.render.view.Ktx2UploadSink
 import com.eratw.port.render.view.ImageLayerGeometry
 import com.eratw.port.render.view.OptionButtonScanner
 import com.eratw.port.render.ir.FrameIrBridge
@@ -68,6 +70,7 @@ import com.eratw.port.render.ir.FrameSceneRequest
 import com.eratw.port.render.ir.FrameImagePlacement
 import com.eratw.port.render.ir.FrameSceneImageResolver
 import com.eratw.port.render.ir.FrameSceneInline
+import com.eratw.port.render.ir.FrameInlineScene
 import com.eratw.port.render.ir.PixelArea
 import com.eratw.port.render.ir.FloatRect
 import com.eratw.port.render.ir.SceneQuad
@@ -3676,6 +3679,48 @@ class CanvasConsoleView @JvmOverloads constructor(
     private val frameImageLastSent = HashMap<Long, Long>()
 
     /**
+     * KTX2 上传缝（壳层把 `WgpuRenderer.uploadKtx2` 包进来）；`null` = 关态，wgpu 图片全走
+     * RGBA8 位图路（Canvas 路不受影响）。
+     */
+    private var ktx2Upload: Ktx2UploadSink? = null
+
+    /** 资源名 → 已读入的 KTX2 侧车（null = 查过没有，缓存负结果免得每帧读盘）。 */
+    private val ktx2Cache = HashMap<String, com.eratw.port.render.view.Ktx2Texture?>()
+
+    /** 本次会话已上传成功的 KTX2 textureId；重装上传缝即清空。 */
+    private val ktx2Sent = HashSet<Long>()
+
+    /**
+     * 装配 KTX2 上传缝（壳层唯一接线点：`WgpuConsoleMount` 在每次 `attach` 新建渲染会话后调一次，
+     * 传 `null` 摘除）。重装即清空 [ktx2Cache] / [ktx2Sent]：新 gpu 会话显存是空的。
+     */
+    fun installKtx2Uploader(sink: Ktx2UploadSink?) {
+        ktx2Upload = sink
+        ktx2Cache.clear()
+        ktx2Sent.clear()
+    }
+
+    /**
+     * 按名取 KTX2 帧图（`pixels = null` 的 touch）：有上传缝 + 帧源实现 [Ktx2FrameSource] +
+     * 存在侧车才走；上传失败 / 无侧车返回 null ⇒ 调用方回落 RGBA8 位图路。
+     */
+    private fun ktx2FrameOf(resource: String): FrameImage? {
+        val sink = ktx2Upload ?: return null
+        val source = frameSource as? Ktx2FrameSource ?: return null
+        val tex = if (ktx2Cache.containsKey(resource)) {
+            ktx2Cache[resource]
+        } else {
+            source.ktx2(resource).also { ktx2Cache[resource] = it }
+        } ?: return null
+        val id = FrameIrIds.textureId(resource, tex.width, tex.height)
+        if (!ktx2Sent.contains(id)) {
+            if (!sink.uploadKtx2(id, KTX2_GENERATION, tex.bytes)) return null
+            ktx2Sent.add(id)
+        }
+        return FrameImage(resource, id, TexSize(tex.width, tex.height), SourceBox(0, 0, tex.width, tex.height), null)
+    }
+
+    /**
      * 一张已定位的位图落笔（Canvas 落笔与 wgpu 图片通道共用的几何产物）。
      *
      * @property key 纹理身份键（资源名；gid 路退化成 `#gid<n>`）
@@ -3779,7 +3824,9 @@ class CanvasConsoleView @JvmOverloads constructor(
             inline = FrameSceneInline { cmds, layout ->
                 val quads = ArrayList<SceneQuad>()
                 addInlineScene(quads, cmds, layout ?: input.layout, input.area.left, input.press)
-                quads
+                // 缺帧 altText 本类已在 drawImage 路径直接画到 canvas（`drawImageAltText`），
+                // FrameIR 这条缝只交四边形，不重复回落文本。
+                FrameInlineScene(quads = quads)
             },
         ).build(
             FrameSceneRequest(
@@ -3801,6 +3848,8 @@ class CanvasConsoleView @JvmOverloads constructor(
     /** Android 侧唯一平台缝：把已定位位图交给共享装配器。 */
     private inner class AndroidSceneImages : FrameSceneImageResolver {
         override fun image(resource: String, upload: Boolean): FrameImage? {
+            // KTX2 侧车优先（全量 KTX2 口径）：上传成功后帧里只 touch；无侧车/上传失败回落位图。
+            ktx2FrameOf(resource)?.let { return it }
             val located = locatedImage(resource) ?: return null
             // dst 只用于 Canvas 落笔；帧图片只关心位图身份与源矩形。
             return frameImageOf(BitmapQuad(resource, located.bitmap, located.src, FloatRect(0f, 0f, 0f, 0f)))
@@ -3812,6 +3861,10 @@ class CanvasConsoleView @JvmOverloads constructor(
          * `GraphicGeometry.spriteDestRect` 计算，保证 Android 与桌面同源。
          */
         override fun placedImage(resource: String, upload: Boolean): FrameImagePlacement? {
+            // KTX2 侧车：文件层整图，帧元数据按整幅（srcW/H = 尺寸，dest/basePos/anime 全 0）。
+            ktx2FrameOf(resource)?.let { img ->
+                return FrameImagePlacement(img, ImageFrame(handle = img, srcW = img.texWidthPx, srcH = img.texHeightPx))
+            }
             val frame = frameSource?.frame(resource)
             val bitmap = frame?.handle as? Bitmap
             val src = if (frame != null && bitmap != null) sourceBox(frame, bitmap) else null
@@ -6130,6 +6183,9 @@ class CanvasConsoleView @JvmOverloads constructor(
          * 「淘汰后最多错几秒」与一次 memcpy 的折中；命中率由 Rust 侧 `image_misses` 计数监督。
          */
         private const val FRAME_IMAGE_RESEND_FRAMES = 600L
+
+        /** 与桌面 `JvmSceneImageResolver.KTX2_GENERATION` 同值：KTX2 侧车一代内容的固定代次。 */
+        private const val KTX2_GENERATION = 1
 
         /**
          * 清屏色强制不透明位。

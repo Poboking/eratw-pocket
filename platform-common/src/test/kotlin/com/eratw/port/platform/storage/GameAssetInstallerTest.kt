@@ -471,8 +471,8 @@ class GameAssetInstallerTest {
             GameAssetInstaller.DATA_DIRS.contains("bad"),
         )
         assertEquals(
-            "CSV/resources/sound/plugins/bad/ERB 六类语料目录不许被顺手删掉",
-            listOf("CSV", "resources", "sound", "plugins", "bad", "ERB"),
+            "CSV/resources/sound/plugins/bad/ERB/ktx2 七类语料目录不许被顺手删掉",
+            listOf("CSV", "resources", "sound", "plugins", "bad", "ERB", "ktx2"),
             GameAssetInstaller.DATA_DIRS,
         )
     }

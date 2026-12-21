@@ -176,6 +176,9 @@ class MainActivity : ComponentActivity() {
      */
     private var wgpuMount: WgpuConsoleMount? = null
 
+    /** 已在消息队列里排了一次 wgpu 挂载尝试（布局回调可能一帧内触发多次）。 */
+    private var wgpuMountScheduled = false
+
     /**
      * 慢拖的像素零头累加器（W4B A3）：换算的唯一来源，本类只在装配期把它的两个口注入给
      * [CanvasConsoleView]（`scrollLineSink` / `scrollLineReset`）—— 绘制模块不认识 platform。
@@ -2110,10 +2113,31 @@ class MainActivity : ComponentActivity() {
         // adapter/stats15/textGeometry/lastError/fonts，`wgpu png` 用 PixelCopy 抓帧）。
         // 弱引用持有，onDestroy 摘；只读面，不改任何会话状态。
         WgpuRenderDiag.attach(mount)
-        consoleView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            val parent = consoleView.parent as? ViewGroup ?: return@addOnLayoutChangeListener
-            mount.mount(consoleView, parent)
+        Log.i(TAG, "wgpu 装配口已就绪：versionCode=$versionCode，等待控制台完成布局")
+        // 布局回调都可能在一次 traversal 的 layout 阶段内同步触发；此时 addView 不会当场量到
+        // 子视图（SurfaceView 会停在 0×0、永远等不到 surfaceCreated）。统一 post 到下一帧消息，
+        // 让父容器的 requestLayout 在 traversal 之外正常生效。mount 幂等，可反复尝试。
+        consoleView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> scheduleMountWgpu() }
+        consoleView.viewTreeObserver.addOnGlobalLayoutListener { scheduleMountWgpu() }
+        consoleView.post { scheduleMountWgpu() }
+    }
+
+    /** 把挂载尝试排到当前消息之后（已排则合并）。 */
+    private fun scheduleMountWgpu() {
+        if (wgpuMount == null || wgpuMountScheduled) return
+        wgpuMountScheduled = true
+        consoleView.post {
+            wgpuMountScheduled = false
+            tryMountWgpu()
         }
+    }
+
+    /** 控制台已布局且父容器成立时挂载 wgpu 后端（幂等，尺寸变化由挂载器自己重建）。 */
+    private fun tryMountWgpu() {
+        val mount = wgpuMount ?: return
+        val parent = consoleView.parent as? ViewGroup ?: return
+        if (consoleView.width <= 0 || consoleView.height <= 0) return
+        mount.mount(consoleView, parent)
     }
 
     /**

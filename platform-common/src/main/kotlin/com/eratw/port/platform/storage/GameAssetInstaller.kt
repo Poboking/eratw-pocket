@@ -2122,7 +2122,7 @@ class GameAssetInstaller(
          * 列表须与 `app/build.gradle.kts` 的 `stagedDataDirs`（+ ERD 单独一段）保持一致。
          */
         val DATA_DIRS: List<String> =
-            listOf("CSV", "resources", "sound", "plugins", BAD_FRAMES_DIR, "ERB")
+            listOf("CSV", "resources", "sound", "plugins", BAD_FRAMES_DIR, "ERB", "ktx2")
 
         /** BADAPPLE 帧目录名（[includeBadFrames] 的摘除对象）；与 [DATA_DIRS] 同源。 */
         private const val BAD_FRAMES_DIR = "bad"

@@ -7,7 +7,6 @@
 //   :platform-common  平台能力通用半区（纯 JVM：资源解包 / 存档 / 音频 / 设置 / 字体绑定 / 输入宏）
 //   :platform-android 平台能力 Android 半区（AssetManager / Bitmap / MediaPlayer / bundled SQLite / 触摸按键搬运）
 //   :render-canvas    Android 自绘 View 绑定（ConsoleScreen 命中/绘制）
-//   :render-wgpu      wgpu 渲染 JNI 门面（JVM 侧出口）
 //   :ui-contract      壳层 UI 纯 JVM 契约层
 //   :mod-runtime      Mod 框架运行时（ModStore / 三语文案表 / zip 闸 / 诊断面 + 内置载体注册表；纯 JVM）
 //   :app              Compose 壳层 + 装配 + 出包
@@ -36,7 +35,6 @@ rootProject.name = "eratw-pocket"
 include(":render-canvas")
 include(":platform-common")
 include(":platform-android")
-include(":render-wgpu")
 include(":ui-contract")
 // Mod 运行时层：纯 kotlin.jvm，只吃 core-vm / core-platform（依赖方向单向：platform / app 消费本模块）。
 include(":mod-runtime")
@@ -53,6 +51,8 @@ includeBuild("Kotera") {
         substitute(module("com.eratw.port:render")).using(project(":render"))
         substitute(module("com.eratw.port:render-api")).using(project(":render-api"))
         substitute(module("com.eratw.port:render-ir")).using(project(":render-ir"))
+        // wgpu 渲染层门面（JVM/JNI 出口）随渲染层归引擎仓，壳层只保留 Android 绑定。
+        substitute(module("com.eratw.port:render-wgpu")).using(project(":render-wgpu"))
         substitute(module("com.eratw.port:erbcc")).using(project(":tools:erbcc"))
         // SQLite 真实驱动适配器与 Mod SDK 都在引擎仓，纯 JVM。
         substitute(module("com.eratw.port:sqlite-adapter")).using(project(":sqlite-adapter"))
