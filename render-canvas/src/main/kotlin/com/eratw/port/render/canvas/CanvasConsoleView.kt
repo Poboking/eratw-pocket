@@ -15,6 +15,8 @@ import android.util.AttributeSet
 import android.util.LongSparseArray
 import android.view.MotionEvent
 import android.view.View
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import com.eratw.port.render.GlyphKey
 import com.eratw.port.render.Grid
 import com.eratw.port.render.HitTarget
@@ -58,6 +60,7 @@ import com.eratw.port.render.view.Ktx2FrameSource
 import com.eratw.port.render.view.Ktx2UploadSink
 import com.eratw.port.render.view.ImageLayerGeometry
 import com.eratw.port.render.view.OptionButtonScanner
+import com.eratw.port.render.ir.Clip
 import com.eratw.port.render.ir.FrameIrBridge
 import com.eratw.port.render.ir.FrameIrEncoder
 import com.eratw.port.render.ir.FrameIrIds
@@ -65,6 +68,7 @@ import com.eratw.port.render.ir.FrameIrSink
 import com.eratw.port.render.ir.FrameImage
 import com.eratw.port.render.ir.FrameImages
 import com.eratw.port.render.ir.FrameIrSceneAssembler
+import com.eratw.port.render.ir.FrameMainChrome
 import com.eratw.port.render.ir.FrameSceneGeometry
 import com.eratw.port.render.ir.FrameSceneRequest
 import com.eratw.port.render.ir.FrameImagePlacement
@@ -74,6 +78,8 @@ import com.eratw.port.render.ir.FrameInlineScene
 import com.eratw.port.render.ir.PixelArea
 import com.eratw.port.render.ir.FloatRect
 import com.eratw.port.render.ir.SceneQuad
+import com.eratw.port.render.ir.SceneSolid
+import com.eratw.port.render.ir.SceneText
 import com.eratw.port.render.ir.SourceBox
 import com.eratw.port.render.ir.TexSize
 import com.eratw.port.render.ir.applyFocusedFore
@@ -454,7 +460,13 @@ class CanvasConsoleView @JvmOverloads constructor(
      * 矩形全体重折）。
      */
     private var divPlanner: DivOverlayPlanner =
-        DivOverlayPlanner(metrics, sourceFontPixelSize, divFlattener, scriptLineHeightPx = sourceLineHeight)
+        DivOverlayPlanner(
+            metrics,
+            sourceFontPixelSize,
+            divFlattener,
+            scriptLineHeightPx = sourceLineHeight,
+            fontWidth = fontDisplayWidth,
+        )
 
     /** 上一帧是否画过覆盖块：退场帧（块没了但行签名没变）也要整幅一次清掉旧像素。 */
     private var lastFrameHadOverlay: Boolean = false
@@ -676,7 +688,13 @@ class CanvasConsoleView @JvmOverloads constructor(
         // 生效度量，随本方法换代（与上面 shapeShiftPx 同一批改写的道理）。展平器先换代、
         // 规划器接新的那一份 —— 子行折行发生在规划期，规划器必须拿到新度量的展平器。
         divFlattener = HtmlRunFlatten(next, sizeSource = divSizeSource, scriptFontPixelSize = sourceFontPixelSize)
-        divPlanner = DivOverlayPlanner(next, sourceFontPixelSize, divFlattener, scriptLineHeightPx = sourceLineHeight)
+        divPlanner = DivOverlayPlanner(
+            next,
+            sourceFontPixelSize,
+            divFlattener,
+            scriptLineHeightPx = sourceLineHeight,
+            fontWidth = fontDisplayWidth,
+        )
         // 同一次度量换代还要作废**像素侧**的两份缓存：行位图是按旧字号烤死的、保留面里也是
         // 旧字号的像素。行高没变而字号变了时，行位图的几何判据（行高/内容宽）挡不住这种
         // 陈旧 —— 不清就会把旧字号的字原样贴回来（ADR-009 决策 4）。
@@ -738,13 +756,14 @@ class CanvasConsoleView @JvmOverloads constructor(
     private var cbgPressedValue: Int? = null
 
     /**
-     * CBG 按钮命中回调（UI 线程）：参数 = 取色图命中值（`0xRRGGBB`）。
+     * CBG 按钮命中回调（UI 线程）：参数 = (取色图命中值 `0xRRGGBB`, clientX, clientYFromTop, clientHeightPx)。
      *
      * 非 null 时 [tap] 在派发前先试 CBG 取色图；命中即调用本回调并**不再**走文本通道
      * （原版 `InputMouseKey` 走 `InputResult5`，与文本输入是两条投喂口）。
-     * 装配侧接 `GameHost.submitCbgButtonValue` → `QueueInputSink.submitCbgButtonValue`。
+     * 坐标为客户区左上原点像素，装配侧连同画布高一起传给 `GameHost.submitCbgButtonValue`，
+     * 由输入状态机换算原版底左原点负 Y（蛇版 `EmueraConsole.cs:1341-1342`）并整组写 `RESULT:0..5`。
      */
-    var onCbgButtonValue: ((Int) -> Unit)? = null
+    var onCbgButtonValue: ((Int, Int, Int, Int) -> Unit)? = null
 
     /**
      * CBG 按钮**是否在等待期**（`IsWaitingPrimitive`，`EmueraConsole.cs:1300-1305`）。
@@ -1760,7 +1779,7 @@ class CanvasConsoleView @JvmOverloads constructor(
         val onCbg = onCbgButtonValue
         if (onCbg != null) {
             cbgButtonHitAt(x, y)?.let { hit ->
-                onCbg(hit.value)
+                onCbg(hit.value, clientX(x), clientY(y), clientHeightPx())
                 return null
             }
         }
@@ -2032,13 +2051,20 @@ class CanvasConsoleView @JvmOverloads constructor(
             resetPointerState(null)
             return
         }
+        // CBG 按钮高亮态：绘制侧据此把 `buttonValue == 该值` 的层改画 `spriteNameB`
+        // （`EmueraConsole.cs:1840-1843`）。取值口径与 [hitOnCurrentView] 同一条取色图换算，
+        // 且与点击侧 [hitOnCurrentView] 一样先于文字格/inline 命中判定——CBG 按钮常压在文字空白
+        // 或图形区上，若跟文字格 idx<0 / inline 纵门早退一起复位，按下 `spriteNameB` 就永不点亮。
+        // hover 也算（PC 上 CBG 按钮的换图同样由悬停 isFocus 驱动）。
+        val cbgValue = if (pressed || hover) cbgButtonHitAt(x, y)?.value else null
         val contentLeft = contentLeftPx()
         val layout = rowLayout(console, console.list.render())
         val col = floor((x - contentLeft) / halfCellPx).toInt()
         val idx = if (x < contentLeft || col < 0 || col >= windowColumns()) -1 else layout.rowIndex(y)
         if (idx < 0) {
-            // 指在空白/余量/窗口外：清掉旧按下态（否则上一次的高亮永远留着）。
+            // 指在空白/余量/窗口外：清掉旧文字按下态（否则上一次的高亮永远留着），保留 CBG 按下态。
             resetPointerState(console)
+            cbgPressedValue = cbgValue
             invalidate()
             return
         }
@@ -2057,6 +2083,7 @@ class CanvasConsoleView @JvmOverloads constructor(
             )
             if (inlineHit == null) {
                 resetPointerState(console)
+                cbgPressedValue = cbgValue
                 invalidate()
                 return
             }
@@ -2066,10 +2093,7 @@ class CanvasConsoleView @JvmOverloads constructor(
         pointerDown = pressed
         pointerHover = hover
         pointerAcceptance = acceptance
-        // CBG 按钮高亮态：绘制侧据此把 `buttonValue == 该值` 的层改画 `spriteNameB`
-        // （`EmueraConsole.cs:1840-1843`）。取值口径与 [hitOnCurrentView] 同一条取色图换算。
-        // hover 也算（PC 上 CBG 按钮的换图同样由悬停 isFocus 驱动）。
-        cbgPressedValue = if (pressed || hover) cbgButtonHitAt(x, y)?.value else null
+        cbgPressedValue = cbgValue
         console.buttons.setPointer(row, col, pressed, acceptance, hover)
         // div 子行按钮的**像素**指针（CONTRACT-DIV-HIT2）：div 子行不在行列表里，
         // 没有「行下标 × 列」这组坐标，命中/焦点/按下走独立入口（客户区像素，
@@ -2336,9 +2360,11 @@ class CanvasConsoleView @JvmOverloads constructor(
         frameSource = null
         // 图片通道的缓存全绑在「这一套图形会话」上：留着只会在下一会话里拿旧身份判「没变」
         // 而漏传像素（渲染核心那头早随会话重建，纹理表已是空的）。
-        frameImageIdentities.clear()
-        frameImagePixels.clear()
-        frameImageLastSent.clear()
+        synchronized(frameImageStateLock) {
+            frameImageIdentities.clear()
+            frameImagePixels.clear()
+            frameImageLastSent.clear()
+        }
         invalidate()
     }
 
@@ -3658,8 +3684,8 @@ class CanvasConsoleView @JvmOverloads constructor(
             widthPx = width,
             heightPx = height,
             metrics = metrics,
-            // 行顶取本帧行表（内容区坐标，整数截断，与 `InkPainter` 的整数笔位同口径）
-            rowTopPx = { row -> frameLayout?.tops?.getOrNull(row)?.toInt() ?: 0 },
+            // CAP-11/CAP-30：行顶不再用读 `frameLayout` 的闭包（跨线程竞态 + toInt 截断）——
+            // 每帧 publish 时把当帧行表快照随帧交给泵，编码器只读快照。
             entryOf = { key, _ -> glyphCache().get(key) },
             sink = sink,
         ).also(FrameIrBridge::start)
@@ -3672,11 +3698,17 @@ class CanvasConsoleView @JvmOverloads constructor(
     /** textureId → 上次取像素时的位图身份；身份变了才重取（`SPRITECREATE` 覆盖/重解码）。 */
     private val frameImageIdentities = HashMap<Long, Int>()
 
-    /** textureId → 最近一次转好的 RGBA 字节；重传时直接复用，不再每帧分配 MB 级数组。 */
-    private val frameImagePixels = HashMap<Long, ByteArray>()
+    /** textureId → 最近一次转好的 RGBA 字节；按字节预算 LRU 封顶（见 [FrameImagePixelCache]）。 */
+    private val frameImagePixels = FrameImagePixelCache()
 
     /** textureId → 上次把字节交给帧的年轮；超过 [FRAME_IMAGE_RESEND_FRAMES] 重发一次，给显存 LRU 兜底。 */
     private val frameImageLastSent = HashMap<Long, Long>()
+
+    /**
+     * 保护上面三张表与 KTX2 已发送表：`onDraw`（UI 线程）与淘汰回执（泵线程，
+     * `WgpuConsoleMount.WatchedFrameSink.onFrame`）会并发摸，旧实现无锁裸改 `HashSet`。
+     */
+    private val frameImageStateLock = Any()
 
     /**
      * KTX2 上传缝（壳层把 `WgpuRenderer.uploadKtx2` 包进来）；`null` = 关态，wgpu 图片全走
@@ -3684,40 +3716,187 @@ class CanvasConsoleView @JvmOverloads constructor(
      */
     private var ktx2Upload: Ktx2UploadSink? = null
 
-    /** 资源名 → 已读入的 KTX2 侧车（null = 查过没有，缓存负结果免得每帧读盘）。 */
-    private val ktx2Cache = HashMap<String, com.eratw.port.render.view.Ktx2Texture?>()
+    /** 资源名 → KTX2 逻辑尺寸（只留尺寸，不留压缩字节，避免整份侧车常驻 Java 堆）。 */
+    private val ktx2Sizes = HashMap<String, TexSize>()
 
-    /** 本次会话已上传成功的 KTX2 textureId；重装上传缝即清空。 */
+    /** 查过没有 KTX2 侧车的资源名（缓存负结果，免得每帧读盘）。 */
+    private val ktx2Absent = HashSet<String>()
+
+    /** 本次会话已上传成功的 KTX2 textureId；重装上传缝或收到淘汰回执时清空。 */
     private val ktx2Sent = HashSet<Long>()
 
     /**
      * 装配 KTX2 上传缝（壳层唯一接线点：`WgpuConsoleMount` 在每次 `attach` 新建渲染会话后调一次，
-     * 传 `null` 摘除）。重装即清空 [ktx2Cache] / [ktx2Sent]：新 gpu 会话显存是空的。
+     * 传 `null` 摘除）。重装即清空尺寸/缺省缓存与已发送表：新 gpu 会话显存是空的。
      */
     fun installKtx2Uploader(sink: Ktx2UploadSink?) {
-        ktx2Upload = sink
-        ktx2Cache.clear()
-        ktx2Sent.clear()
+        synchronized(frameImageStateLock) {
+            ktx2Upload = sink
+            ktx2Sizes.clear()
+            ktx2Absent.clear()
+            ktx2Sent.clear()
+            // RGBA8 位图/回退帧图也按「已发送」去重：新会话显存是空的，同一控制台重新 attach
+            // （切后台回来等不经 detachGraphics 的重建）必须让下一帧把字节重传一次。像素缓存
+            // frameImagePixels 可复用，所以这里只清发送表，不必重新 getPixels/转 RGBA。
+            frameImageLastSent.clear()
+        }
     }
+
+    /**
+     * 原生侧淘汰回执（`WgpuStats.missingTextureIds`）：把被淘汰/缺失的纹理移出已发送表，
+     * 下一帧由本类重新读取侧车并上传；[truncated] 为真时保守清空全部已发送记录。
+     *
+     * 由泵线程经 `WatchedFrameSink.onFrame` 调用（与 onDraw 并发）：所有表操作都在
+     * [frameImageStateLock] 内，避免与 UI 线程读写相撞。
+     */
+    fun onWgpuUploadReceipt(missingTextureIds: List<Long>, truncated: Boolean) {
+        synchronized(frameImageStateLock) {
+            if (truncated) {
+                ktx2Sent.clear()
+                frameImageLastSent.clear()
+                return
+            }
+            for (id in missingTextureIds) {
+                ktx2Sent.remove(id)
+                frameImageLastSent.remove(id)
+            }
+        }
+    }
+
+    /** 帧图片 RGBA 影子缓存的只读快照（诊断 / `LiveSetCensus` 用，任意线程可调）。 */
+    fun frameImageCacheStats(): FrameImageCacheStats = frameImagePixels.snapshot()
 
     /**
      * 按名取 KTX2 帧图（`pixels = null` 的 touch）：有上传缝 + 帧源实现 [Ktx2FrameSource] +
      * 存在侧车才走；上传失败 / 无侧车返回 null ⇒ 调用方回落 RGBA8 位图路。
+     *
+     * CAP-31：KTX2 保留**逻辑图源的源子矩形**（[located] 的 [SrcBox]，按 KTX2 纹理尺寸与位图
+     * 尺寸的缩放比换算；两者同尺寸即原样沿用），不再永远给整图 `(0,0,w,h)` —— 否则 CBG/div
+     * 子矩形切片会把周围区域一起画出来。上传失败也写负缓存（[ktx2Absent]），避免每帧重试放大。
      */
-    private fun ktx2FrameOf(resource: String): FrameImage? {
-        val sink = ktx2Upload ?: return null
-        val source = frameSource as? Ktx2FrameSource ?: return null
-        val tex = if (ktx2Cache.containsKey(resource)) {
-            ktx2Cache[resource]
+    private fun ktx2FrameOf(resource: String, located: LocatedImage? = null): FrameImage? {
+        val sink = synchronized(frameImageStateLock) { ktx2Upload }
+        val source = frameSource as? Ktx2FrameSource
+        val size = if (sink == null || source == null) {
+            null
         } else {
-            source.ktx2(resource).also { ktx2Cache[resource] = it }
-        } ?: return null
-        val id = FrameIrIds.textureId(resource, tex.width, tex.height)
-        if (!ktx2Sent.contains(id)) {
-            if (!sink.uploadKtx2(id, KTX2_GENERATION, tex.bytes)) return null
-            ktx2Sent.add(id)
+            ensureKtx2Size(resource, sink, source)
         }
-        return FrameImage(resource, id, TexSize(tex.width, tex.height), SourceBox(0, 0, tex.width, tex.height), null)
+        return if (size == null) {
+            null
+        } else {
+            ktx2FrameImage(
+                resource,
+                FrameIrIds.textureId(resource, size.width, size.height),
+                size,
+                located,
+            )
+        }
+    }
+
+    /**
+     * 确保 [resource] 的 KTX2 纹理已上传，返回其纹理尺寸；侧车缺失 / 上传失败写入负缓存
+     * [ktx2Absent] 并返回 null（避免每帧重试放大）。
+     */
+    private fun ensureKtx2Size(
+        resource: String,
+        sink: Ktx2UploadSink,
+        source: Ktx2FrameSource,
+    ): TexSize? {
+        val absent = synchronized(frameImageStateLock) { ktx2Absent.contains(resource) }
+        var size = synchronized(frameImageStateLock) { ktx2Sizes[resource] }
+        var tex = if (size == null && !absent) source.ktx2(resource) else null
+        if (size == null && tex != null) size = TexSize(tex.width, tex.height)
+        if (size == null && !absent) {
+            synchronized(frameImageStateLock) { ktx2Absent.add(resource) }
+        }
+        var ok = size != null
+        if (ok && size != null) {
+            val id = FrameIrIds.textureId(resource, size.width, size.height)
+            val sent = synchronized(frameImageStateLock) { ktx2Sent.contains(id) }
+            if (!sent) {
+                val bytes = tex?.bytes ?: source.ktx2(resource)?.bytes
+                ok = bytes != null && sink.uploadKtx2(id, KTX2_GENERATION, bytes)
+                if (ok) {
+                    synchronized(frameImageStateLock) {
+                        ktx2Sent.add(id)
+                        ktx2Sizes[resource] = size
+                    }
+                } else {
+                    synchronized(frameImageStateLock) { ktx2Absent.add(resource) }
+                }
+            }
+        }
+        return if (ok) size else null
+    }
+
+    /**
+     * 把逻辑图源子矩形映射到 KTX2 纹理坐标系（CAP-31）。
+     *
+     * 返回 null 表示源子矩形与 KTX2 尺寸坐标不一致（裁空 / 越界 / 非法缩放）⇒ 回落 RGBA8。
+     */
+    private fun ktx2FrameImage(
+        resource: String,
+        id: Long,
+        texSize: TexSize,
+        located: LocatedImage?,
+    ): FrameImage? {
+        val result = if (located == null) {
+            wholeKtx2Frame(resource, id, texSize)
+        } else {
+            val bmp = located.bitmap
+            when {
+                bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0 -> null
+                bmp.width == texSize.width && bmp.height == texSize.height -> {
+                    val src = located.src
+                    ktx2SubFrame(
+                        resource, id, texSize, located,
+                        SourceBox(src.left, src.top, src.width, src.height),
+                    )
+                }
+                else -> scaledKtx2Frame(resource, id, texSize, located)
+            }
+        }
+        return result
+    }
+
+    private fun wholeKtx2Frame(resource: String, id: Long, texSize: TexSize): FrameImage =
+        FrameImage(
+            resource, id, texSize, SourceBox(0, 0, texSize.width, texSize.height), null,
+            naturalWidthPx = texSize.width, naturalHeightPx = texSize.height,
+        )
+
+    private fun ktx2SubFrame(
+        resource: String,
+        id: Long,
+        texSize: TexSize,
+        located: LocatedImage,
+        src: SourceBox,
+    ): FrameImage = FrameImage(
+        resource, id, texSize, src, null,
+        naturalWidthPx = located.naturalWidthPx, naturalHeightPx = located.naturalHeightPx,
+    )
+
+    /** 侧车相对原图有缩放：按缩放比换算源子矩形并夹到纹理范围；裁空返回 null。 */
+    private fun scaledKtx2Frame(
+        resource: String,
+        id: Long,
+        texSize: TexSize,
+        located: LocatedImage,
+    ): FrameImage? {
+        val bmp = located.bitmap
+        val src = located.src
+        val sx = texSize.width.toFloat() / bmp.width
+        val sy = texSize.height.toFloat() / bmp.height
+        val left = floor(src.left * sx).toInt().coerceIn(0, texSize.width)
+        val top = floor(src.top * sy).toInt().coerceIn(0, texSize.height)
+        val right = ceil(src.right * sx).toInt().coerceIn(left, texSize.width)
+        val bottom = ceil(src.bottom * sy).toInt().coerceIn(top, texSize.height)
+        return if (right <= left || bottom <= top) {
+            null
+        } else {
+            ktx2SubFrame(resource, id, texSize, located, SourceBox(left, top, right - left, bottom - top))
+        }
     }
 
     /**
@@ -3734,6 +3913,12 @@ class CanvasConsoleView @JvmOverloads constructor(
         val src: SrcBox,
         val dst: FloatRect,
         val flip: Int = FLIP_NONE,
+        /**
+         * 裁切前源图的自然尺寸（背景 coverBox / 图片层缺省尺寸用；缺省 = [src] 尺寸）。
+         * 帧图片只上传 [src] 子矩形，而目标框仍按整张源图尺寸算，两者不能混。
+         */
+        val naturalWidthPx: Int = src.width,
+        val naturalHeightPx: Int = src.height,
     )
 
     /** 位图坐标系的裁后矩形（像素）。 */
@@ -3765,36 +3950,56 @@ class CanvasConsoleView @JvmOverloads constructor(
      */
     private fun frameImageOf(quad: BitmapQuad): FrameImage? {
         val bmp = quad.bitmap
-        if (bmp.width <= 0 || bmp.height <= 0) return null
-        val id = FrameIrIds.textureId(quad.key, bmp.width, bmp.height)
+        val crop = quad.src
+        if (crop.width <= 0 || crop.height <= 0 || bmp.isRecycled) return null
+        val id = FrameIrIds.textureRegionId(quad.key, crop.left, crop.top, crop.width, crop.height)
         val identity = System.identityHashCode(bmp)
-        val lastSent = frameImageLastSent[id] ?: (frameGeneration - FRAME_IMAGE_RESEND_FRAMES)
+        var priorIdentity: Int? = null
+        var lastSent = 0L
+        synchronized(frameImageStateLock) {
+            priorIdentity = frameImageIdentities[id]
+            lastSent = frameImageLastSent[id] ?: (frameGeneration - FRAME_IMAGE_RESEND_FRAMES)
+        }
         val stale = frameGeneration - lastSent >= FRAME_IMAGE_RESEND_FRAMES
         val pixels = when {
-            frameImageIdentities[id] != identity -> uploadFrameImage(id, identity, bmp)
+            priorIdentity != identity -> uploadFrameImage(id, identity, quad)
             stale -> {
-                frameImageLastSent[id] = frameGeneration
-                frameImagePixels[id]
+                // 到重发窗口：缓存命中直接复用；已被 LRU 淘汰就现算重传（淘汰只丢字节、不清身份）。
+                val cached = frameImagePixels.get(id)
+                if (cached != null) {
+                    synchronized(frameImageStateLock) { frameImageLastSent[id] = frameGeneration }
+                    cached
+                } else {
+                    uploadFrameImage(id, identity, quad)
+                }
             }
             else -> null
         }
         return FrameImage(
-            quad.key,
-            id,
-            TexSize(bmp.width, bmp.height),
-            SourceBox(quad.src.left, quad.src.top, quad.src.width, quad.src.height),
-            pixels,
+            resource = quad.key,
+            textureId = id,
+            tex = TexSize(crop.width, crop.height),
+            src = SourceBox(0, 0, crop.width, crop.height),
+            pixels = pixels,
+            naturalWidthPx = quad.naturalWidthPx,
+            naturalHeightPx = quad.naturalHeightPx,
         )
     }
 
-    /** 新身份（换图/重解码）⇒ 重取像素并缓存；返回本次要传的字节。 */
-    private fun uploadFrameImage(id: Long, identity: Int, bmp: Bitmap): ByteArray {
-        val argb = IntArray(bmp.width * bmp.height)
-        bmp.getPixels(argb, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+    /** 新身份（换图/重解码）⇒ 只取 [quad] 的 [BitmapQuad.src] 子矩形转 RGBA 并缓存；返回本次要传的字节。 */
+    private fun uploadFrameImage(id: Long, identity: Int, quad: BitmapQuad): ByteArray {
+        val bmp = quad.bitmap
+        val crop = quad.src
+        val width = crop.width
+        val height = crop.height
+        val argb = IntArray(width * height)
+        bmp.getPixels(argb, 0, width, crop.left, crop.top, width, height)
         val rgba = FrameIrEncoder.argbToRgba(argb)
-        frameImageIdentities[id] = identity
-        frameImagePixels[id] = rgba
-        frameImageLastSent[id] = frameGeneration
+        frameImagePixels.put(id, rgba)
+        synchronized(frameImageStateLock) {
+            frameImageIdentities[id] = identity
+            frameImageLastSent[id] = frameGeneration
+        }
         return rgba
     }
 
@@ -3816,6 +4021,8 @@ class CanvasConsoleView @JvmOverloads constructor(
                 scriptFontPixelSize = sourceFontPixelSize,
                 shapeShiftPx = shapeShiftPx,
                 area = PixelArea(input.area.left, input.area.top, input.area.right, input.area.bottom),
+                // CAP-14/CAP-30：CBG/立绘下沿锚客户区高（WindowY 折算），不是 View 物理高。
+                clientHeightPx = clientHeightPx(),
             ),
             images = AndroidSceneImages(),
             // 内联 `<img>` 的**落表**归共享装配器（S4 §2 P4-5 5a）：几何仍在本类（要 Bitmap 与
@@ -3823,10 +4030,9 @@ class CanvasConsoleView @JvmOverloads constructor(
             // FrameIR 里」由 :render-ir 的同一份装配代码决定，Android 与桌面不再各补一张表。
             inline = FrameSceneInline { cmds, layout ->
                 val quads = ArrayList<SceneQuad>()
-                addInlineScene(quads, cmds, layout ?: input.layout, input.area.left, input.press)
-                // 缺帧 altText 本类已在 drawImage 路径直接画到 canvas（`drawImageAltText`），
-                // FrameIR 这条缝只交四边形，不重复回落文本。
-                FrameInlineScene(quads = quads)
+                val texts = ArrayList<SceneText>()
+                addInlineScene(quads, texts, cmds, layout ?: input.layout, input.area.left, input.press)
+                FrameInlineScene(quads = quads, texts = texts)
             },
         ).build(
             FrameSceneRequest(
@@ -3839,20 +4045,94 @@ class CanvasConsoleView @JvmOverloads constructor(
                 imageLayers = graphicsLayer?.imageLayers.orEmpty(),
                 commands = frameCmds,
                 screen = input.console,
+                mainChrome = FrameMainChrome(
+                    pressRow = input.press.row,
+                    pressLo = input.press.lo,
+                    pressHi = input.press.hi,
+                    textBackground = graphicsLayer?.textBackground,
+                ),
             ),
             layout = input.layout,
         )
-        return shared
+        return appendBusyBand(shared, input)
+    }
+
+    /** 长页忙碌横带：Canvas 在 externalPresenting 下不落笔，必须作为最高层场景项进帧。 */
+    private fun appendBusyBand(shared: FrameImages, input: FrameInputs): FrameImages {
+        val indicator = feed?.busyIndicator()
+        val rect = if (indicator != null && BusyIndicatorBand.isVisible(indicator)) {
+            BusyIndicatorBand.bandRect(
+                contentLeft = input.area.left,
+                contentRight = input.area.right,
+                contentBottom = input.area.bottom,
+                rowHeightPx = lineHeightPx,
+            )
+        } else {
+            null
+        }
+        val band = rect?.takeIf { it.width > 0f && it.height > 0f }
+        if (indicator == null || band == null) return shared
+        val label = BusyIndicatorBand.text(indicator)
+        val measured = measureBusyLabel(label)
+        val x = BusyIndicatorBand.textX(band, measured)
+        val sink = feed?.sink
+        val foreArgb = sink?.foregroundColor ?: sink?.defaultForeColor ?: RGB_MASK
+        val alpha = BusyIndicatorBand.textAlpha(indicator)
+        val glyphs = ArrayList<GlyphKey>(label.length)
+        var i = 0
+        while (i < label.length) {
+            val cp = label.codePointAt(i)
+            i += Character.charCount(cp)
+            glyphs.add(GlyphKey("", 0, cp))
+        }
+        val bg = OPAQUE_BLACK or (input.console.backgroundArgb and RGB_MASK)
+        val fg = (alpha shl ALPHA_SHIFT) or (foreArgb and RGB_MASK)
+        val solids = shared.solids + SceneSolid(
+            FloatRect(band.left, band.top, band.width, band.height),
+            bg,
+            BUSY_BAND_BACK_Z,
+        )
+        val texts = shared.texts + SceneText(glyphs, x, band.top, fg, BUSY_BAND_TEXT_Z)
+        // 保住装配器给的正文层边界（CAP-13），否则编码器正文会落到缺省 0 与其它层撞 z。
+        return FrameImages(shared.scene, solids, texts, shared.mainTextZ)
+    }
+
+    /** 横带居中量宽：沿用旧绘制同一支 Paint/字体口径，不另立文本尺。 */
+    private fun measureBusyLabel(label: String): Float {
+        val prevTypeface = paint.typeface
+        val prevSize = paint.textSize
+        val prevScaleX = paint.textScaleX
+        return try {
+            paint.typeface = typefaceFor(null)
+            paint.textSize = fontPixelSize
+            paint.textScaleX = 1f
+            paint.measureText(label)
+        } finally {
+            paint.typeface = prevTypeface
+            paint.textSize = prevSize
+            paint.textScaleX = prevScaleX
+        }
     }
 
     /** Android 侧唯一平台缝：把已定位位图交给共享装配器。 */
     private inner class AndroidSceneImages : FrameSceneImageResolver {
         override fun image(resource: String, upload: Boolean): FrameImage? {
             // KTX2 侧车优先（全量 KTX2 口径）：上传成功后帧里只 touch；无侧车/上传失败回落位图。
-            ktx2FrameOf(resource)?.let { return it }
-            val located = locatedImage(resource) ?: return null
+            // CAP-31：先解析逻辑图源，把它的源子矩形带给 KTX2（不再整图 (0,0,w,h)）。
+            val located = locatedImage(resource)
+            ktx2FrameOf(resource, located)?.let { return it }
+            if (located == null) return null
             // dst 只用于 Canvas 落笔；帧图片只关心位图身份与源矩形。
-            return frameImageOf(BitmapQuad(resource, located.bitmap, located.src, FloatRect(0f, 0f, 0f, 0f)))
+            return frameImageOf(
+                BitmapQuad(
+                    resource,
+                    located.bitmap,
+                    located.src,
+                    FloatRect(0f, 0f, 0f, 0f),
+                    naturalWidthPx = located.naturalWidthPx,
+                    naturalHeightPx = located.naturalHeightPx,
+                ),
+            )
         }
 
         /**
@@ -3861,15 +4141,40 @@ class CanvasConsoleView @JvmOverloads constructor(
          * `GraphicGeometry.spriteDestRect` 计算，保证 Android 与桌面同源。
          */
         override fun placedImage(resource: String, upload: Boolean): FrameImagePlacement? {
-            // KTX2 侧车：文件层整图，帧元数据按整幅（srcW/H = 尺寸，dest/basePos/anime 全 0）。
-            ktx2FrameOf(resource)?.let { img ->
-                return FrameImagePlacement(img, ImageFrame(handle = img, srcW = img.texWidthPx, srcH = img.texHeightPx))
-            }
             val frame = frameSource?.frame(resource)
             val bitmap = frame?.handle as? Bitmap
             val src = if (frame != null && bitmap != null) sourceBox(frame, bitmap) else null
+            // KTX2 侧车：保留逻辑帧的源子矩形与落位元数据（srcW/H、destW/H、basePos、anime），
+            // 只把纹理 handle/尺寸换成 KTX2 的（CAP-31：不再退化成整幅无元数据帧）。
+            if (frame != null && bitmap != null && src != null) {
+                val located = LocatedImage(
+                    bitmap,
+                    src,
+                    if (frame.srcW > 0) frame.srcW else bitmap.width,
+                    if (frame.srcH > 0) frame.srcH else bitmap.height,
+                )
+                ktx2FrameOf(resource, located)?.let { img ->
+                    return FrameImagePlacement(img, frame)
+                }
+            } else {
+                ktx2FrameOf(resource)?.let { img ->
+                    return FrameImagePlacement(
+                        img,
+                        ImageFrame(handle = img, srcW = img.texWidthPx, srcH = img.texHeightPx),
+                    )
+                }
+            }
             val frameImage = if (frame != null && bitmap != null && src != null) {
-                frameImageOf(BitmapQuad(resource, bitmap, src, FloatRect(0f, 0f, 0f, 0f)))
+                frameImageOf(
+                    BitmapQuad(
+                        resource,
+                        bitmap,
+                        src,
+                        FloatRect(0f, 0f, 0f, 0f),
+                        naturalWidthPx = if (frame.srcW > 0) frame.srcW else bitmap.width,
+                        naturalHeightPx = if (frame.srcH > 0) frame.srcH else bitmap.height,
+                    ),
+                )
             } else {
                 null
             }
@@ -3887,7 +4192,16 @@ class CanvasConsoleView @JvmOverloads constructor(
             return if (frame == null || bitmap == null || src == null) {
                 null
             } else {
-                frameImageOf(BitmapQuad("#gid$gid", bitmap, src, FloatRect(0f, 0f, 0f, 0f)))
+                frameImageOf(
+                    BitmapQuad(
+                        "#gid$gid",
+                        bitmap,
+                        src,
+                        FloatRect(0f, 0f, 0f, 0f),
+                        naturalWidthPx = if (frame.srcW > 0) frame.srcW else bitmap.width,
+                        naturalHeightPx = if (frame.srcH > 0) frame.srcH else bitmap.height,
+                    ),
+                )
             }
         }
     }
@@ -3932,6 +4246,8 @@ class CanvasConsoleView @JvmOverloads constructor(
                 box[GraphicGeometry.PLACE_W],
                 box[GraphicGeometry.PLACE_H],
             ),
+            naturalWidthPx = image.naturalWidthPx,
+            naturalHeightPx = image.naturalHeightPx,
         )
     }
 
@@ -3970,46 +4286,66 @@ class CanvasConsoleView @JvmOverloads constructor(
      */
     private fun addInlineScene(
         scene: MutableList<SceneQuad>,
+        texts: MutableList<SceneText>,
         frameCmds: List<DrawCmd>,
         layout: RowLayout.Plan,
         contentLeft: Float,
         press: PressBand,
     ) {
         for (cmd in frameCmds) {
-            val quads = inlineCmdQuads(cmd, layout, contentLeft, press) ?: continue
-            for (q in quads) addInlineQuad(scene, q)
+            val image = cmd.graphic as? InlineGraphic.Image ?: continue
+            val row = cmd.row
+            if (row < 0 || row >= layout.tops.size) continue
+            val originLeft = MappingColorGeometry.graphicOriginLeftPx(
+                contentLeft, cmd.colStart, halfCellPx, shapeShiftPx,
+            )
+            val rowBox = RowBox(layout.tops[row], layout.heights[row], layout.artOnly[row])
+            val quads = inlineQuads(image, originLeft, rowBox, press.hits(cmd))
+            // 旧 drawTextPasses 的第二趟：越出本行的图形段在全部正文之后补墨（否则被后文盖住）。
+            val z = if (escapesLine(cmd)) Z_INLINE_ESCAPED else Z_INLINE_IMAGE
+            if (quads != null) {
+                for (q in quads) addInlineQuad(scene, q, z)
+            } else {
+                inlineAltTextScene(cmd, image, originLeft, layout.tops[row], z)?.let { texts.add(it) }
+            }
         }
     }
 
-    /** 一条内联图命令 → 四边形表（非图形段 / 行号越界 ⇒ null）。 */
-    private fun inlineCmdQuads(
+    /** 正文内联图缺帧的 Shared FrameIR altText：裸列游标（退 shift）+ 行顶 + 段前景色。 */
+    private fun inlineAltTextScene(
         cmd: DrawCmd,
-        layout: RowLayout.Plan,
-        contentLeft: Float,
-        press: PressBand,
-    ): List<BitmapQuad>? {
-        val graphic = cmd.graphic as? InlineGraphic.Image ?: return null
-        val row = cmd.row
-        return if (row < 0 || row >= layout.tops.size) {
-            null
-        } else {
-            inlineQuads(
-                graphic,
-                MappingColorGeometry.graphicOriginLeftPx(contentLeft, cmd.colStart, halfCellPx, shapeShiftPx),
-                RowBox(layout.tops[row], layout.heights[row], layout.artOnly[row]),
-                press.hits(cmd),
-            )
+        image: InlineGraphic.Image,
+        originLeft: Float,
+        rowTop: Float,
+        z: Short,
+    ): SceneText? {
+        val alt = image.altText
+        if (alt.isNullOrEmpty()) return null
+        val fontName = cmd.glyphs.firstOrNull()?.fontName ?: ""
+        val glyphs = ArrayList<GlyphKey>(alt.length)
+        var i = 0
+        while (i < alt.length) {
+            val cp = alt.codePointAt(i)
+            i += Character.charCount(cp)
+            glyphs.add(GlyphKey(fontName, 0, cp))
         }
+        return SceneText(
+            glyphs,
+            originLeft - shapeShiftPx,
+            rowTop,
+            OPAQUE_BLACK or (cmd.fore and RGB_MASK),
+            z,
+        )
     }
 
     /** 一片内联图进场景（像素已在 [frameImageOf] 里按身份去重）。 */
-    private fun addInlineQuad(scene: MutableList<SceneQuad>, quad: BitmapQuad) {
+    private fun addInlineQuad(scene: MutableList<SceneQuad>, quad: BitmapQuad, z: Short) {
         val image = frameImageOf(quad) ?: return
         scene.add(
             SceneQuad(
                 image,
                 quad.dst,
-                Z_INLINE_IMAGE,
+                z,
                 flipX = quad.flip and FLIP_X != 0,
                 flipY = quad.flip and FLIP_Y != 0,
             ),
@@ -4107,6 +4443,11 @@ class CanvasConsoleView @JvmOverloads constructor(
                     divOverlay,
                 ),
             ),
+            contentLeftPx = contentLeft,
+            shapeShiftPx = shapeShiftPx,
+            frameClip = Clip.rect(contentLeft, contentTop, contentRight, contentBottom),
+            // CAP-11：当帧行表快照（桥内拷贝后交泵线程），与 FrameInputs 的 layout 同一份。
+            rowTops = layout.tops,
         )
         // ---- 按行签名跳过重画（2026-10-24 抖动收口）--------------------------------
         // 全屏重绘 p99 仍有 ~48 ms（~3000 次 drawText），而一次输出通常只动 1-2 行。
@@ -5057,7 +5398,7 @@ class CanvasConsoleView @JvmOverloads constructor(
         nowMs: Long,
     ) {
         val quad = cbgGeometry(layer, contentLeft, contentTop, nowMs) ?: return
-        drawBitmapQuad(canvas, quad)
+        drawBitmapQuad(canvas, quad, layer.opacity, layer.colorMatrix)
     }
 
     /**
@@ -5130,7 +5471,14 @@ class CanvasConsoleView @JvmOverloads constructor(
             val dx = contentLeft + metrics.scriptPixels(layer.x + (frame?.offsetX ?: 0), sourceFontPixelSize)
             val dy = contentTop + metrics.scriptPixels(layer.y + (frame?.offsetY ?: 0), sourceFontPixelSize) +
                 clientHeightPx() - anchorH
-            BitmapQuad(picked.key, picked.bitmap, src, FloatRect(dx, dy, w, h))
+            BitmapQuad(
+                picked.key,
+                picked.bitmap,
+                src,
+                FloatRect(dx, dy, w, h),
+                naturalWidthPx = picked.bitmap.width,
+                naturalHeightPx = picked.bitmap.height,
+            )
         }
     }
 
@@ -5143,8 +5491,10 @@ class CanvasConsoleView @JvmOverloads constructor(
      */
     private fun cbgDestSize(layer: CbgLayerSnapshot, picked: CbgFrame): DestSize? {
         val frame = picked.frame
-        val width = if (frame != null) frame.widthPx else layer.widthPx.takeIf { it > 0 } ?: picked.image.width
-        val height = if (frame != null) frame.heightPx else layer.heightPx.takeIf { it > 0 } ?: picked.image.height
+        val width = layer.width.takeIf { it > 0 }
+            ?: if (frame != null) frame.widthPx else layer.widthPx.takeIf { it > 0 } ?: picked.image.width
+        val height = layer.height.takeIf { it > 0 }
+            ?: if (frame != null) frame.heightPx else layer.heightPx.takeIf { it > 0 } ?: picked.image.height
         if (width <= 0 || height <= 0) return null
         val anchor = layer.baseHeightPx.takeIf { it > 0 } ?: layer.heightPx.takeIf { it > 0 } ?: height
         return DestSize(width, height, anchor)
@@ -5168,11 +5518,22 @@ class CanvasConsoleView @JvmOverloads constructor(
      *
      * @param opacity 该图的整体不透明度 0..255（背景层 / `SETIMAGELAYERL` 的 per-layer 透明度）
      */
-    private fun drawBitmapQuad(canvas: Canvas, quad: BitmapQuad, opacity: Int = OPAQUE_ALPHA) {
+    private fun drawBitmapQuad(
+        canvas: Canvas,
+        quad: BitmapQuad,
+        opacity: Int = OPAQUE_ALPHA,
+        colorMatrix: FloatArray? = null,
+    ) {
         srcRect.set(quad.src.left, quad.src.top, quad.src.right, quad.src.bottom)
         dstRect.set(quad.dst.x, quad.dst.y, quad.dst.x + quad.dst.w, quad.dst.y + quad.dst.h)
         paint.isFilterBitmap = true
-        paint.alpha = opacity.coerceIn(0, OPAQUE_ALPHA)
+        // 矩阵非空时 opacity 视为 255：矩阵 filter 自己变换 alpha，paint.alpha 再叠一层 opacity
+        // 会双重衰减（C# `EmueraConsole.cs:1978-1981`、`ImageLayerManager.cs:129-134` 矩阵优先于 Opacity）。
+        val hasMatrix = colorMatrix != null && colorMatrix.size == SKIA_COLOR_MATRIX_LEN
+        paint.alpha = (if (hasMatrix) OPAQUE_ALPHA else opacity).coerceIn(0, OPAQUE_ALPHA)
+        if (hasMatrix) {
+            paint.colorFilter = ColorMatrixColorFilter(ColorMatrix(colorMatrix))
+        }
         if (quad.flip == FLIP_NONE) {
             canvas.drawBitmap(quad.bitmap, srcRect, dstRect, paint)
         } else {
@@ -5190,6 +5551,7 @@ class CanvasConsoleView @JvmOverloads constructor(
         }
         paint.isFilterBitmap = false
         paint.alpha = OPAQUE_ALPHA
+        paint.colorFilter = null
     }
 
     /** 一条 CBG 的取图结果（帧几何可空 = 静态层）。 */
@@ -5303,7 +5665,7 @@ class CanvasConsoleView @JvmOverloads constructor(
         val layers = graphicsLayer?.imageLayers ?: return
         for (snap in layers) {
             val quad = imageLayerQuad(snap, layout, console, contentLeft) ?: continue
-            drawBitmapQuad(canvas, quad, snap.opacity)
+            drawBitmapQuad(canvas, quad, snap.opacity, snap.colorMatrix)
         }
     }
 
@@ -5360,6 +5722,8 @@ class CanvasConsoleView @JvmOverloads constructor(
                     box[GraphicGeometry.PLACE_W],
                     box[GraphicGeometry.PLACE_H],
                 ),
+                naturalWidthPx = image.naturalWidthPx,
+                naturalHeightPx = image.naturalHeightPx,
             )
         }
     }
@@ -5909,6 +6273,8 @@ class CanvasConsoleView @JvmOverloads constructor(
                     picked.key, bitmap, src,
                     FloatRect(left, top, quadW, quadH),
                     flipOf(image.flipX, image.flipY),
+                    naturalWidthPx = bitmap.width,
+                    naturalHeightPx = bitmap.height,
                 ),
             )
         }
@@ -5971,7 +6337,14 @@ class CanvasConsoleView @JvmOverloads constructor(
             null
         } else {
             val height = box.height * frame.srcH.coerceAtLeast(1) / box.totalSrcH
-            BitmapQuad(key, bitmap, src, FloatRect(originLeft, y, box.width, height))
+            BitmapQuad(
+                key,
+                bitmap,
+                src,
+                FloatRect(originLeft, y, box.width, height),
+                naturalWidthPx = bitmap.width,
+                naturalHeightPx = bitmap.height,
+            )
         }
     }
 
@@ -6199,6 +6572,16 @@ class CanvasConsoleView @JvmOverloads constructor(
         /** 内联图（`<img>` / 竖带块）的 z：底色与 CBG 之上、正文（z=0）之下。 */
         private const val Z_INLINE_IMAGE: Short = -100
 
+        /** 溢出本行的图形段：旧第二趟补墨，压在全部正文（z=0）之上、div over（1000）/图层（2000）之下。 */
+        private const val Z_INLINE_ESCAPED: Short = 500
+
+        /** 长页忙碌横带：最上层（旧 onDraw 在 drawScreen 之后落笔）；底/字分两档避免同 z 段主序反转。 */
+        private const val BUSY_BAND_BACK_Z: Short = (Short.MAX_VALUE - 2).toShort()
+        private const val BUSY_BAND_TEXT_Z: Short = (Short.MAX_VALUE - 1).toShort()
+        private const val RGB_MASK: Int = 0xFFFFFF
+        private const val OPAQUE_BLACK: Int = 0xFF000000.toInt()
+        private const val ALPHA_SHIFT: Int = 24
+
         /** 镜像位：不翻转。 */
         private const val FLIP_NONE = 0
 
@@ -6239,6 +6622,7 @@ class CanvasConsoleView @JvmOverloads constructor(
 
         /** 完全不透明的 alpha（`Paint.alpha` / 层不透明度的 8 位上限，C# `/255f` 折算同源）。 */
         private const val OPAQUE_ALPHA = 255
+        private const val SKIA_COLOR_MATRIX_LEN = 20
 
         /**
          * div 边框色的回落值（`bcolor` 没写时原版取 `Config.ForeColor`，DrawBorder :94/:111

@@ -616,8 +616,11 @@ class SpriteBitmapSource(
      * 「排在队里的名字数 + 在途名数 + 被容量拒掉的请求数」。
      *
      * 与 [cacheBytes] 同一档：只在诊断口调，低频；三个读数都取自 [decodeQueue] 的内部锁快照。
+     *
+     * 2026-12-02 可见性 `internal` → 公开（唯一改动，无行为）：DAY4-FREEZE 的取证报告在 `app` 模块，
+     * 跨模块取不到 `internal`，而这一口是「冻结那一刻解码队列有多深」的唯一来源，不另造第二份读数。
      */
-    internal fun decodeSlotReadout(): Triple<Int, Int, Long> =
+    fun decodeSlotReadout(): Triple<Int, Int, Long> =
         Triple(decodeQueue.queuedCount, decodeQueue.inFlightCount, decodeQueue.droppedCount)
 
     /** 上一次「按名解码」跑在哪条线程上（诊断读数；null = 本会话还没解过）。见 [decodeFileResource]。 */
