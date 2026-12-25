@@ -178,6 +178,7 @@ class WgpuConsoleMount(
             // 必须在 `renderer = r` **之前**赋值：setter 在 surface 已就绪时会当场 attach，
             // 并立刻回调 onRendererReady —— 晚一行就漏掉那条路径的最关键一次注册。
             onRendererReady = { readyRenderer ->
+                Log.i(TAG, "wgpu 适配器：" + readyRenderer.diagnostics.adapterSummary())
                 registerBundledFonts(readyRenderer)
                 // 新 session 的 surface 是空画面：上一 session 的「已上屏字节」不能用于去重跳过首帧。
                 sink?.resetDedup()
@@ -395,6 +396,12 @@ class WgpuConsoleMount(
             if (!readyBefore) return
             val submitFailed = delegate.rejected != rejectedBefore
             onSubmitResult(accepted = !submitFailed)
+            if (!submitFailed) {
+                val stats = renderer?.diagnostics?.stats()
+                if (stats != null && (stats.missingTextureIds.isNotEmpty() || stats.missingTextureIdsTruncated)) {
+                    console?.onWgpuUploadReceipt(stats.missingTextureIds, stats.missingTextureIdsTruncated)
+                }
+            }
         }
 
         /** 每 5 秒一条性能读数：区分「重复帧空转」「CPU 准备慢」「GPU/上屏慢」。 */
@@ -419,7 +426,10 @@ class WgpuConsoleMount(
                     if (stats != null) {
                         " cpuPrepareUs=${stats.cpuPrepareUs} gpuFrameUs=${stats.gpuFrameUs}" +
                             " drawCalls=${stats.drawCalls} instances=${stats.instances}" +
-                            " glyphUploads=${stats.glyphUploads} imageBytes=${stats.imageBytes}"
+                            " glyphUploads=${stats.glyphUploads} imageBytes=${stats.imageBytes}" +
+                            " imageFallbacks=${stats.imageFallbacks}" +
+                            " rgba8=${stats.imageRgba8} etc2=${stats.imageEtc2}" +
+                            " astc=${stats.imageAstc} bc7=${stats.imageBc7}"
                     } else {
                         ""
                     },

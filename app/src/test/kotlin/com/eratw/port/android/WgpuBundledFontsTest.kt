@@ -36,18 +36,27 @@ class WgpuBundledFontsTest {
     // ---- 注册表：与桌面逐项同源 ---------------------------------------------
 
     @Test
-    fun `登记表家族名与路径与桌面一致且Saitamaar在首位`() {
+    fun `登记表与旧渲染层九族与路径一致且Sarasa在首位`() {
         val entries = WgpuBundledFonts.ENTRIES
 
         assertEquals(
-            listOf("Saitamaar", "MS Gothic", "Noto Sans SC"),
+            listOf(
+                "Sarasa Mono SC", "Unifont", "Eratw WenKai Mono", "Maple Mono CN",
+                "Eratw Xiaolai Mono", "Saitamaar", "MisakiGothic", "Fusion Pixel 12px", "Ark Pixel 12px",
+            ),
             entries.map { it.family },
         )
         assertEquals(
             listOf(
-                "fonts/eratw-aa-subset.ttf",
-                "fonts/eratw-gothic-subset.ttf",
-                "fonts/eratw-han-subset.otf",
+                "fonts/sarasa-mono-sc-subset.ttf",
+                "fonts/unifont-subset.ttf",
+                "fonts/lxgw-wenkai-mono-subset.ttf",
+                "fonts/maple-mono-cn-subset.ttf",
+                "fonts/xiaolai-mono-subset.ttf",
+                "fonts/saitamaar-subset.ttf",
+                "fonts/misaki-gothic.ttf",
+                "fonts/fusion-pixel-12px-subset.ttf",
+                "fonts/ark-pixel-12px-subset.ttf",
             ),
             entries.map { it.asset },
         )
@@ -56,7 +65,7 @@ class WgpuBundledFontsTest {
     // ---- 成功路径：顺序 / 家族名 / 字节 --------------------------------------
 
     @Test
-    fun `attach之后按登记顺序注册三款字体且字节原样进端口`() {
+    fun `attach之后按登记顺序注册九款字体且字节原样进端口`() {
         val port = FakeWgpuPort()
         val renderer = WgpuRenderer(64, 64, port)
         renderer.attach(FakeSurface)
@@ -65,16 +74,16 @@ class WgpuBundledFontsTest {
         val report = WgpuBundledFonts.register(renderer, read = { bytes }, log = noLog)
 
         assertTrue(report.ok)
-        assertEquals(3, report.registered)
+        assertEquals(WgpuBundledFonts.ENTRIES.size, report.registered)
         assertEquals(
-            listOf("Saitamaar", "MS Gothic", "Noto Sans SC"),
+            WgpuBundledFonts.ENTRIES.map { it.family },
             port.fontFamilies,
         )
-        assertEquals(listOf(200_000, 200_000, 200_000), port.fontSizes)
+        assertEquals(List(WgpuBundledFonts.ENTRIES.size) { 200_000 }, port.fontSizes)
         // 顺序证据：create 必须排在第一条 registerFont 之前（否则 font_id 恒 -1）。
-        assertTrue(port.calls.indexOf("create") < port.calls.indexOf("registerFont:Saitamaar"))
+        assertTrue(port.calls.indexOf("create") < port.calls.indexOf("registerFont:Sarasa Mono SC"))
         // font_id 原样回到报告里（诊断读数要它）。
-        assertEquals(listOf(0, 1, 2), report.entries.map { it.fontId })
+        assertEquals(WgpuBundledFonts.ENTRIES.indices.toList(), report.entries.map { it.fontId })
     }
 
     @Test
@@ -92,7 +101,7 @@ class WgpuBundledFontsTest {
 
         assertTrue(first.ok)
         assertTrue(second.ok)
-        assertEquals(6, port.calls.count { it.startsWith("registerFont:") })
+        assertEquals(WgpuBundledFonts.ENTRIES.size * 2, port.calls.count { it.startsWith("registerFont:") })
     }
 
     // ---- 失败路径：都要有人读原因 -------------------------------------------
@@ -116,16 +125,17 @@ class WgpuBundledFontsTest {
         val renderer = WgpuRenderer(64, 64, port)
         renderer.attach(FakeSurface)
 
+        val missingAsset = WgpuBundledFonts.ENTRIES.last().asset
         val report = WgpuBundledFonts.register(
             renderer,
-            read = { asset -> if (asset.endsWith("eratw-han-subset.otf")) null else ByteArray(200_000) },
+            read = { asset -> if (asset == missingAsset) null else ByteArray(200_000) },
             log = noLog,
         )
 
         assertFalse(report.ok)
-        assertEquals(2, report.registered)
-        assertEquals(listOf("Saitamaar", "MS Gothic"), port.fontFamilies)
-        assertTrue(report.failure.contains("Noto Sans SC"))
+        assertEquals(WgpuBundledFonts.ENTRIES.size - 1, report.registered)
+        assertEquals(WgpuBundledFonts.ENTRIES.dropLast(1).map { it.family }, port.fontFamilies)
+        assertTrue(report.failure.contains("Ark Pixel 12px"))
         assertTrue(report.failure.contains("assets 缺失"))
     }
 
@@ -160,10 +170,10 @@ class WgpuBundledFontsTest {
     // ---- 随包实体：文件真在、且不是 LFS 指针 --------------------------------
 
     @Test
-    fun `三款字体在app的assets里且是真实字体文件`() {
+    fun `九款字体在随包目录里且是真实字体文件`() {
         for (entry in WgpuBundledFonts.ENTRIES) {
-            val file = File(assetRoot(), entry.asset)
-            assertTrue("缺随包字体：${file.absolutePath}（APK 里就没有可注册的字节）", file.isFile)
+            val file = fontFile(entry.asset)
+            assertTrue("缺随包字体：${entry.asset}（APK 里就没有可注册的字节）", file.isFile)
             assertTrue(
                 "${entry.asset} 只有 ${file.length()} B：LFS 指针未 smudge？",
                 file.length() > WgpuBundledFonts.MIN_PLAUSIBLE_BYTES,
@@ -185,20 +195,25 @@ class WgpuBundledFontsTest {
     }
 
     /**
-     * APK assets 根（`app/src/main/assets`）。单测的 workingDir 因入口而异 ⇒ 逐级往上找；
-     * **只认 `app/src/main/assets`**（不是仓库根的 `assets/fonts`：那份是源，不是随包件，
-     * 拿源当判据会让「副本忘了同步」这条失效模式整条漏过去）。
+     * 随包字体文件：app assets 与 Kotera `:render` 资源（`render-canvas` 的 syncRenderFonts
+     * 会把后者同步进库 assets 合并入 APK；仓库里只存一份源，不重复拷贝）。
      */
-    private fun assetRoot(): File {
+    private fun fontFile(asset: String): File {
         var dir: File? = File(System.getProperty("user.dir")).absoluteFile
         while (dir != null) {
-            val nested = File(dir, "app/src/main/assets")
-            if (nested.isDirectory) return nested
-            val moduleLocal = File(dir, "src/main/assets")
-            if (moduleLocal.isDirectory) return moduleLocal
+            for (rel in listOf(
+                "app/src/main/assets",
+                "src/main/assets",
+                "Kotera/render/src/main/resources",
+                "render/src/jvmMain/resources",
+                "src/jvmMain/resources",
+            )) {
+                val candidate = File(File(dir, rel), asset)
+                if (candidate.isFile) return candidate
+            }
             dir = dir.parentFile
         }
-        return File("src/main/assets").absoluteFile
+        return File("src/main/assets/$asset").absoluteFile
     }
 
     private object FakeSurface : WgpuSurface

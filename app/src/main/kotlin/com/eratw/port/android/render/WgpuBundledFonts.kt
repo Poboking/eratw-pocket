@@ -44,13 +44,22 @@ object WgpuBundledFonts {
     internal const val MIN_PLAUSIBLE_BYTES: Int = 64 * 1024
 
     /**
-     * 登记表（顺序即注册顺序）：`Saitamaar` 在首位是因为 Rust 把**第一个成功注册**的族当
-     * `default_font`，而缺省族必须是能画字符画的那一款（桌面同序，见 `registerBundledFonts`）。
+     * 登记表（顺序即注册顺序，与旧渲染层 [com.eratw.port.render.font.BundledFontFamilies] 九族对齐）：
+     * `Sarasa Mono SC` 在首位是因为 Rust 把第一个成功注册的族当 `default_font`，旧渲染层缺省族也是
+     * Sarasa；`Unifont` 紧随其后，让 cosmic-text 缺字回退先落到全码位兜底再问其它展示族，
+     * 等价于旧 `GlyphFallback.chainFor` 的「请求族 → Sarasa → Unifont」。
+     * 路径是 `render/src/jvmMain/resources/fonts` 的 9 个随包子集（`:render-canvas` 同步进 assets）。
      */
     val ENTRIES: List<WgpuBundledFont> = listOf(
-        WgpuBundledFont("Saitamaar", "fonts/eratw-aa-subset.ttf"),
-        WgpuBundledFont("MS Gothic", "fonts/eratw-gothic-subset.ttf"),
-        WgpuBundledFont("Noto Sans SC", "fonts/eratw-han-subset.otf"),
+        WgpuBundledFont("Sarasa Mono SC", "fonts/sarasa-mono-sc-subset.ttf"),
+        WgpuBundledFont("Unifont", "fonts/unifont-subset.ttf"),
+        WgpuBundledFont("Eratw WenKai Mono", "fonts/lxgw-wenkai-mono-subset.ttf"),
+        WgpuBundledFont("Maple Mono CN", "fonts/maple-mono-cn-subset.ttf"),
+        WgpuBundledFont("Eratw Xiaolai Mono", "fonts/xiaolai-mono-subset.ttf"),
+        WgpuBundledFont("Saitamaar", "fonts/saitamaar-subset.ttf"),
+        WgpuBundledFont("MisakiGothic", "fonts/misaki-gothic.ttf"),
+        WgpuBundledFont("Fusion Pixel 12px", "fonts/fusion-pixel-12px-subset.ttf"),
+        WgpuBundledFont("Ark Pixel 12px", "fonts/ark-pixel-12px-subset.ttf"),
     )
 
     /**
