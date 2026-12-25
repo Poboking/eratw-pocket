@@ -80,10 +80,12 @@ class MarketPublishCopyShapeTest {
         "problemNoFiles" to MarketPublishCopy::problemNoFiles,
         "problemDuplicateFile" to MarketPublishCopy::problemDuplicateFile,
         "problemPathInvalid" to MarketPublishCopy::problemPathInvalid,
+        "problemModPackShape" to MarketPublishCopy::problemModPackShape,
         "problemTotalTooBig" to MarketPublishCopy::problemTotalTooBig,
         "problemZipTooBig" to MarketPublishCopy::problemZipTooBig,
         "problemBusy" to MarketPublishCopy::problemBusy,
         "problemEndpointInvalid" to MarketPublishCopy::problemEndpointInvalid,
+        "problemEndpointInsecure" to MarketPublishCopy::problemEndpointInsecure,
         "problemNetwork" to MarketPublishCopy::problemNetwork,
         "problemServer" to MarketPublishCopy::problemServer,
         "problemReceipt" to MarketPublishCopy::problemReceipt,
@@ -109,8 +111,9 @@ class MarketPublishCopyShapeTest {
         // 2026-12-04 PUBLISH-READ：+readingFiles（选完文件的读取期），72→73、71→72。
         // 2026-12-05 PUBLISH-POLISH：+kindKojoLabel / defaultLicense / summaryCountFormat / hintSummary，
         // 73→77、72→76（口上包中文标签、许可默认值、简介 500 字计数与占位）。
-        CopyShapeGate.assertKeyCount("MarketPublishCopy", copies, keys, expectedPerCopy = 78)
-        assertEquals("键清单要覆盖全部文案（76 条）", 76, keys.size)
+        // 2026-12-26：+problemModPackShape / problemEndpointInsecure，77→79、76→78。
+        CopyShapeGate.assertKeyCount("MarketPublishCopy", copies, keys, expectedPerCopy = 79)
+        assertEquals("键清单要覆盖全部文案（78 条）", 78, keys.size)
     }
 
     @Test

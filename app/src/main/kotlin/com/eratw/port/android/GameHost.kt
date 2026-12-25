@@ -5,6 +5,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.os.Debug
+import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
@@ -736,6 +737,40 @@ class GameHost(
     private val pauseLock = Any()
     private var backgroundPauseIntent = false
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val backgroundFreezeRunnable = Runnable {
+        // 30 秒内回前台则已被 removeCallbacks 摘除；真在后台满 30s 才冻结脚本安全点。
+        setBackgroundPaused(true)
+    }
+
+    /**
+     * 进程级前后台订阅：只有应用真的退到后台（设置页覆盖不算）才做 notVisible 档内存自检与
+     * 30s 延迟冻结；回前台摘回调并解冻。宿主随 SessionVault 跨壳存活，监听生命周期也跟着
+     * 宿主实例走 —— [close] 时认主摘除，不残留已关闭宿主。
+     */
+    private val processForegroundListener = object : ProcessForeground.Listener {
+        override fun onForeground() {
+            mainHandler.removeCallbacks(backgroundFreezeRunnable)
+            setBackgroundPaused(false)
+        }
+
+        override fun onBackground() {
+            if (closed) return
+            runCatching {
+                EratwStrictMode.allowUiDiskIo(StrictModeGuard.WHERE_TRIM_TRAIL) {
+                    reclaimForBackgroundFootprint()
+                }
+            }.onFailure { Log.w(TAG, "进程退后台内存自检失败（不影响游戏）", it) }
+            mainHandler.removeCallbacks(backgroundFreezeRunnable)
+            mainHandler.postDelayed(backgroundFreezeRunnable, BACKGROUND_FREEZE_DELAY_MS)
+        }
+    }
+
+    init {
+        ProcessForeground.addListener(processForegroundListener)
+    }
+
     private val loopClockLock = Any()
     private var loopClockBackgroundSinceMs = -1L
     private var loopClockBackgroundTotalMs = 0L
@@ -760,7 +795,7 @@ class GameHost(
         viewProvider = { view },
         onVmThread = { onVmThread() },
         onMainThread = { isMainThread() },
-        isBackground = { activityPaused || backgroundPauseIntent },
+        isBackground = { !ProcessForeground.isForeground },
         currentAux = { currentAux() },
         graphicsFrames = { graphicsWiring?.frames },
         heartbeat = { heartbeat },
@@ -3122,9 +3157,14 @@ class GameHost(
         )
     }
 
-    fun submitCbgButtonValue(value: Long) {
+    fun submitCbgButtonValue(
+        value: Long,
+        clientX: Int = 0,
+        clientYFromTop: Int = 0,
+        clientHeightPx: Int = 0,
+    ) {
         synchronized(pendingLock) {
-            session?.inputSink?.submitCbgButtonValue(value)
+            session?.inputSink?.submitCbgButtonValue(value, clientX, clientYFromTop, clientHeightPx)
         }
         // Cbg 按钮点击同属玩家真实点击。
         modRuntimeSession?.hostSeams?.interactionWire?.notePlayerInput(
@@ -3840,6 +3880,8 @@ class GameHost(
             closed = true
             backgroundPauseIntent = false
         }
+        ProcessForeground.removeListener(processForegroundListener)
+        mainHandler.removeCallbacks(backgroundFreezeRunnable)
         // 宿主 UI 闸先于 interrupt 收口：VM 若正停在 ANDROID_UI 上，唤醒成 CLOSED 比被
         // interrupt 打断更干净（后者会经异常静默吃掉一条语句）。
         runCatching { nativeUiGate.close() }
@@ -4486,6 +4528,8 @@ class GameHost(
 
         private const val META_THREAD_NAME = "eratw-meta"
         private const val SESSION_HANDOFF_WAIT_MS = 15_000L
+        /** 进程真正退后台后延迟多久冻结脚本（设置页覆盖不算退后台）。 */
+        private const val BACKGROUND_FREEZE_DELAY_MS = 30_000L
         private const val TAG = "GameHost"
         private const val STAMP_ECHO_LIMIT = 400
 

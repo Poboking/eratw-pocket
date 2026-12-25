@@ -137,7 +137,10 @@ class ModHotChangeWiringTest {
         assertTrue("市场启用必须入队热追加", settings.contains("ModHotChangeRequests.Request.Add"))
         assertTrue("市场更新必须入队热换版本", settings.contains("ModHotChangeRequests.Request.Update"))
         assertTrue("市场卸载联动后必须入队热摘除", settings.contains("ModHotChangeRequests.Request.Remove"))
-        assertTrue("只在联动真删掉产物（Cleaned）时才热摘", settings.contains("BridgeSyncOutcome.Cleaned"))
+        assertTrue(
+            "只在联动真删掉产物（Cleaned）时才热摘（经 marketUninstallEffect 归一）",
+            settings.contains("marketUninstallEffect(rec.kind, hotPackageId, syncOutcome)"),
+        )
     }
 
     @Test

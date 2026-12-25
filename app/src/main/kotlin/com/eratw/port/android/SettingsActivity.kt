@@ -152,6 +152,7 @@ import com.eratw.port.core.config.ConfigGroup
 import com.eratw.port.core.config.ConfigKey
 import com.eratw.port.core.config.ConfigStore
 import com.eratw.port.core.config.ConfigValue
+import com.eratw.port.core.config.EmueraConfigWriter
 import com.eratw.port.core.config.SettingsConstraint
 import com.eratw.port.core.config.SettingsEntry
 import com.eratw.port.core.config.SettingsGroupView
@@ -238,6 +239,8 @@ import com.eratw.port.android.market.MarketUpdateChain
 import com.eratw.port.android.market.MarketVerifierImpl
 import com.eratw.port.android.market.MarketViewModel
 import com.eratw.port.android.market.MarketViewModel.MarketUiEvent
+import com.eratw.port.android.market.MarketUninstallEffect
+import com.eratw.port.android.market.marketUninstallEffect
 import com.eratw.port.android.market.UninstallOutcome
 import com.eratw.port.android.market.WorkshopPage
 import com.eratw.port.android.market.WorkshopPublishHost
@@ -2826,9 +2829,14 @@ class SettingsActivity : ComponentActivity() {
             } else {
                 null
             }
-            // 口上包产物真被删掉（Cleaned）⇒ 请运行中的会话在下一个页边界按剩余盘面热摘除。
-            if (syncOutcome is BridgeSyncOutcome.Cleaned && hotPackageId != null) {
-                ModHotChangeRequests.submit(ModHotChangeRequests.Request.Remove(hotPackageId))
+            // 产物真被删掉（Cleaned）：口上包有 packageId 走热摘除；非口上包（如 mod-pack）或缺 id
+            // 时旧代码仍驻留运行中会话，必须补置「重开生效」标记（与启用路径的重开口径对称）。
+            when (marketUninstallEffect(rec.kind, hotPackageId, syncOutcome)) {
+                MarketUninstallEffect.HOT_REMOVE -> hotPackageId?.let { pid ->
+                    ModHotChangeRequests.submit(ModHotChangeRequests.Request.Remove(pid))
+                }
+                MarketUninstallEffect.RESTART_PENDING -> runOnUiThread { UiPrefs.setModRestartPending(this) }
+                MarketUninstallEffect.NONE -> Unit
             }
             val syncNote = syncOutcome?.let { uninstallSyncNoteOf(it, copy) }
             val note = buildString {
@@ -3843,29 +3851,21 @@ class SettingsActivity : ComponentActivity() {
         }.start()
     }
 
-    /** 读 `files/eratw-run` 的两份文件，拼成诊断文本并落盘；任何一步失败都返回 null。 */
+    /**
+     * 拼运行诊断文本并落盘：本趟轨迹读当前进程内存环（最新、不受磁盘节流影响），前台位读
+     * [ProcessForeground] 内存真值（停在设置页时它也是 true，不再因 MainActivity.onStop 误写）；
+     * 「上一轮」读上一局自己的 run 目录与已落盘的 `verdict.txt` 判词。
+     */
     private fun writeDiagnosticsReport(): File? {
-        val run = File(filesDir, "eratw-run")
-        val state = runCatching { File(run, RunTrail.STATE_FILE).readText() }.getOrNull()
-        val trail = runCatching { File(run, RunTrail.TRAIL_FILE).readLines() }
-            .getOrDefault(emptyList())
-            .filter { it.isNotBlank() }
-        // 上一轮（真正崩掉的那一局）：冷启时归档下来的三份副本。
-        // 没有这一节，玩家「崩了之后再导出」拿到的永远是崩溃后新进程的轨迹（见 PreviousRun）。
-        val previous = PreviousRun(
-            state = runCatching { File(run, RunTrail.PREV_STATE_FILE).readText() }.getOrNull(),
-            trail = runCatching { File(run, RunTrail.PREV_TRAIL_FILE).readLines() }
-                .getOrDefault(emptyList())
-                .filter { it.isNotBlank() },
-            stage = runCatching { File(run, RunTrail.PREV_STAGE_FILE).readText() }.getOrNull(),
-        )
+        val trail = RunWatch.trailLines()
+        val previous = RunRuntime.previousRunForDiagnostics(this)
         val now = LocalDateTime.now()
         val report = RunDiagnostics.reportText(
-            state = state,
             trail = trail,
             headerLines = ErrorReportCollector.headerLines(this),
             buildStamp = BuildConfig.eratwBuildStamp,
             generatedAtText = now.format(DIAG_TIME),
+            foreground = ProcessForeground.isForeground,
             previous = previous,
         )
         val dir = ErrorReportCollector.reportDir(this)
@@ -3986,7 +3986,7 @@ class SettingsActivity : ComponentActivity() {
  * ## 接线（已落地，上游形态）
  * `GameSession.configStore` 是 public val（`GameSession.kt:277`，init 装配期一次写死 `:301`）；
  * `GameHost` 侧取用口 = `liveConfigStore()`（读 @Volatile 的 `session`），壳侧接线在
- * **MainActivity 生命周期两端**：装载页就绪处 `HotConfigChannel.install(this) { host?.liveConfigStore() }`、
+ * **MainActivity 生命周期两端**：装载页就绪处 `HotConfigChannel.install(this, { host?.liveConfigStore() })`、
  * 销毁清场处 `HotConfigChannel.uninstall(this)`（认主：旧壳无权撬新壳的接线）——
  * 两者都跑在 UI 线程上，与设置页保存的 [push] 天然互斥，不会推给一个正在拆的会话。
  * 不接也不崩：push 空表，热更键退化为「写盘 + 下次进入游戏生效」。
@@ -4007,6 +4007,10 @@ object HotConfigChannel {
     @Volatile
     private var liveStore: (() -> ConfigStore?)? = null
 
+    /** 热更落地后把「大写英文标签 → 文件写出文本值」推给运行内核的观察者（未接线为 null）。 */
+    @Volatile
+    private var appliedListener: ((List<Pair<String, String>>) -> Unit)? = null
+
     /**
      * 当前接线的宿主身份（与 [liveStore] 同生同灭）：闭包读的是宿主的活字段，必然捕获
      * 装它的壳（fix-staticpin 阶段一实测：捕获槽反射可见、接通期间 WeakReference 收不回），
@@ -4022,9 +4026,14 @@ object HotConfigChannel {
      * 壳接线：以 [owner]（装这条接线的宿主）为身份装上 [provider]。
      * 重复 install 以最后一次为准（新一局装载完成点覆盖旧接线，幂等）。
      */
-    fun install(owner: Any, provider: (() -> ConfigStore?)?) {
+    fun install(
+        owner: Any,
+        provider: (() -> ConfigStore?)?,
+        onApplied: ((List<Pair<String, String>>) -> Unit)? = null,
+    ) {
         wiredOwner = owner
         liveStore = provider
+        appliedListener = onApplied
     }
 
     /**
@@ -4036,6 +4045,7 @@ object HotConfigChannel {
         if (wiredOwner === owner) {
             wiredOwner = null
             liveStore = null
+            appliedListener = null
         }
     }
 
@@ -4049,7 +4059,22 @@ object HotConfigChannel {
      */
     fun push(model: SettingsModel): List<ConfigKey> {
         val target = liveStore?.invoke() ?: return emptyList()
-        return model.pushHotInto(target)
+        val applied = model.pushHotInto(target)
+        val cb = appliedListener
+        if (applied.isNotEmpty() && cb != null) {
+            cb(applied.mapNotNull { hotPairOrNull(model, it) })
+        }
+        return applied
+    }
+
+    private fun hotPairOrNull(model: SettingsModel, key: ConfigKey): Pair<String, String>? {
+        val item = runCatching { model.store.itemOf(key) }.getOrNull()
+        val value = item?.value
+        return if (value == null || value is ConfigValue.LongList) {
+            null
+        } else {
+            item.spec.enLabel.uppercase(java.util.Locale.ROOT) to EmueraConfigWriter.valueToString(item)
+        }
     }
 }
 

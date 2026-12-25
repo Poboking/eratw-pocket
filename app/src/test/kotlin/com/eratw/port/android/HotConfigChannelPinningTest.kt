@@ -49,7 +49,7 @@ class HotConfigChannelPinningTest {
         var host: FakeHost? = null
 
         fun wire() {
-            HotConfigChannel.install(this) { host?.liveConfigStore() }
+            HotConfigChannel.install(this, { host?.liveConfigStore() })
         }
 
         fun providerShape(): () -> ConfigStore? = { host?.liveConfigStore() }

@@ -110,6 +110,7 @@ data class MarketPublishCopy(
     val problemNoFiles: String,
     val problemDuplicateFile: String,
     val problemPathInvalid: String,
+    val problemModPackShape: String,
     val problemTotalTooBig: String,
     val problemZipTooBig: String,
     val problemBusy: String,
@@ -212,6 +213,8 @@ data class MarketPublishCopy(
             problemNoFiles = "还没有选择文件：至少要选一个文件",
             problemDuplicateFile = "同一个文件选了两次：{0}",
             problemPathInvalid = "文件路径不合规：{0}",
+            problemModPackShape = "mod-pack（成品包）要求文件根目录有同名 .manifest 和 .erbm 两个文件，" +
+                "且不含 .ERB/.ERH 源码。源码补丁请把包类型改为 kojo-pack。",
             problemTotalTooBig = "文件解压后的总大小为 {0}，超过上限 {1}。请拆分成多个包发布。",
             problemZipTooBig = "发布文件超过单次上传大小限制。请拆分成多个包，或删除不必要的大文件。",
             problemBusy = "上一次上传尚未结束，请等待完成后再试。",
@@ -301,6 +304,8 @@ data class MarketPublishCopy(
             problemNoFiles = "No files selected: pick at least one file",
             problemDuplicateFile = "The same file was picked twice: {0}",
             problemPathInvalid = "File path is not allowed: {0}",
+            problemModPackShape = "mod-pack requires a root-level .manifest and .erbm pair with the same name " +
+                "and no .ERB/.ERH sources. Choose kojo-pack for source patches.",
             problemTotalTooBig = "Unpacked total {0} exceeds the limit {1}; split into several packs",
             problemZipTooBig = "Packed size exceeds the upload limit: split into several packs or drop large assets",
             problemBusy = "The previous upload is still running; please wait",
@@ -389,6 +394,8 @@ data class MarketPublishCopy(
             problemNoFiles = "ファイルが未選択です：少なくとも 1 つ選んでください",
             problemDuplicateFile = "同じファイルが 2 回選ばれています：{0}",
             problemPathInvalid = "ファイルパスが不正：{0}",
+            problemModPackShape = "mod-pack（成品パッケージ）はルートに同名の .manifest と .erbm の2ファイルが必要で、" +
+                ".ERB/.ERH ソースを含めません。ソース配布は kojo-pack を選んでください。",
             problemTotalTooBig = "展開後合計 {0} は上限 {1} を超えます。複数のパックに分けてください",
             problemZipTooBig = "パック後のサイズがアップロード上限を超えました：分割するか大きな素材を外してください",
             problemBusy = "前の送信がまだ終わっていません。お待ちください",

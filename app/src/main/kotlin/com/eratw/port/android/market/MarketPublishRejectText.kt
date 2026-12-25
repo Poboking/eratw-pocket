@@ -46,6 +46,7 @@ internal fun problemText(
         problem.args.getOrElse(0) { "" },
         problem.args.getOrElse(1) { "" },
     )
+    MarketPackBuilder.DraftProblem.Reason.MOD_PACK_SHAPE -> copy.problemModPackShape
 }
 
 /** 失败回执的拒因码 → 当前语言人话（纯函数）。[code] 为 null 或不在映射内回退 [fallback]。 */

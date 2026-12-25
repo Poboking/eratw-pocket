@@ -319,22 +319,20 @@ class MarketGameBridgeTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `判据4 更新重导 旧三件套被删新三件套在场台账改指新包`() {
+    fun `判据4 同包换文件集重导 身份稳定台账升级`() {
         val bridge = newBridge()
         val v1 = installPack("kojo-pack", "demo", "1.0.0", listOf("KOJO.ERB" to utf8(patchSource)))
         val first = okOrThrow(bridge.importInstalled(v1, true))
         val idA = first.packageId
         assertTrue(File(rt2Dir(), idA + ModPackageInventory.MODULE_EXTENSION).isFile)
 
-        // 换版本 + 换文件集（KOJO.ERB → KOJO_V2.ERB）⇒ 派生 packageId 必变。
+        // 换版本 + 换文件集（KOJO.ERB → KOJO_V2.ERB）：纯 ERB 源包以市场 pack.id 为稳定身份，
+        // 改源文件名重导仍落回同一磁盘身份，不产生孤儿旧包。
         val v2 = installPack("kojo-pack", "demo", "1.1.0", listOf("KOJO_V2.ERB" to utf8(patchSourceV2)))
         val second = okOrThrow(bridge.importInstalled(v2, true))
         val idB = second.packageId
-        assertTrue("文件集变了 ⇒ 派生身份必须变（$idA vs $idB）", idA != idB)
+        assertEquals("同 pack 换文件集 ⇒ 身份必须稳定（$idA vs $idB）", idA, idB)
 
-        for (name in containerTrio(idA)) {
-            assertFalse("旧三件套必须被删：$name", File(rt2Dir(), name).exists())
-        }
         for (name in containerTrio(idB)) {
             assertTrue("新三件套在场：$name", File(rt2Dir(), name).isFile)
         }

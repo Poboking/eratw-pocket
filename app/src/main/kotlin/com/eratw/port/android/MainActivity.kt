@@ -124,9 +124,9 @@ import kotlin.math.floor
  *   （`pumping` 翻 true 后 removeCallbacks + post：Choreographer 已排的帧回调摘不掉，
  *   只能靠 `pumping` 让它进来即退，否则 onPause 后循环停不掉、onResume 还会叠出第二条）。
  * - 设置页是**不透明的全屏 Activity**（2026-11-14 起，因果全链见 manifest 的 SettingsActivity
- *   节点）：它盖上来时本 Activity 正常走 pause → stop，`onStop` 的 30 秒后台冻结与
- *   RunWatch 的 background 落盘按「真的不可见」发生，与 [backgroundPauseRunnable] /
- *   [onStop] 的既有注释同口径。设置页因此拥有自己的方向域，玩家竖着拿手机就转竖屏，
+ *   节点）：它盖上来时本 Activity 正常走 pause → stop；进程级 30 秒后台冻结与后台内存自检由
+ *   ProcessForeground 按「所有本应用界面真的都不可见」统一触发（不随本 Activity 的 onStop 发生）。
+ *   设置页因此拥有自己的方向域，玩家竖着拿手机就转竖屏，
  *   与游戏屏在 onCreate 写下的横屏/竖屏锁互不干扰。
  * - 本 Activity 在设置页盖着期间被系统销毁（「不保留活动」/ OEM 清理）**不再等于丢进度**：
  *   `onDestroy` 以 `isFinishing` 分水岭只冻结不 close，VM 会话留在 [SessionVault] 的
@@ -526,6 +526,36 @@ class MainActivity : ComponentActivity() {
             runCatching {
                 StallSceneLog.write(File(applicationContext.filesDir, StallSceneLog.DIR_NAME), scene)
             }
+            // DAY4-FREEZE（2026-12-02 独立轨道）：把「同一时刻的一页纸」落成独立报告 ——
+            // 时间轴 / 两条栈 / 解码七列 / 内存 / GC / 全线程。只写文件、不参与任何判式，
+            // 采集全部 runCatching（取证不许拖累哨兵线程）。
+            runCatching {
+                val runtime = Runtime.getRuntime()
+                val heapUsedMib = (runtime.totalMemory() - runtime.freeMemory()) / FreezeReport.MIB
+                val heapMaxMib = runtime.maxMemory() / FreezeReport.MIB
+                val text = FreezeReport.render(
+                    wallClockMs = System.currentTimeMillis(),
+                    atMs = scene.atMs,
+                    uiAgeMs = scene.uiAgeMs,
+                    sections = FreezeReport.Sections(
+                        timeline = listOf("phase=$phase day=? turn=?"),
+                        mainThread = scene.uiFrames,
+                        vm = scene.vmFrames,
+                        decode = FreezeProbe.decodeLines {
+                            runCatching {
+                                val frames = host?.graphicsWiring?.frames
+                                val slot = frames?.decodeSlotReadout()
+                                "queue=${slot?.first} inflight=${slot?.second} dropped=${slot?.third} " +
+                                    frames?.lifecycleReadout()
+                            }.getOrNull()
+                        },
+                        memory = listOf("heap ${heapUsedMib}/${heapMaxMib}MiB " + PssSampler.describe()),
+                        gc = FreezeProbe.gcLines(),
+                        threads = FreezeProbe.threadLines(),
+                    ),
+                )
+                FreezeReport.write(File(applicationContext.filesDir, FreezeReport.DIR_NAME), text)
+            }
         },
     )
 
@@ -859,19 +889,6 @@ class MainActivity : ComponentActivity() {
     internal fun stallSceneLines(): List<String> = runCatching { stallSentinel.sceneLines() }
         .getOrDefault(emptyList())
 
-    /**
-     * 切后台 30 秒后才冻结脚本（[GameHost.setBackgroundPaused]）。
-     *
-     * 设置页盖在游戏上、下拉通知栏、切一下别的应用都会走 `onStop`；立即暂停会把
-     * 「改个设置再回来」变成「游戏冻了几秒」。真后台（锁屏/切走不回来）才冻结。
-     * 只调这一个口：暂停动作本身在 [GameHost] 里转给会话，Activity 不直接碰 VM。
-     */
-    private val backgroundPauseRunnable = Runnable {
-        // 这一发跑在屏幕已经不可见之后：抛出去就是「切后台被杀」，玩家回来发现应用没了，
-        // 而且现场一点线索都没有（正是那一类「静默死」的形态）。冻结失败最多是多跑一会儿脚本。
-        uiStage("后台冻结") { host?.setBackgroundPaused(true) }
-    }
-
     // ------------------------------------------------------------------
     // C6 启动兜底横幅（wave/eng-crash）
     // ------------------------------------------------------------------
@@ -1017,28 +1034,10 @@ class MainActivity : ComponentActivity() {
         // [stallSceneOwner] 身份闸 + onDestroy 的认主摘除，不是「用了 provider」这个写法）。
         stallSceneOwner = this
         stallSceneProvider = { stallSentinel.sceneLines() }
-        // 静默死亡采集（2026-10-30 玩家反馈「死机了」「这次没有报错，直接闪退了」）：
-        // 第一件事读上一轮的收尾标记，脏的就在开工前补一份「上次异常退出」报告走既有上报链，
-        // 然后写下本进程的 `running`。放在崩溃兜底之后：万一补报告这半截自己出事，
-        // 也有崩溃兜底接着落一份，不会把启动挡死。
-        //
-        // 这一段是**纯记账**：存储满 / 只读 / 文件被外部删掉都会让它抛，而那时游戏本身
-        // 完全能跑。所以整段兜住 —— 「采样挂了」不该升级成「启动失败」。
-        //
-        // UI 线程磁盘 IO 的裁定（obs-uiio 车道）：**甲**（进豁免表）。跑在第一帧之前 ⇒ 没有在飞的帧可拖；
-        // 而它必须在装载开始前读完上一轮的 state.txt / trail.txt 并把脏退出补报落到盘上，
-        // 挪到后台线程就是把下一行 consumeDirtyExitReportFile 的成立条件改成竞态（那张卡会随机不弹）。
-        runCatching {
-            EratwStrictMode.allowUiDiskIo(StrictModeGuard.WHERE_COLD_START) {
-                RunWatch.beginProcess(applicationContext)
-            }
-        }.onSuccess { dirtyExit ->
-            // R3：上一轮是否脏退出进事件链（记账失败时不留这条 —— 那时真假未知）。
-            EventJournal.record("dirty_exit", mapOf("state" to if (dirtyExit) "dirty" else "clean"))
-        }.onFailure { Log.w(TAG, "启动：进程状态记账失败（游戏照常启动）", it) }
-        // 脏退出补报落出的报告交给壳层（冷启后弹「复制 / 分享报告」卡）：自动上报在大陆
-        // 网络经常送不出去，这份文件是玩家唯一送得出去的东西，不能只躺在私有目录里。
-        runCatching { RunWatch.consumeDirtyExitReportFile() }
+        // 死后归因与补报已在 EratwApplication.onCreate（RunRuntime.begin）完成 —— 同进程只走
+        // 那一次（Activity 第二趟 onCreate、从设置页恢复、配置重建都不会重复归因或覆盖上一局现场）。
+        // 这里只取走 RunRuntime 同步备好的报告文件交给壳层弹「复制 / 分享报告」卡。
+        runCatching { RunRuntime.consumeExitNoticeFile() }
             .getOrNull()
             ?.let { shell.pendingDirtyExitReport = it }
         // C6 启动兜底横幅（wave/eng-crash）：上一次崩溃处理器写下的「上次崩溃摘要」。
@@ -1329,7 +1328,7 @@ class MainActivity : ComponentActivity() {
                 // 且已登记的后台存档检查点永远到不了 VM 安全点（当日自动存档因此不见）。
                 // 与 onStart 的放行同幂等口径；双壳交接窗口的迟到冻结由 onDestroy 的认主挡住。
                 uiStage("接回会话解冻") { revived.setBackgroundPaused(false) }
-                HotConfigChannel.install(this) { host?.liveConfigStore() }
+                HotConfigChannel.install(this, { host?.liveConfigStore() })
                 // 认主装挂：口径同交接点（接回实例成为通道的当前归属）。
                 ModImportSessionChannel.install(this) { host?.debugSession() }
                 // 设置页也要能读 Mod UI 浮层：同一条认主通道，读回活会话的不可变快照。
@@ -1944,48 +1943,20 @@ class MainActivity : ComponentActivity() {
      */
     override fun onStart() {
         super.onStart()
-        // 回前台 = 重新认领成 running：否则「切后台 → 回来 → 在屏前死掉」会被下一次冷启
-        // 误当成后台回收，那一类死就再也采不到（漏报）。
-        // UI 线程磁盘 IO 的裁定（obs-uiio 车道）：**甲**（与 onStop / onDestroy / 结束应用同用
-        // 「生命周期状态落盘」这一条）。state.txt 是一行状态机，四种死法全靠这几发落盘的先后；
-        // 异步 handoff 要么丢行、要么让 background 与 running 抢同一份文件。
-        runCatching {
-            EratwStrictMode.allowUiDiskIo(StrictModeGuard.WHERE_LIFECYCLE_STATE) {
-                RunWatch.markForeground(applicationContext)
-            }
-        }
-        consoleView.removeCallbacks(backgroundPauseRunnable)
+        // 本类 onStart 不做任何状态落盘；GameHost 自身也订阅进程级 [ProcessForeground]，
+        // 真退后台后的解冻由它统一收口，这里补一发幂等放行（接回路径另有显式解冻）。
         uiStage("回前台放行会话") { host?.setBackgroundPaused(false) }
     }
 
     /**
-     * 切后台：**30 秒后**才暂停（理由见 [backgroundPauseRunnable]）。
+     * Activity 离开可见态：只调 `super`。
      *
-     * 不在这里直接暂停：设置页短暂覆盖、通知栏下拉也会走到这里，立即冻结会让玩家
-     * 回来时看到「游戏卡了一下」。回前台由 [onStart] 摘回调，销毁由 [onDestroy] 摘。
+     * 真正的「进程退后台」（全部本应用 Activity 均不可见、不含设置页覆盖）由
+     * [AppForegroundGate] → [ProcessForeground] 分发，`GameHost` 订阅后统一做进程总量
+     * 自检（`reclaimForBackgroundFootprint`）与 30s 延迟冻结，并在回前台时摘除解冻。
+     * 挂在本类的 onStop 上会让设置页盖住游戏也触发后台回收/冻结（设置页停 30s 就冻 VM 的旧病）。
      */
     override fun onStop() {
-        // 界面已不可见 ⇒ 记成 `background`：从这里往后系统怎么回收（lmkd / OEM 清理 /
-        // 玩家划掉最近任务）都是正常管控，下一次冷启不再弹「上次异常退出」。
-        // 2026-10-30 装机复看：vivo 真机的退出记录全是后台发出的 FORCE STOP ⇒ 旧口径下
-        // 状态永远停在 `running`，玩家每次打开都看见一次那张卡。
-        // 配置变更（旋转/字号重建）不写：那一跳紧接着就是同进程的新实例，写 `background`
-        // 只会把「新实例已在前台」的状态又改回后台。
-        if (!isChangingConfigurations) {
-            // 裁定同 onStart（「生命周期状态落盘」，甲）：这一发从落下起，系统再怎么回收都只算正常管控；
-            // 晚一步就可能来不及落 —— 玩家每次打开都看见一次「上次异常退出」的那张卡就是这么来的。
-            runCatching {
-                EratwStrictMode.allowUiDiskIo(StrictModeGuard.WHERE_LIFECYCLE_STATE) {
-                    RunWatch.markBackground(applicationContext)
-                    // OOM-C 波：切后台按 MemoryLimiter 的 notVisible 档自检一次进程总量。
-                    // 旧形状这一相位没有任何自救（回合边界只在前台跑，后台等系统 trim，
-                    // ROM 不发就直接无栈杀）；PSS 与设备档位表都是 IO，正好放进既有豁免窗口。
-                    // 未贴线时零动作，host 还没装配（首启解包）时静默跳过。
-                    host?.reclaimForBackgroundFootprint()
-                }
-            }
-        }
-        consoleView.postDelayed(backgroundPauseRunnable, BACKGROUND_PAUSE_DELAY_MS)
         super.onStop()
     }
 
@@ -2181,18 +2152,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         destroyed = true
-        // 走到了已知收尾点 ⇒ 本进程的死因不再是「无人认领」。放在最前面：下面任何一步
-        // （close 打断线程、DevToolsHost.stop 的 join）出事，都不该让下一次冷启动误报一次
-        // 「上次异常退出」。
-        // UI 线程磁盘 IO 的裁定：**甲**（与 onStart / onStop / 结束应用同用「生命周期状态落盘」那一条）：
-        // 这一发落在盘上才算「死因有人认领」，异步 handoff 会连这一行一起丢。
+        // 注意：**不写任何「进程收尾/正常退出」票据**。onDestroy 只说明 Activity 拆了（设置页覆盖后
+        // 被系统回收、旋转重建、返回键 finish 都会走到这里），进程可能继续活着并随后被 native 崩 /
+        // 系统强杀 —— 死因交下一局的 DeathClassifier 看 clean-exit / crash.claim / 系统档案。
         runCatching {
-            EratwStrictMode.allowUiDiskIo(StrictModeGuard.WHERE_LIFECYCLE_STATE) {
-                RunWatch.markStopped(applicationContext, "onDestroy")
-                // STAB-C3（EventJournal 异步化）：事件行现在走单写线程，壳销毁前把队列里剩的
-                // 尾行尽量落盘 —— 与 markStopped 同一类「必达」收尾（异步 handoff 会丢行），
-                // 所以共用这同一个豁免口与同一扇窗口。有界等待 + 抢不到锁就放弃（flushForExit
-                // 的契约），本进程绝不因这一步挂死；配置变更重建时写线程不会停，这里只是多等一次排空。
+            EratwStrictMode.allowUiDiskIo(StrictModeGuard.WHERE_EXIT_FLUSH) {
                 EventJournal.flushForExit()
             }
         }
@@ -2209,8 +2173,7 @@ class MainActivity : ComponentActivity() {
             stallSceneProvider = null
             stallSceneOwner = null
         }
-        // 先摘待触发的后台暂停，再走既有收口：销毁后绝不能再有回调去打已关闭的宿主。
-        consoleView.removeCallbacks(backgroundPauseRunnable)
+        // 先摘待触发的重绘回调，再走既有收口：销毁后绝不能再有回调去打已关闭的宿主。
         consoleView.removeCallbacks(pump)
         // 逐帧诊断环：Activity 真正销毁才摘（配置变更也会走到这里，但那一路紧接着就重建、
         // onResume 会重新挂上；清空换一段新现场的代价可接受）。不摘 = 静态边把已销毁的
@@ -2480,13 +2443,11 @@ class MainActivity : ComponentActivity() {
      * 索引只记成功，所以补发不会重发已送达的）。
      */
     private fun exitApplication() {
-        // 玩家主动离开 = 已认领的死因，别让它下一次冷启被当成「异常退出」再报一份。
-        // 裁定：**甲**（「生命周期状态落盘」），而且这一发是全套里最硬的一条 —— 它后面紧跟
-        // `Runtime.getRuntime().exit(0)`（见本方法末尾）：挪到后台线程等于这一行**必然**写不上，
-        // 于是每次玩家主动「结束应用」都会被下一次冷启动弹一张「上次异常退出」。
+        // 玩家主动离开 = 写本局 clean-exit 票据（DeathClassifier 第一优先级认它，永不误报）。
+        // 后面紧跟 Runtime.getRuntime().exit(0)：挪到后台线程等于这一行必然写不上。
         runCatching {
-            EratwStrictMode.allowUiDiskIo(StrictModeGuard.WHERE_LIFECYCLE_STATE) {
-                RunWatch.markStopped(applicationContext, "exitButton")
+            EratwStrictMode.allowUiDiskIo(StrictModeGuard.WHERE_EXIT_FLUSH) {
+                RunRuntime.markCleanExit("exitButton")
                 // STAB-C3（EventJournal 异步化）：这一发后面紧跟 `Runtime.exit(0)`，daemon 写
                 // 线程随进程一起死 —— 尾行必须在这里抢出来（口径同上：必达收尾共用既有豁免口，
                 // 有界等待、绝不挂死退出流程）。flushForExit 返回 false（写线程卡死）也只丢
@@ -2953,7 +2914,7 @@ class MainActivity : ComponentActivity() {
                 // 这里装的是**活引用**闭包（`host?.`，捕获本壳；fix-staticpin：接线带宿主身份），
                 // 所以重启/关会话后 `host` 变 null 就自动退化成「只落盘、下次进游戏生效」，
                 // 不需要在每个收尾分支重复摘除；唯一的卸载点是 onDestroy（认主，见那里）。
-                HotConfigChannel.install(this) { host?.liveConfigStore() }
+                HotConfigChannel.install(this, { host?.liveConfigStore() })
                 // 补丁导入面（R7-D1 任务①起宿主在设置页）经这条通道跨 Activity 读会话侧
                 // I7 四读数；与上面同一「活引用」口径：host 变 null 后 read 自动为空。
                 // 认主装挂（2026-11-13）：销毁清场走 uninstall(this)，双壳交接窗口下旧壳
@@ -3018,7 +2979,9 @@ class MainActivity : ComponentActivity() {
                 // 原版 `MouseDown` 在 `IsWaitingPrimitive` 时先取 `cbgButtonMap` 的颜色
                 // （`EmueraConsole.cs:1309-1337`）。与 [pickMappedColorAt] 的行内遮罩取色
                 // 是两条独立通道（值域与等待形态都不同），互不挤占。
-                consoleView.onCbgButtonValue = { value -> host?.submitCbgButtonValue(value.toLong()) }
+                consoleView.onCbgButtonValue = { value, cx, cyTop, ch ->
+                    host?.submitCbgButtonValue(value.toLong(), cx, cyTop, ch)
+                }
                 // 取色只在 INPUTMOUSEKEY 等待期发生（原版 `MouseDown` 的 `IsWaitingPrimitive`
                 // early-return，`EmueraConsole.cs:1300-1305`）；其余等待形态下 CBG 区域照常
                 // 落到文本/div 命中，不能被取色路径吞掉。
@@ -4495,12 +4458,6 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        /**
-         * 切后台后延迟多久才冻结脚本（毫秒）。设置页短暂覆盖也走 onStop，30 秒是
-         * 「短暂覆盖」与「真后台」的分界（见 [backgroundPauseRunnable]）。
-         */
-        private const val BACKGROUND_PAUSE_DELAY_MS = 30_000L
-
         /** 分片扁平语句池的设备归因开关（启动 Intent 布尔 extra；见 [flatStatementsOverride]）。 */
         private const val EXTRA_FLAT_STATEMENTS = "eratwFlatStatements"
 
@@ -4511,7 +4468,7 @@ class MainActivity : ComponentActivity() {
          * 冻结现场读数口（EP1 波 · L4）：与 CrashForensics 的 crashHostProvider 同一对身份闸口径。
          *
          * 为什么进程级还要一个口：采集器有两个入口拿不到 Activity 实例 —— 崩溃处理器（进程级
-         * 单例，只装一次）与 `RunWatch.beginProcess` 那条冷启路。实例上的
+         * 单例，只装一次）与 `RunRuntime.begin` 那条冷启路。实例上的
          * `MainActivity.stallSceneLines()` 够不到它们，而直接把哨兵做成单例又违背
          * 「禁静态可变全局」（铁律 4）。这里放的只是一个**函数引用**，可变状态全在
          * Activity 成员 [stallSentinel] 的实例字段上；槽位每次 onCreate 刷新、`onDestroy`

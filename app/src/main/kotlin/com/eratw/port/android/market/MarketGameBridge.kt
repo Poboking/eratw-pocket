@@ -10,10 +10,8 @@ import com.eratw.port.android.ModPackageInventory
 import com.eratw.port.android.ModEnablement
 import com.eratw.port.android.ModRuntimeAssembly
 import com.eratw.port.android.ModRt2WriteGate
-import com.eratw.port.android.PickedModFile
 import com.eratw.port.android.RT2_WRITE_GATE
 import com.eratw.port.modhost.ModHostLog
-import com.eratw.port.platform.storage.ModStore
 import java.io.File
 import java.io.IOException
 
@@ -46,8 +44,9 @@ private val MARKET_PACKAGE_ID_REGEX = Regex("[A-Za-z0-9][A-Za-z0-9._-]*")
  *    照 SettingsActivity `modImportController()` 的「无状态随用随建」形态（:1170-1174）：
  *    导入链每次导入现建，baseSource / ModStore 的生产装配由调用方在工厂里给，桥不持有
  *    任何导入链状态。
- * 3. **条目过滤谓词 = 直引 [ModStore.hasErbExtension] / [ModStore.hasErhExtension]**，
- *    与 ModZip.unpack 的条目筛选（ModImportController.kt:972-973 调用点）同源零复制。
+ * 3. **源态包输入 = 完整 `files/` 树折成的单个内存 zip**（[marketSourceArchiveOf]）：
+ *    含 `version`/`requires`/稳定 `packageId` 的合并 `eratw-pack.json` 与全部资源/模板条目，
+ *    交导入链既有 zip 真链，不再拆散装源旁路包元数据与身份冲突闸。
  *
  * 桥对市场 W1 文件面的引用只到市场骨架（MarketTypes.kt）的接口与数据类型，不 import
  * 任何 W1 实现类。
@@ -55,11 +54,10 @@ private val MARKET_PACKAGE_ID_REGEX = Regex("[A-Za-z0-9][A-Za-z0-9._-]*")
  * ## 流程（§0.3 + §2.4 的端态判据）
  *
  * ① 已装目录定位（[MarketContract] 派生路径，缺 = [MarketBridgeOutcome.NotFound]）→
- * ② 读 pack.json 清单（缺席 / 读不出 / 解析拒 = STORAGE 面的 [MarketBridgeOutcome.ImportFailed]）→
- * ③ 过滤 `.ERB`/`.ERH` 条目成 `List<PickedModFile>`（displayName = 剥掉 `files/` 前缀的
- * 包内相对路径，fromArchive 同 zip 条目口径；零条目 = [MarketBridgeOutcome.EmptyPack]，
- * **导入链未被触达、mods 零落盘、台账零写入**）→ ④ 调导入链（失败原样折进
- * [MarketBridgeOutcome.ImportFailed]，台账不写）→ ⑤ 成功后簿记：查台账旧 packageId，
+ * ② 读 pack.json 清单并整备完整 zip（缺席 / 读不出 / 解析拒 = STORAGE 面的
+ * [MarketBridgeOutcome.ImportFailed]；零 ERB/ERH 源 = [MarketBridgeOutcome.EmptyPack]，
+ * **导入链未被触达、mods 零落盘、台账零写入**）→ ③ 调导入链（失败原样折进
+ * [MarketBridgeOutcome.ImportFailed]，台账不写）→ ④ 成功后簿记：查台账旧 packageId，
  * 与本次不同且旧全套在场就删旧（`.sources`/`.manifest`/`.erbm` 导入产物 + `<pkg>.settings`
  * 设置侧车 + `<pkg>.assets/` 资源整树，存在才删，不碰其它包），然后写台账；相同 = 原地替换
  * （导入链同名覆盖语义），无删除动作。
@@ -129,41 +127,37 @@ class MarketGameBridge(
         return importLegacySourcePack(pack, modRuntimeEnabled)
     }
 
-    /** 旧三 kind（源态包）装进游戏：目录定位 → 清单过滤 → 真链导入 → 簿记。 */
+    /**
+     * 源态 kind（`kojo-pack` / `dict-pack` / `template-pack`）装进游戏：已装目录定位 →
+     * 完整 `files/` 树合成单内存 zip（[marketSourceArchiveOf]，含 `version`/`requires`/稳定
+     * `packageId` 元数据合并）→ 走导入链既有 zip 真链 → 簿记。
+     *
+     * 旧实现把包拆成散装 `.ERB/.ERH` 源，导致 `archiveZips` 为空（`version` 恒 `"1"`、
+     * `requires` 全丢、资源/模板面丢光）且不同市场包同名源共享 `contentId` 互相覆盖。
+     */
     private fun importLegacySourcePack(pack: InstalledPack, modRuntimeEnabled: Boolean): MarketBridgeOutcome {
-        // ① 已装目录定位：路径派生唯一真源 = MarketContract 的目录段名，不拼第二份
-        //（`<marketRoot>/packs/<kind>/<id>/<version>/`，MarketStore.dirOf 的同源派生）。
         val packDir = File(File(File(File(marketRoot, MarketContract.PACKS_DIR), pack.kind), pack.id), pack.version)
-        // ②③ 读清单 + 过滤（先过滤后调用）；目录缺席折成 NotFound 的 Stop，与清单/过滤停止同出口。
-        val phase = if (packDir.isDirectory) collectSources(packDir)
-        else SourcePhase.Stop(MarketBridgeOutcome.NotFound)
-        if (phase is SourcePhase.Stop) return phase.outcome
-        val ready = phase as SourcePhase.Ready
-
-        // ④ 真链导入：失败原样透出（编译错误带文件:行），台账不写（成功才写）。
-        // 覆盖名单由导入链按同名现推；包清单的可选收窄声明原样透传（null = 未声明）。
-        val importResult = when (
-            val outcome = controllerFactory(gameRoot)
-                .import(
-                    ready.picked,
-                    modRuntimeEnabled = modRuntimeEnabled,
-                    declaredOverrides = ready.declaredOverrides,
-                )
-        ) {
-            is ModImportOutcome.Failed -> MarketBridgeOutcome.ImportFailed(outcome)
-            // B1 取消：市场桥不提供取消令牌（[controllerFactory] 建控制器时不传 cancellation），
-            // 相位边界上根本没有会抛取消的令牌 ⇒ 本态不可达。真到了这里说明接线错了：宁可当场
-            // 炸（宿主的导入线程兜底会把它上屏为内部错误），也不许折成 ImportFailed 去骗玩家
-            // 「这个包坏了」——取消不是包的问题。
-            is ModImportOutcome.Cancelled -> error("市场桥导入不可取消：ModImportOutcome.Cancelled 不可达")
-            is ModImportOutcome.Imported -> {
-                val newPackageId = outcome.detail.patchFileName.removeSuffix(ModPackageInventory.MODULE_EXTENSION)
-                // ⑤ 簿记失败不盖成功态：返回 LedgerFailed，否则 Ok。
-                val bookProblem = recordImport(pack, newPackageId)
-                bookProblem ?: MarketBridgeOutcome.Ok(newPackageId, outcome.detail)
+        if (!packDir.isDirectory) return MarketBridgeOutcome.NotFound
+        return when (val archive = marketSourceArchiveOf(pack, packDir, verifier)) {
+            is MarketSourceArchive.Stop -> archive.outcome
+            is MarketSourceArchive.Ready -> when (
+                val outcome = controllerFactory(gameRoot)
+                    .import(
+                        listOf(archive.input),
+                        modRuntimeEnabled = modRuntimeEnabled,
+                        declaredOverrides = archive.declaredOverrides,
+                    )
+            ) {
+                is ModImportOutcome.Failed -> MarketBridgeOutcome.ImportFailed(outcome)
+                // B1 取消：市场桥不提供取消令牌，本态不可达（真到此处宁可炸也不误报包坏）。
+                is ModImportOutcome.Cancelled -> error("市场桥导入不可取消：ModImportOutcome.Cancelled 不可达")
+                is ModImportOutcome.Imported -> {
+                    val newPackageId = outcome.detail.patchFileName.removeSuffix(ModPackageInventory.MODULE_EXTENSION)
+                    val bookProblem = recordImport(pack, newPackageId)
+                    bookProblem ?: MarketBridgeOutcome.Ok(newPackageId, outcome.detail)
+                }
             }
         }
-        return importResult
     }
 
     /**
@@ -258,59 +252,25 @@ class MarketGameBridge(
      * 零删 = 产物早不在，折 Kept(GamesAbsent)；有删 = 进相位三。
      */
     private fun removeArtifacts(kind: String, id: String, record: MarketImportRecord): BridgeSyncOutcome =
-        when (val removal = deletePackageArtifacts(record.packageId, "卸载联动没做成：游戏产物三件套删除失败（可重试）")) {
-            is ArtifactRemoval.Problem -> BridgeSyncOutcome.Failed(removal.problem)
-            is ArtifactRemoval.Done ->
-                if (removal.removed == 0) {
-                    BridgeSyncOutcome.Kept(BridgeSyncOutcome.Cause.GamesAbsent)
-                } else {
-                    // 相位三：清台账。remove 失败时产物可能已删一部分 —— 台账记录在就是
-                    // 重试面，下次同包装回也照 §0.3 覆盖自愈。
-                    try {
-                        ledger.remove(kind, id)
-                        BridgeSyncOutcome.Cleaned(record.packageId)
-                    } catch (e: IOException) {
-                        BridgeSyncOutcome.Failed(
-                            "卸载联动没做成：游戏产物已删，但台账清不掉（下次同包装回会覆盖自愈）：${e.message}",
-                        )
-                    }
-                }
-        }
-
-    /**
-     * ②③ 相位：读 pack.json 清单（缺席 / 读不出 / 解析拒 = STORAGE 面失败）→ 过滤
-     * `.ERB`/`.ERH` 条目成源列表（readme/csv 等静默跳过）。零条目 = EmptyPack——此刻
-     * 导入链未被触达，mods/ 零落盘、台账零写入。[SourcePhase.Stop] 即整个动作的出口。
-     */
-    private fun collectSources(packDir: File): SourcePhase {
-        val manifestText = try {
-            File(packDir, MarketContract.MANIFEST_FILE).takeIf { it.isFile }?.readText(Charsets.UTF_8)
-        } catch (e: IOException) {
-            return SourcePhase.Stop(storageFailureOf("已装包的 pack.json 读不出来：${e.message}"))
-        } ?: return SourcePhase.Stop(storageFailureOf("已装目录里没有 pack.json：${packDir.path}"))
-        val manifest = when (val parsed = verifier.parsePackManifest(manifestText)) {
-            is MarketParseResult.Ok -> parsed.value
-            is MarketParseResult.Invalid -> return SourcePhase.Stop(storageFailureOf(parsed.problem))
-        }
-        val picked = ArrayList<PickedModFile>(manifest.files.size)
-        for (entry in manifest.files) {
-            if (!isSourceEntry(entry.path)) continue
-            val bytes = try {
-                File(packDir, entry.path).readBytes()
-            } catch (e: IOException) {
-                return SourcePhase.Stop(storageFailureOf("包内容读不出来：${entry.path}（${e.message}）"))
+        when (ledgerReferencedByOtherKey(ledger, record.packageId, kind, id)) {
+            null -> BridgeSyncOutcome.Failed("卸载联动没做成：导入台账读不出来（可重试）")
+            true -> {
+                // 另一市场键在台账里仍指向同一 packageId（历史版本碰撞残留/共享身份）：
+                // 只清本键台账行，不删对方仍在引用的游戏产物，从根上杜绝「卸 A 删 B」。
+                removeLedgerRowOnly(ledger, kind, id, record.packageId)
             }
-            // displayName = 剥掉 files/ 前缀的包内相对路径（zip 条目同形态：相对路径进
-            // 排序与编译报错定位，落盘留档时由 PickedModFile.diskName 切主名）。
-            picked += PickedModFile(
-                entry.path.removePrefix(MarketContract.CONTENT_DIR + "/"),
-                bytes,
-                fromArchive = true,
-            )
+            false -> when (
+                val removal = deletePackageArtifacts(record.packageId, "卸载联动没做成：游戏产物三件套删除失败（可重试）")
+            ) {
+                is ArtifactRemoval.Problem -> BridgeSyncOutcome.Failed(removal.problem)
+                is ArtifactRemoval.Done ->
+                    if (removal.removed == 0) {
+                        BridgeSyncOutcome.Kept(BridgeSyncOutcome.Cause.GamesAbsent)
+                    } else {
+                        removeLedgerRowOnly(ledger, kind, id, record.packageId)
+                    }
+            }
         }
-        if (picked.isEmpty()) return SourcePhase.Stop(MarketBridgeOutcome.EmptyPack)
-        return SourcePhase.Ready(picked, manifest.overrideFunctions)
-    }
 
     /**
      * ⑤ 簿记相位：查台账旧 packageId → 换包删旧三件 → 清停用标记（[ModEnablement]，这是工坊
@@ -324,8 +284,11 @@ class MarketGameBridge(
         } catch (e: IOException) {
             return ledgerFailedOf("导入已落盘，但台账读不出来（本次导入未记账）：${e.message}")
         }
-        if (old != null && old.packageId != newPackageId) {
+        if (old != null && old.packageId != newPackageId &&
+            ledgerReferencedByOtherKey(ledger, old.packageId, pack.kind, pack.id) == false
+        ) {
             // 换包删旧三件套（存在才删；零删 = 旧产物早不在，同样算干净）。失败折 LedgerFailed。
+            // 只有确认旧 packageId 无其它市场键引用（true/false/null 中明确 false）才删共享产物。
             val removal =
                 deletePackageArtifacts(old.packageId, "导入已落盘，但旧版三件套删除失败（本次导入未记账）")
             if (removal is ArtifactRemoval.Problem) return ledgerFailedOf(removal.problem)
@@ -356,14 +319,6 @@ class MarketGameBridge(
     // ------------------------------------------------------------------
     // 私有派生与清理
     // ------------------------------------------------------------------
-
-    /**
-     * 条目过滤谓词：`.ERB`/`.ERH` 尾段（大小写不敏感、须有主名）。与 ModZip.unpack 的
-     * 条目筛选同源（直引 ModStore 判定函数，零复制）；其余条目（readme/csv/图片）静默跳过。
-     * 文件级私有（不碰实例状态；压类函数数，同 helper 的相位函数先例）。
-     */
-    private fun isSourceEntry(manifestPath: String): Boolean =
-        ModStore.hasErbExtension(manifestPath) || ModStore.hasErhExtension(manifestPath)
 
     /**
      * 删一个 packageId 的盘上全套（导入产物 + 设置侧车 + 资源目录 + 随包角色模板目录），
@@ -441,31 +396,60 @@ class MarketGameBridge(
 }
 
 /**
- * 库内容面的 STORAGE 失败统一出口（文件级：不碰实例状态，压桥的类函数数——桥既有 11 个
- * 函数贴着 detekt `TooManyFunctions` 阈值，mod-pack 分流的两个新函数进来就超，把两个无状态
- * 构造点搬出来补差）。
+ * 台账里除 `(selfKind, selfId)` 自身外是否还有**最新有效**记录指向同一 [packageId]；
+ * `null` = 台账读失败（调用方按保守不删处理）。
  */
-private fun storageFailureOf(problem: String): MarketBridgeOutcome =
-    MarketBridgeOutcome.ImportFailed(ModImportOutcome.Failed(ModImportFailureKind.STORAGE, problem))
+private fun ledgerReferencedByOtherKey(
+    ledger: MarketImportsLedger,
+    packageId: String,
+    selfKind: String,
+    selfId: String,
+): Boolean? = try {
+    ledger.all().associateBy { it.kind to it.id }.values.any {
+        it.packageId == packageId && (it.kind != selfKind || it.id != selfId)
+    }
+} catch (e: IOException) {
+    ModHostLog.w("MarketGameBridge", "读取市场导入台账判共享失败（保守不删游戏产物）：${e.message}")
+    null
+}
+
+/** 只删本 `(kind, id)` 台账行、不动游戏产物（共享 packageId 时的安全卸载路径）。 */
+private fun removeLedgerRowOnly(
+    ledger: MarketImportsLedger,
+    kind: String,
+    id: String,
+    packageId: String,
+): BridgeSyncOutcome = try {
+    ledger.remove(kind, id)
+    BridgeSyncOutcome.Cleaned(packageId)
+} catch (e: IOException) {
+    BridgeSyncOutcome.Failed("卸载联动没做成：台账清不掉（下次可重试）：${e.message}")
+}
+
+/** 卸载联动完成后的游戏侧生效动作（纯判定，壳层只执行）。 */
+internal enum class MarketUninstallEffect { NONE, HOT_REMOVE, RESTART_PENDING }
+
+/**
+ * 市场卸载联动后的生效规则：
+ * - `Cleaned` 且为口上包且台账 `packageId` 已知 ⇒ 提交热摘除（`HOT_REMOVE`）；
+ * - `Cleaned` 但非口上包（如已启用的 `mod-pack`），或口上包没拿到 `packageId` ⇒ 游戏产物已删，
+ *   运行中会话仍驻留旧代码，必须置「下次重开生效」标记（`RESTART_PENDING`），修复旧实现
+ *   只给启用置重开、卸载却不置标记的不对称缺口；
+ * - 其余（Kept/Failed/未跑联动）不动游戏状态（`NONE`）。
+ */
+internal fun marketUninstallEffect(
+    kind: String,
+    hotPackageId: String?,
+    syncOutcome: BridgeSyncOutcome?,
+): MarketUninstallEffect = when {
+    syncOutcome !is BridgeSyncOutcome.Cleaned -> MarketUninstallEffect.NONE
+    kind == MarketContract.KIND_KOJO && hotPackageId != null -> MarketUninstallEffect.HOT_REMOVE
+    else -> MarketUninstallEffect.RESTART_PENDING
+}
 
 /** 簿记面失败统一出口（[MarketBridgeOutcome.LedgerFailed] 的构造单点；文件级，压类函数数）。 */
 private fun ledgerFailedOf(problem: String): MarketBridgeOutcome.LedgerFailed =
     MarketBridgeOutcome.LedgerFailed(problem)
-
-/**
- * ②③ 相位的出口：[Ready] = 源列表就绪，可以进导入链；[Stop] = 整个动作到此为止
- * （[MarketBridgeOutcome] 已定形，调用方原样返回）。
- */
-private sealed interface SourcePhase {
-    /** 过滤后的源条目就绪（`declaredOverrides` = 清单的可选收窄声明，null = 未声明）。 */
-    data class Ready(
-        val picked: List<PickedModFile>,
-        val declaredOverrides: List<String>?,
-    ) : SourcePhase
-
-    /** 提前收口：携带既定的失败 / 空包出口。 */
-    data class Stop(val outcome: MarketBridgeOutcome) : SourcePhase
-}
 
 /**
  * 卸载联动相位一（台账查记录）的出口：[Record] = 记录在手、进删除相位；[Stop] = 整个

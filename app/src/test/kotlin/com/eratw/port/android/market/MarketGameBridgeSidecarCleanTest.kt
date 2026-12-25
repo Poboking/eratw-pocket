@@ -224,12 +224,12 @@ class MarketGameBridgeSidecarCleanTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun `换包删净旧包设置与资源目录`() {
+    fun `同包换文件集重导 身份稳定不误删设置与资源目录`() {
         val bridge = newBridge()
         val v1 = installPack("kojo-pack", "demo", "1.0.0", listOf("KOJO.ERB" to utf8(patchSource)))
         val idA = okOrThrow(bridge.importInstalled(v1, true)).packageId
 
-        // 旧包的盘上遗体：设置侧车（设置页写的）+ 资源整树；再摆一个「别的包」与内置资产当负证。
+        // 同包盘上侧车：设置侧车（设置页写的）+ 资源整树；再摆一个「别的包」与内置资产当负证。
         putSettings(idA)
         putAssets(idA)
         val otherId = "kojo-deadbeef"
@@ -237,20 +237,22 @@ class MarketGameBridgeSidecarCleanTest {
         putAssets(otherId)
         File(rt2Dir(), "eratw.builtin" + ModPackageInventory.ASSET_DIR_SUFFIX).mkdirs()
 
-        // 换文件集 ⇒ packageId 必变 ⇒ 走 recordImport 的旧包删除分支。
+        // 同 pack 换文件集：纯 ERB 源包身份稳定，不进入旧包删除分支 ⇒ 同包设置与资源必须保留。
         val v2 = installPack("kojo-pack", "demo", "1.1.0", listOf("KOJO_V2.ERB" to utf8(patchSourceV2)))
         val idB = okOrThrow(bridge.importInstalled(v2, true)).packageId
-        assertTrue("换文件集 ⇒ 身份必变（$idA vs $idB）", idA != idB)
+        assertEquals("换文件集 ⇒ 身份必须稳定（$idA vs $idB）", idA, idB)
 
-        assertFalse("旧包设置侧车必须删净", settingsOf(idA).exists())
-        assertFalse("旧包资源整树必须删净（含子目录）", assetsOf(idA).exists())
+        assertTrue("同包设置侧车必须保留", settingsOf(idA).isFile)
+        assertTrue("同包资源整树必须保留（含子目录）", File(assetsOf(idA), "img/portrait.png").isFile)
         assertTrue("负证：别的包设置零触碰", settingsOf(otherId).isFile)
         assertTrue("负证：别的包资源零触碰", File(assetsOf(otherId), "img/portrait.png").isFile)
         assertTrue(
             "负证：内置 eratw.* 资产零触碰",
             File(rt2Dir(), "eratw.builtin" + ModPackageInventory.ASSET_DIR_SUFFIX).isDirectory,
         )
-        assertEquals("台账改指新包", idB, ledger().lookup("kojo-pack", "demo")?.packageId)
+        val record = ledger().lookup("kojo-pack", "demo") ?: throw AssertionError("台账应仍指向该包")
+        assertEquals("台账版本已升级", "1.1.0", record.version)
+        assertEquals("台账仍指向同包", idB, record.packageId)
     }
 
     // ------------------------------------------------------------------
