@@ -316,7 +316,7 @@ object MarketPackBuilder {
          */
         enum class Reason {
             KIND, ID, VERSION, BLANK, CONTROL_CHARS, TOO_LONG, SOURCE_URL,
-            FILES_EMPTY, DUPLICATE, PATH, TOTAL_TOO_BIG,
+            FILES_EMPTY, DUPLICATE, PATH, TOTAL_TOO_BIG, MOD_PACK_SHAPE,
         }
     }
 

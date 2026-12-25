@@ -1,6 +1,8 @@
 /** C 档：依赖同包 jvmMain 的 MarketPackBuilder/MarketContract/ProblemCodes 等（传递闭包含 java.nio/zip）。 */
 package com.eratw.port.android.market
 
+import com.eratw.port.platform.storage.ModStore
+
 /**
  * 发布打包的**判定面**（从 MarketPackBuilder 拆出）：表单/文件集的一次性校验与 build 用
  * 同一份判定，且公开给 UI 在「还没点上传」时预检。
@@ -18,7 +20,8 @@ object MarketDraftCheck {
     fun currentProblem(
         draft: MarketPackBuilder.Draft,
         files: List<MarketPackBuilder.SourceFile>,
-    ): MarketPackBuilder.DraftProblem? = draftProblem(draft) ?: filesProblem(files) ?: totalProblem(files)
+    ): MarketPackBuilder.DraftProblem? =
+        draftProblem(draft) ?: filesProblem(files) ?: modPackProblem(draft, files) ?: totalProblem(files)
 
     /** 表单可调用的一次性校验：**与 build 用的是同一份判定**。合法返回 null。 */
     fun checkDraft(draft: MarketPackBuilder.Draft): MarketPackBuilder.DraftProblem? = draftProblem(draft)
@@ -89,6 +92,57 @@ object MarketDraftCheck {
             }
         }
     }
+
+    /** 根级成品两件套后缀（大小写折叠，与安装端 packagedPairOf 同源口径）。 */
+    private const val MOD_MANIFEST_SUFFIX = ".manifest"
+    private const val MOD_MODULE_SUFFIX = ".erbm"
+
+    /**
+     * `mod-pack` 成品包形态闸：安装端 `ModFinC3PackagedImport` 只收「`files/` 直下同名主名的
+     * `.manifest` + `.erbm`、无 `.ERB/.ERH` 源」的编译产物包。缺这道闸时作者会把补丁脚本 +
+     * patched ERB 目录选成 `mod-pack` 上架，玩家下载后 100% 装不上（市场 PR #8 实例）。
+     */
+    private fun modPackProblem(
+        draft: MarketPackBuilder.Draft,
+        files: List<MarketPackBuilder.SourceFile>,
+    ): MarketPackBuilder.DraftProblem? {
+        if (draft.kind != MarketContract.KIND_MOD) return null
+        val (manifests, modules) = rootPairStems(files)
+        val hasSource = files.any { f -> ModStore.hasErbExtension(f.path) || ModStore.hasErhExtension(f.path) }
+        return if (!hasSource && manifests.any { it in modules }) {
+            null
+        } else {
+            MarketPackBuilder.DraftProblem(
+                ProblemCodes.MANIFEST_INVALID,
+                "mod-pack 需要根目录同名 .manifest + .erbm 成品两件套且不含 .ERB/.ERH 源（当前路径例：${files.first().path}）",
+                MarketPackBuilder.DraftProblem.Reason.MOD_PACK_SHAPE,
+                MarketPackBuilder.DraftProblem.Field.KIND,
+            )
+        }
+    }
+
+    /** 收集 `files/` 直下 `.manifest` / `.erbm` 的主名集合（主名须非空且精确匹配）。 */
+    private fun rootPairStems(files: List<MarketPackBuilder.SourceFile>): Pair<Set<String>, Set<String>> {
+        val manifests = HashSet<String>()
+        val modules = HashSet<String>()
+        val prefix = MarketContract.CONTENT_DIR + "/"
+        for (f in files) {
+            val rel = packPath(f).removePrefix(prefix)
+            if (rel.indexOf('/') >= 0) continue
+            when {
+                hasFoldedSuffix(rel, MOD_MANIFEST_SUFFIX) ->
+                    manifests += rel.substring(0, rel.length - MOD_MANIFEST_SUFFIX.length)
+                hasFoldedSuffix(rel, MOD_MODULE_SUFFIX) ->
+                    modules += rel.substring(0, rel.length - MOD_MODULE_SUFFIX.length)
+                else -> Unit
+            }
+        }
+        return manifests to modules
+    }
+
+    private fun hasFoldedSuffix(name: String, suffix: String): Boolean =
+        name.length > suffix.length &&
+            name.regionMatches(name.length - suffix.length, suffix, 0, suffix.length, ignoreCase = true)
 
     /** 体积闸：解压后总量。单独一步是为了让拒因与另两类分开。 */
     private fun totalProblem(files: List<MarketPackBuilder.SourceFile>): MarketPackBuilder.DraftProblem? {

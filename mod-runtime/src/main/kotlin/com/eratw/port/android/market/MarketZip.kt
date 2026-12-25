@@ -245,7 +245,7 @@ object MarketZip {
                 val nameLen = le16(zip, at + CEN_NAME_LEN_AT)
                 val extraLen = le16(zip, at + CEN_EXTRA_LEN_AT)
                 val commentLen = le16(zip, at + CEN_COMMENT_LEN_AT)
-                if (at + CEN_HEADER_SIZE + nameLen > zip.size) {
+                if (at.toLong() + CEN_HEADER_SIZE + nameLen > zip.size.toLong()) {
                     reject(MarketRejectCodes.EXTRACT_FAILED, "中央目录条目 $index 名字段越界")
                 }
                 list += CentralEntry(zip, at)
@@ -437,7 +437,7 @@ object MarketZip {
             // 宽松档里的数据描述符条目：本地头两段尺寸按规范写 0，不能拿来互指。
             val verifySizes = layout == Layout.MARKET_CONTAINER || !entry.hasDataDescriptor
             val header = LocalHeader.at(zip, entry, name, verifySizes)
-            if (header.dataEnd > zip.size) {
+            if (header.dataStart < 0 || header.dataEnd < header.dataStart || header.dataEnd > zip.size) {
                 reject(MarketRejectCodes.EXTRACT_FAILED, "条目 $name 的数据区越界（容器截断或谎报尺寸）")
             }
             if (entry.size > MarketContract.MAX_UNPACKED_BYTES - total) {
@@ -513,11 +513,12 @@ object MarketZip {
         private class LocalHeader private constructor(val dataStart: Int, val dataEnd: Int) {
             companion object {
                 fun at(zip: ByteArray, entry: CentralEntry, name: String, verifySizes: Boolean = true): LocalHeader {
-                    if (entry.localOffset > zip.size) {
+                    val zipSize = zip.size.toLong()
+                    if (entry.localOffset < 0L || entry.localOffset + LOC_HEADER_SIZE > zipSize) {
                         reject(MarketRejectCodes.EXTRACT_FAILED, "条目 $name 本地头偏移越界")
                     }
                     val at = entry.localOffset.toInt()
-                    if (at + LOC_HEADER_SIZE > zip.size || le32(zip, at) != SIG_LOCAL) {
+                    if (le32(zip, at) != SIG_LOCAL) {
                         reject(MarketRejectCodes.EXTRACT_FAILED, "本地头不可读（偏移 $at）")
                     }
                     val nameLen = le16(zip, at + LOC_NAME_LEN_AT)
@@ -528,8 +529,14 @@ object MarketZip {
                     ) {
                         reject(MarketRejectCodes.EXTRACT_FAILED, "本地头与中央目录尺寸不互指")
                     }
-                    val dataStart = at + LOC_HEADER_SIZE + nameLen + extraLen
-                    return LocalHeader(dataStart, dataStart + entry.compressedSize.toInt())
+                    // 全程 Long 算术：compressedSize 是 u32（最大 4 GiB-1），toInt 会翻负值绕过越界闸，
+                    // dataStart/dataEnd 也必须先核区间再转 Int，保证任何畸形尺寸都折成 Reject。
+                    val dataStart = at.toLong() + LOC_HEADER_SIZE + nameLen + extraLen
+                    val dataEnd = dataStart + entry.compressedSize
+                    if (dataStart < 0L || dataEnd < dataStart || dataEnd > zipSize) {
+                        reject(MarketRejectCodes.EXTRACT_FAILED, "条目 $name 的数据区越界（容器截断或谎报压缩尺寸）")
+                    }
+                    return LocalHeader(dataStart.toInt(), dataEnd.toInt())
                 }
             }
         }
