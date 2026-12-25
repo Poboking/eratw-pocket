@@ -16,11 +16,12 @@
  * 2. **去重行为**：同一份内容重复 POST 不再各占一条正文、计数要长、无身份的退化报告不许跨时刻并。
  * 3. **聚合读数与不丢报告**：/stats 的账（occurrences = incidents + duplicate_uploads）、
  *    /reindex 幂等、KV 写正文失败时回 5xx（让 App 侧留文件重发）。
- * 4. **匿名玩家数**（第 8 节）：登记按 id 去重进 R2、坏 id 一律 400、徽章免令牌且回包里
- *    一个 id 都没有、一次徽章请求只花一次 R2 list、漏斗批不许被新分流吞掉；
- *    全程 KV 计数器不涨，证明统计面确实零 KV 占用。
- * 5. **额度与故障隔离**（第 9 节）：KV 绑定整个不在、KV 全抛错、R2 写/list 抛错，
- *    逐条证明 /updates 仍照常吐 APK；玩家登记失败回 503 可重试、徽章降级成短缓存 unknown。
+ * 4. **匿名玩家数**（第 8 节）：登记写 R2 不可变账本（player/ + active/）与 D1 计数器、
+ *    坏 id 一律 400、徽章免令牌且回包里一个 id 都没有、读面单读 D1（0 次 R2 list）、
+ *    漏斗批不许被新分流吞掉；全程 KV 计数器不涨，证明统计面确实零 KV 占用。
+ * 5. **额度与故障隔离**（第 9 节）：KV 绑定整个不在、KV 全抛错、R2 写/list 抛错、D1 故障，
+ *    逐条证明 /updates 仍照常吐 APK；玩家登记失败回 503 可重试、徽章降级成短缓存 unknown、
+ *    /players/raw 与 /site/stats 如实 503（不回退 R2 列举）。
  * 6. **第三方内容故障 m 码**（第 11 节，TP-FAULT C 路）：类型码/label、签名盐只加在 m 上，
  *    老类型签名码逐字节钉基线；m 独立计数不进脚本运行报错桶；writeLabel 的 nosig 跳过不变。
  * 7. **口上资源标签与评价**（第 13 节，P9-1/P9-2，DESIGN.md §22）：内存 D1/R2 桩覆盖
@@ -30,12 +31,14 @@
 
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import worker, { kindCodeOf, KIND_LABELS, KOJO_FEEDBACK_SCHEMA, KOJO_TAG_INDEX, normalizeKojoReviewBody } from "./worker.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const TOKEN = "test-token-never-printed";
 const FIXTURES = JSON.parse(readFileSync(join(HERE, "fingerprint-fixtures.json"), "utf-8"));
+const SITE_MIGRATION = readFileSync(join(HERE, "migrations/0003_site_counters.sql"), "utf-8");
 
 let checks = 0;
 let lastLabel = "(还没跑第一条)";
@@ -156,6 +159,9 @@ function makeR2() {
       });
       return { key, size: body.length };
     },
+    async delete(key) {
+      store.delete(key);
+    },
     async get(key, opts) {
       counters.get += 1;
       const obj = store.get(key);
@@ -215,6 +221,47 @@ function makeEnv(kv, bucket = makeR2(), db = null) {
     TELEMETRY: bucket,
     TELEMETRY_DB: db,
     __r2: bucket,
+  };
+}
+
+/**
+ * 站点计数器 D1 真桩（node:sqlite + 0003 迁移）：site_players / site_active / site_daily /
+ * site_totals / site_visitors / site_downloaders 与触发器都按生产 SQL 执行；setFail 模拟 D1 不可用。
+ */
+function makeSiteD1() {
+  const db = new DatabaseSync(":memory:");
+  db.exec(SITE_MIGRATION);
+  let fail = false;
+  const prepare = (sql) => {
+    const stmt = db.prepare(sql);
+    let args = [];
+    const api = {
+      bind(...a) { args = a; return api; },
+      async first() { if (fail) throw new Error("桩：site D1 不可用"); return stmt.get(...args) ?? null; },
+      async all() { if (fail) throw new Error("桩：site D1 不可用"); return { results: stmt.all(...args) }; },
+      async run() {
+        if (fail) throw new Error("桩：site D1 不可用");
+        const info = stmt.run(...args);
+        return { success: true, meta: { changes: info.changes } };
+      },
+    };
+    return api;
+  };
+  return {
+    raw: db,
+    prepare,
+    setFail(flag) { fail = flag; },
+    async batch(stmts) {
+      if (fail) throw new Error("桩：site D1 不可用");
+      db.exec("BEGIN");
+      try {
+        for (const s of stmts) await s.run();
+        db.exec("COMMIT");
+      } catch (err) {
+        try { db.exec("ROLLBACK"); } catch { /* 已回滚 */ }
+        throw err;
+      }
+    },
   };
 }
 
@@ -472,7 +519,7 @@ function makeD1() {
   };
 }
 
-async function postReport(kv, body, name, bucket) {
+async function postReport(kv, body, name, bucket, db = null) {
   await tick();
   const request = new Request("https://eratw.example/report", {
     method: "POST",
@@ -482,11 +529,11 @@ async function postReport(kv, body, name, bucket) {
     },
     body,
   });
-  return worker.fetch(request, makeEnv(kv, bucket), {});
+  return worker.fetch(request, makeEnv(kv, bucket, db), {});
 }
 
-async function getRaw(kv, path, bucket) {
-  const response = await worker.fetch(new Request(`https://eratw.example${path}`), makeEnv(kv, bucket), {});
+async function getRaw(kv, path, bucket, db = null) {
+  const response = await worker.fetch(new Request(`https://eratw.example${path}`), makeEnv(kv, bucket, db), {});
   const text = await response.text();
   return { response, text, json: text.startsWith("{") ? JSON.parse(text) : null };
 }
@@ -886,11 +933,12 @@ async function main() {
   expect(sneakInternal.status === 404, "编码面拼出的 player/ 前缀同样拒收");
   const usage = await getRaw(makeKv(), `/?token=${TOKEN}`);
   expect(usage.json.usage["聚合"].includes("/stats"), "首页 usage 把新面写出来（判读侧找得到入口）");
-  expect(usage.json.usage["玩家数"].includes("R2"), "首页 usage 写明玩家数存 R2、不占 KV 额度");
+  expect(usage.json.usage["玩家数"].includes("D1"), "首页 usage 写明玩家数读 D1 计数器、不占 KV 额度");
 
-  // ---- 8. 匿名玩家数：登记去重 / 徽章公开 / 今日活跃（2026-11-08 波，存储面 = R2）----
+  // ---- 8. 匿名玩家数：登记去重 / 徽章公开 / 今日活跃（存储面 = R2 账本 + D1 单读面）----
   const pkv = makeKv();
   const p2 = makeR2();
+  const pdb = makeSiteD1();
   const idA = "a".repeat(64);
   const idB = "b".repeat(64);
   const presenceBody = (id) => JSON.stringify({ kind: "player-presence", id });
@@ -898,20 +946,20 @@ async function main() {
   const activeKeys = (bucket) => [...bucket.store.keys()].filter((k) => k.startsWith("active/"));
   const today = new Date().toISOString().slice(0, 10);
 
-  const firstPing = await postReport(pkv, presenceBody(idA), "presence-a.txt", p2);
+  const firstPing = await postReport(pkv, presenceBody(idA), "presence-a.txt", p2, pdb);
   const firstPingJson = await firstPing.json();
   expect(firstPing.status === 200 && firstPingJson.new === true && firstPingJson.day === today,
     "首次匿名登记回 200、标 new、日界取服务端 UTC");
   expect(playerKeys(p2).length === 1, "首次登记只落一个 player/ 对象");
   expect(p2.store.get(`player/${idA}`).body === today, "累积对象的值只有首次见到的 UTC 日");
 
-  const dupPing = await postReport(pkv, presenceBody(idA), "presence-a-retry.txt", p2);
+  const dupPing = await postReport(pkv, presenceBody(idA), "presence-a-retry.txt", p2, pdb);
   const dupJson = await dupPing.json();
   expect(dupPing.status === 200 && dupJson.new === false, "同 id 重发仍回 2xx（App 才不会无限补发）");
   expect(playerKeys(p2).length === 1, "重发不新增玩家（不可变键去重，不是读改写计数器）");
   expect(activeKeys(p2).length === 1, "同一天的活跃心跳也只占一个对象");
 
-  const secondPing = await postReport(pkv, presenceBody(idB), "presence-b.txt", p2);
+  const secondPing = await postReport(pkv, presenceBody(idB), "presence-b.txt", p2, pdb);
   expect(secondPing.status === 200 && (await secondPing.json()).new === true, "第二个 id 是另一个玩家");
   expect(playerKeys(p2).length === 2 && activeKeys(p2).length === 2,
     "两个玩家 = 两条累积对象 + 两条今日对象");
@@ -924,7 +972,7 @@ async function main() {
   // 零 KV 占用：另起一组干净计数器，登记完必须还是全零。
   const zeroKv = makeKv();
   const zeroR2 = makeR2();
-  await postReport(zeroKv, presenceBody("d".repeat(64)), "presence-zero-kv.txt", zeroR2);
+  await postReport(zeroKv, presenceBody("d".repeat(64)), "presence-zero-kv.txt", zeroR2, makeSiteD1());
   expect(zeroKv.counters.put === 0 && zeroKv.counters.list === 0 &&
     zeroKv.counters.bulk === 0 && zeroKv.counters.single === 0,
   "玩家登记一次 KV 都没碰（写/list/批量读/单键读全为零，额度留给报告与漏斗）");
@@ -933,7 +981,7 @@ async function main() {
 
   for (const bad of ["A".repeat(64), "a".repeat(63), "../evil", "zz"]) {
     const before = playerKeys(p2).length;
-    const rejected = await postReport(pkv, presenceBody(bad), "presence-bad.txt", p2);
+    const rejected = await postReport(pkv, presenceBody(bad), "presence-bad.txt", p2, pdb);
     expect(rejected.status === 400 && playerKeys(p2).length === before,
       `坏 id（${bad.slice(0, 8)}…）一律 400 且不入库`);
   }
@@ -942,6 +990,7 @@ async function main() {
     JSON.stringify({ kind: "player-presence", id: idA, ip: "1.2.3.4", ua: "probe" }),
     "presence-extra.txt",
     p2,
+    pdb,
   );
   expect(extra.status === 200 &&
     ![...p2.store.keys()].some((k) => k.includes("1.2.3.4") || k.includes("probe")),
@@ -1028,10 +1077,11 @@ async function main() {
   );
   expect(funnelStatsNoDb.status === 503, "未绑定 TELEMETRY_DB 时 /funnel-stats 明确 503");
 
-  // 徽章：免令牌、只回总数、一个 id 都不出网；且读的是 R2 不是 KV。
+  // 徽章：免令牌、只回总数、一个 id 都不出网；且读的是 D1，不碰 R2 也不碰 KV。
   p2.counters.list = 0;
+  p2.counters.get = 0;
   pkv.counters.list = 0;
-  const badge = await getRaw(pkv, "/players", p2);
+  const badge = await getRaw(pkv, "/players", p2, pdb);
   expect(badge.response.status === 200, "GET /players 免令牌（shields.io / GitHub camo 拉得到）");
   expect(badge.json.schemaVersion === 1 && badge.json.label === "players" &&
     badge.json.message === "2", "徽章 JSON 是 shields endpoint 形状，message 是累计玩家数");
@@ -1042,28 +1092,29 @@ async function main() {
   expect(badge.response.headers.get("cache-control").includes("max-age=300") &&
     badge.response.headers.get("access-control-allow-origin") === "*",
   "徽章带 Cache-Control 与 CORS（GitHub 图片代理可缓存）");
-  expect(p2.counters.list === 16, "徽章按 16 个十六进制分片并行列举（16 发，低于 50 子请求上限）");
+  expect(p2.counters.list === 0 && p2.counters.get === 0,
+    "徽章单读 D1 快路径：0 次 R2 list / get（旧 16 分片列举已删）");
   expect(pkv.counters.list === 0, "徽章读取零 KV list（免费档 1000 次/天 全留给判读面）");
 
-  const activeBadge = await getRaw(pkv, "/players?metric=active", p2);
+  const activeBadge = await getRaw(pkv, "/players?metric=active", p2, pdb);
   expect(activeBadge.json.label === "active today" && activeBadge.json.message === "2",
     "第二颗徽章出今日活跃");
-  const raw = await getRaw(pkv, "/players/raw", p2);
+  const raw = await getRaw(pkv, "/players/raw", p2, pdb);
   expect(raw.json.players === 2 && raw.json.active_today === 2 && raw.json.day === today &&
     raw.json.truncated === false, "/players/raw 原始读数齐全且不截断");
   const head = await worker.fetch(
-    new Request("https://eratw.example/players", { method: "HEAD" }), makeEnv(pkv, p2), {},
+    new Request("https://eratw.example/players", { method: "HEAD" }), makeEnv(pkv, p2, pdb), {},
   );
   expect(head.status === 200 && (await head.text()) === "", "HEAD 不带 body 仍 200");
   const noPost = await worker.fetch(
-    new Request("https://eratw.example/players", { method: "POST" }), makeEnv(pkv, p2), {},
+    new Request("https://eratw.example/players", { method: "POST" }), makeEnv(pkv, p2, pdb), {},
   );
   expect(noPost.status === 405, "统计面只读，POST 回 405");
   const options = await worker.fetch(
-    new Request("https://eratw.example/players", { method: "OPTIONS" }), makeEnv(pkv, p2), {},
+    new Request("https://eratw.example/players", { method: "OPTIONS" }), makeEnv(pkv, p2, pdb), {},
   );
   expect(options.status === 204, "统计面 CORS 预检 204");
-  const secretlessEnv = makeEnv(pkv, p2);
+  const secretlessEnv = makeEnv(pkv, p2, pdb);
   delete secretlessEnv.REPORT_TOKEN;
   const secretless = await worker.fetch(
     new Request("https://eratw.example/players"), secretlessEnv, {},
@@ -1091,7 +1142,7 @@ async function main() {
     "KV 与令牌双双缺席时更新面仍 200（它排在两个检查之前就返回了）");
 
   // 绑定整个缺席时，登记与徽章照常 —— 这是「统计面零 KV 调用」最强的证明。
-  const kvlessEnv = makeEnv(makeKv(), makeR2());
+  const kvlessEnv = makeEnv(makeKv(), makeR2(), makeSiteD1());
   delete kvlessEnv.REPORTS;
   const kvlessPing = await worker.fetch(
     new Request("https://eratw.example/report", {
@@ -1110,10 +1161,11 @@ async function main() {
   // KV 全抛错（免费档额度打满 / 绑定故障）：登记、徽章、更新三面都不该被牵连。
   const deadKv = makeKv();
   const liveR2 = makeR2();
+  const liveDb = makeSiteD1();
   deadKv.setFailAll(true);
-  const deadPing = await postReport(deadKv, presenceBody("f".repeat(64)), "presence-dead-kv.txt", liveR2);
+  const deadPing = await postReport(deadKv, presenceBody("f".repeat(64)), "presence-dead-kv.txt", liveR2, liveDb);
   expect(deadPing.status === 200, "KV 全抛错时玩家登记仍 200");
-  const deadBadge = await getRaw(deadKv, "/players", liveR2);
+  const deadBadge = await getRaw(deadKv, "/players", liveR2, liveDb);
   expect(deadBadge.response.status === 200 && deadBadge.json.message === "1",
     "KV 全抛错时徽章仍出真实数");
   const deadUpdate = await worker.fetch(
@@ -1126,9 +1178,10 @@ async function main() {
   // R2 写失败：登记回 503 且不留半键，但 KV 那一面（错误报告）与更新读面照常。
   const quotaKv = makeKv();
   const quotaR2 = makeR2();
+  const quotaDb = makeSiteD1();
   const idC = "c".repeat(64);
   quotaR2.setFailPut(true);
-  const rejectedPing = await postReport(quotaKv, presenceBody(idC), "presence-quota.txt", quotaR2);
+  const rejectedPing = await postReport(quotaKv, presenceBody(idC), "presence-quota.txt", quotaR2, quotaDb);
   expect(rejectedPing.status === 503,
     "R2 写失败时登记回 503（客户端留着心跳下次冷启再试，不即时重试风暴）");
   expect(playerKeys(quotaR2).length === 0 && activeKeys(quotaR2).length === 0,
@@ -1143,34 +1196,42 @@ async function main() {
     "R2 写失败不拖累错误报告：/report 的正文仍照常 204 入库");
 
   quotaR2.setFailPut(false);
-  const retriedPing = await postReport(quotaKv, presenceBody(idC), "presence-retry.txt", quotaR2);
+  const retriedPing = await postReport(quotaKv, presenceBody(idC), "presence-retry.txt", quotaR2, quotaDb);
   expect(retriedPing.status === 200 && (await retriedPing.json()).new === true,
     "R2 恢复后重试成功（登记幂等，失败不留脏账）");
   expect(playerKeys(quotaR2).length === 1 && activeKeys(quotaR2).length === 1,
     "重试只落一条累积对象 + 一条今日对象");
 
+  // 读面只读 D1：R2 list 失败不再影响 /players；D1 故障才降级 unknown / 503。
   quotaR2.setFailList(true);
-  const degradedBadge = await getRaw(quotaKv, "/players", quotaR2);
+  const badgeDuringR2ListFail = await getRaw(quotaKv, "/players", quotaR2, quotaDb);
+  expect(badgeDuringR2ListFail.response.status === 200 && badgeDuringR2ListFail.json.message === "1",
+    "R2 list 失败不影响 /players（读面已不列 R2）");
+  quotaDb.setFail(true);
+  const degradedBadge = await getRaw(quotaKv, "/players", quotaR2, quotaDb);
   expect(degradedBadge.response.status === 200 && degradedBadge.json.message === "unknown" &&
     degradedBadge.json.cacheSeconds === 60,
-  "R2 list 失败时徽章降级成短缓存 unknown，而不是 5xx 坏图");
-  const degradedRaw = await getRaw(quotaKv, "/players/raw", quotaR2);
-  expect(degradedRaw.response.status === 503, "raw 面如实回 503，不拿 0 冒充真实读数");
+  "D1 故障时徽章降级成短缓存 unknown，而不是 5xx 坏图");
+  const degradedRaw = await getRaw(quotaKv, "/players/raw", quotaR2, quotaDb);
+  expect(degradedRaw.response.status === 503, "D1 故障时 raw 面如实回 503，不拿 0 冒充真实读数");
+  quotaDb.setFail(false);
   const updateDuringListFail = await worker.fetch(
-    new Request("https://eratw.example/updates/demo.apk"), makeEnv(quotaKv, quotaR2), {},
+    new Request("https://eratw.example/updates/demo.apk"), makeEnv(quotaKv, quotaR2, quotaDb), {},
   );
   expect(updateDuringListFail.status === 200,
-    "徽章列举不出来的时候，玩家更新仍然 200");
+    "统计读面降级时，玩家更新仍然 200");
   const reportDuringListFail = await postReport(
-    quotaKv, bodyOf("probe").body, "report-list-fail.txt", quotaR2,
+    quotaKv, bodyOf("probe").body, "report-list-fail.txt", quotaR2, quotaDb,
   );
   expect(reportDuringListFail.status === 204,
-    "徽章列举失败不拖累错误报告（KV 与统计读面彻底解耦）");
+    "统计读面降级不拖累错误报告（KV 与统计读面彻底解耦）");
 
-  // ---- 10. 站点统计面：浏览/下载去重、玩家聚合、日活峰值、来源白名单（2026-12-03 波）----
-  // 写入与读取都只碰 R2 的 site/ 前缀；KV 计数必须保持全零（额度留给报告与漏斗）。
+  // ---- 10. 站点统计面：浏览/下载去重、D1 玩家聚合、日活峰值、来源白名单 ----
+  // 写入：R2 site/ 前缀（账本 + rollup）与 D1 site_visitors / site_downloaders 双写；
+  // 读取：D1 单一读面 + R2 rollup/峰值；KV 计数必须保持全零（额度留给报告与漏斗）。
   const skv = makeKv();
   const s2 = makeR2();
+  const sdb = makeSiteD1();
   const siteOrigin = "https://37ng17fp2m9rvc3zot7.traesite.cn";
   const sidA = "1".repeat(32);
   const sidB = "2".repeat(32);
@@ -1181,7 +1242,7 @@ async function main() {
         headers: { Origin: origin, "content-type": "text/plain" },
         body: JSON.stringify({ kind, id }),
       }),
-      makeEnv(skv, s2),
+      makeEnv(skv, s2, sdb),
       {},
     );
   const siteKeys = (prefix) => [...s2.store.keys()].filter((k) => k.startsWith(prefix));
@@ -1205,6 +1266,9 @@ async function main() {
   const rollup = JSON.parse(rollupRaw.body);
   expect(rollup.days[today].views === 2 && rollup.days[today].downloads === 2,
     "rollup 按 UTC 日累计浏览与下载（各 2 人）");
+  expect(sdb.raw.prepare("SELECT id FROM site_visitors").all().length === 2 &&
+    sdb.raw.prepare("SELECT id FROM site_downloaders").all().length === 2,
+  "site/hit 同步把访客/下载人写入 D1 去重表（唯一键去重）");
 
   const badOrigin = await siteHit("view", "3".repeat(32), "https://evil.example");
   expect(badOrigin.status === 403, "非 traesite.cn 来源的写入被白名单拒绝");
@@ -1213,44 +1277,44 @@ async function main() {
   const badKind = await siteHit("like", sidA);
   expect(badKind.status === 400, "未知事件类型一律 400");
   const optionsHit = await worker.fetch(
-    new Request("https://eratw.example/site/hit", { method: "OPTIONS" }), makeEnv(skv, s2), {},
+    new Request("https://eratw.example/site/hit", { method: "OPTIONS" }), makeEnv(skv, s2, sdb), {},
   );
   expect(optionsHit.status === 204 && optionsHit.headers.get("access-control-allow-origin") === "*",
     "站点写入面 CORS 预检 204 且全开");
 
-  // 玩家聚合：seed 三天前的旧玩家与今天的两个新玩家，活跃前缀按日隔离。
+  // 玩家聚合：D1 视图 seed 三天前的旧玩家与今天的两个新玩家（stats 只读 D1）；
+  // R2 账本同形 seed 仅作对照，读面不读它。
   const dayAgo = (n) => {
     const d = new Date(`${today}T00:00:00Z`);
     d.setUTCDate(d.getUTCDate() - n);
     return d.toISOString().slice(0, 10);
   };
   const s3 = makeR2();
+  const s3db = makeSiteD1();
   const pOld = "a".repeat(64);
   const pNew1 = "b".repeat(64);
   const pNew2 = "c".repeat(64);
   const threeDaysAgo = dayAgo(3);
-  s3.store.set(`player/${pOld}`, {
-    body: threeDaysAgo, size: 10, uploaded: new Date(`${threeDaysAgo}T01:00:00Z`),
-  });
-  s3.store.set(`player/${pNew1}`, {
-    body: today, size: 10, uploaded: new Date(`${today}T01:00:00Z`),
-  });
-  s3.store.set(`player/${pNew2}`, {
-    body: today, size: 10, uploaded: new Date(`${today}T02:00:00Z`),
-  });
-  for (const id of [pOld, pNew1, pNew2]) {
-    s3.store.set(`active/${today}/${id}`, { body: "1", size: 1, uploaded: new Date() });
-  }
-  s3.store.set(`active/${threeDaysAgo}/${pOld}`, { body: "1", size: 1, uploaded: new Date() });
-  s3.store.set(`site/visitor/${sidA}`, { body: today, size: 10, uploaded: new Date() });
-  s3.store.set(`site/download/${sidB}`, { body: today, size: 10, uploaded: new Date() });
+  const seedPlayer = (id, firstDay, activeDays) => {
+    s3.store.set(`player/${id}`, { body: firstDay, size: 10, uploaded: new Date() });
+    s3db.raw.prepare("INSERT OR IGNORE INTO site_players (id, first_day) VALUES (?, ?)").run(id, firstDay);
+    for (const day of activeDays) {
+      s3.store.set(`active/${day}/${id}`, { body: "1", size: 1, uploaded: new Date() });
+      s3db.raw.prepare("INSERT OR IGNORE INTO site_active (day, id) VALUES (?, ?)").run(day, id);
+    }
+  };
+  seedPlayer(pOld, threeDaysAgo, [threeDaysAgo, today]);
+  seedPlayer(pNew1, today, [today]);
+  seedPlayer(pNew2, today, [today]);
+  s3db.raw.prepare("INSERT OR IGNORE INTO site_visitors (id, first_day) VALUES (?, ?)").run(sidA, today);
+  s3db.raw.prepare("INSERT OR IGNORE INTO site_downloaders (id, first_day) VALUES (?, ?)").run(sidB, today);
   s3.store.set("site/rollup.json", {
     body: JSON.stringify({ v: 1, days: { [today]: { views: 7, downloads: 2 } } }),
     size: 80,
     uploaded: new Date(),
   });
 
-  const statsNoToken = makeEnv(makeKv(), s3);
+  const statsNoToken = makeEnv(makeKv(), s3, s3db);
   delete statsNoToken.REPORT_TOKEN;
   const statsRes = await worker.fetch(
     new Request("https://eratw.example/site/stats", { headers: { Origin: siteOrigin } }),
@@ -1260,56 +1324,53 @@ async function main() {
   const siteStats = await statsRes.json();
   expect(statsRes.status === 200, "站点统计读取不需要令牌（公开只读）");
   expect(statsRes.headers.get("access-control-allow-origin") === "*" &&
-    statsRes.headers.get("cache-control").includes("max-age=1800"),
+    statsRes.headers.get("cache-control").includes("max-age=300"),
   "站点统计带 CORS 与 300 秒缓存头");
   expect(siteStats.site.visitors === 1 && siteStats.site.downloaders === 1,
-    "累计独立访客 / 下载人来自去重键条数");
+    "累计独立访客 / 下载人来自 D1 去重表");
   expect(siteStats.site.today_views === 7 && siteStats.site.today_downloads === 2,
     "今日浏览 / 下载读 rollup");
   expect(siteStats.site.days.length === 14 && siteStats.site.days[13].day === today,
     "站点曲线固定 14 个 UTC 日、升序、最后一天是今天");
-  expect(siteStats.players.total === 3, "当前玩家数 = player/ 对象数");
-  expect(siteStats.players.today_new === 2, "今日新增玩家 = uploaded 落在今天的对象数");
-  expect(siteStats.players.today_active === 3, "今日活跃 = active/<今日>/ 对象数");
-  expect(siteStats.players.today_new_active === 2, "今日新增日活 = 今日活跃里首次登记日也是今日的人");
+  expect(siteStats.players.total === 3, "当前玩家数 = D1 site_totals.players");
+  expect(siteStats.players.today_new === 2, "今日新增玩家 = D1 site_daily.new_players");
+  expect(siteStats.players.today_active === 3, "今日活跃 = D1 site_daily.dau");
+  expect(siteStats.players.today_new_active === 2, "今日新增日活 = new_players（同批写入恒等）");
   expect(siteStats.players.peak_dau === 3 && siteStats.players.peak_day === today, "历史最高日活取窗口内最大值");
   const oldDay = siteStats.players.days.find((entry) => entry.day === threeDaysAgo);
   expect(oldDay && oldDay.new_players === 1 && oldDay.dau === 1 && oldDay.new_active === 1,
-    "历史日的每日新增玩家 / 日活 / 新增日活按 active 前缀逐日聚合");
+    "历史日的每日新增玩家 / 日活 / 新增日活按 D1 逐日聚合");
   expect(siteStats.players.days.every((entry) => entry.day !== today || entry.dau === 3),
-    "今日日活与活跃前缀一致");
-  expect(siteStats.players.retained_from === threeDaysAgo, "活跃历史起点按实际保留的日前缀给出");
+    "今日日活与 D1 site_daily 一致");
+  expect(siteStats.players.retained_from === threeDaysAgo, "retained_from 取首个 dau > 0 的 UTC 日");
 
   const peakStored = JSON.parse(s3.store.get("site/peak-dau.json").body);
   expect(peakStored.count === 3 && peakStored.day === today, "峰值日活持久化，活跃键过期后也不丢");
+  expect(s3.counters.list === 0, "/site/stats 不再列举 R2（读面只剩 D1 + rollup/峰值 get）");
   expect(skv.counters.put === 0 && skv.counters.list === 0 &&
     skv.counters.bulk === 0 && skv.counters.single === 0,
-  "站点统计面一次 KV 都没碰（读写全在 R2）");
+  "站点统计面一次 KV 都没碰（读写全在 D1/R2）");
 
-  // ---- 11. 今日活跃翻页与截断标记（W5，2026-12-10）----
-  // 单页 1000 会把首页 KPI 钉死在 1000；今日单独翻 5 页，超过才标 active_truncated，
-  // 历史日仍只取一页（子请求预算留给首页读数）。
-  const big = makeR2();
+  // ---- 11. D1 读面没有翻页上限：同时活跃 > 5000 也不截断（旧 R2 5 页上限已删）----
+  const bigDb = makeSiteD1();
   const bigId = (i) => i.toString(16).padStart(64, "0");
-  const addActive = (bucket, from, to) => {
-    for (let i = from; i < to; i++) {
-      bucket.store.set(`active/${today}/${bigId(i)}`, { body: "1", size: 1, uploaded: new Date() });
-    }
-  };
-  addActive(big, 0, 1001);
+  const insBigPlayer = bigDb.raw.prepare("INSERT OR IGNORE INTO site_players (id, first_day) VALUES (?, ?)");
+  const insBigActive = bigDb.raw.prepare("INSERT OR IGNORE INTO site_active (day, id) VALUES (?, ?)");
+  bigDb.raw.exec("BEGIN");
+  for (let i = 0; i < 5001; i++) {
+    insBigPlayer.run(bigId(i), today);
+    insBigActive.run(today, bigId(i));
+  }
+  bigDb.raw.exec("COMMIT");
   const bigStats = await (await worker.fetch(
-    new Request("https://eratw.example/site/stats"), makeEnv(makeKv(), big), {},
+    new Request("https://eratw.example/site/stats"), makeEnv(makeKv(), makeR2(), bigDb), {},
   )).json();
-  expect(bigStats.players.today_active === 1001 && bigStats.players.active_truncated === false,
-    "今日活跃超过单页 1000 时翻页数全，且不标截断");
-  expect(bigStats.players.truncated === false, "今日翻页不把「累计玩家已截断」误标成真");
-  addActive(big, 1001, 5001);
-  const cappedStats = await (await worker.fetch(
-    new Request("https://eratw.example/site/stats"), makeEnv(makeKv(), big), {},
-  )).json();
-  expect(cappedStats.players.today_active === 5000 && cappedStats.players.active_truncated === true,
-    "超过 5 页时今日活跃按 5000 下限报并标 active_truncated");
-  expect(cappedStats.players.truncated === true, "今日活跃被截断也算整体读数不完整");
+  expect(bigStats.players.today_active === 5001 && bigStats.players.total === 5001,
+    "超 5000 个今日活跃也精确计数（无分页上限）");
+  expect(bigStats.players.active_truncated === false && bigStats.players.truncated === false,
+    "D1 读面两个截断旗标恒为 false（字段形状保留）");
+  expect(bigStats.players.today_new_active === 5001 && bigStats.players.today_new === 5001,
+    "new_active 复用 new_players：5001 人同批写入完全相等");
 
   // ---- 12. 第三方内容故障 m 码（TP-FAULT C 路）：类型码 / 签名盐 / 独立计数 / writeLabel 跳过 ----
   const TP_KIND = "第三方内容故障";

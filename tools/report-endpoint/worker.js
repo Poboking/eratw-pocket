@@ -5,20 +5,22 @@
  *
  * 1. **上报面**（POST /report、GET /reports、GET /report/<键>）：需要令牌，用 KV 存报告；
  *    同一个 POST /report 还接收带 `kind: "update-funnel"` 的更新漏斗批（按事件名+UTC 日
- *    聚合计数进同一个 KV，只读出口 GET /funnel-stats）与 `kind: "player-presence"` 的
- *    匿名玩家登记（按 id 去重进 **R2**，不占 KV 免费额度），与纯文本错误报告按 kind 分流；
+ *    聚合计数进 D1 `funnel_counts`，只读出口 GET /funnel-stats）与 `kind: "player-presence"` 的
+ *    匿名玩家登记（R2 不可变账本 + D1 精确计数器，不占 KV 免费额度），与纯文本错误报告按 kind 分流；
  * 2. **判读面**（GET /stats、GET /sample/<指纹>、POST /reindex）：同样要令牌，只做聚合与历史回填；
  * 3. **更新面**（GET /updates/<file>）：公开只读，从 R2 桶 `eratw-updates` 取产物（APK/zip/manifest），
  *    支持 Range 断点续传，CORS 全开。
  * 4. **统计面**（GET /players、GET /players/raw）：公开只读，**只回总数**，一个匿名编号
  *    都不出网。**主要读面是 GitHub Actions**：公开仓的 workflow 每 30 分钟拉一次 /players/raw，
  *    把数字写进 badges/*.json，shields.io 从 raw.githubusercontent.com 读静态文件，
- *    不直接打本 Worker；/players 本身保留成可选的直连 endpoint 徽章。玩家键存在
- *    `env.TELEMETRY` 这个 R2 桶的 `player/` 与 `active/` 前缀下，**整个统计面一次 KV 都不碰**：
- *    KV 免费档每天 1000 次写 / 1000 次 list 全留给错误报告与漏斗遥测。
- * 5. **站点统计面**（POST /site/hit、GET /site/stats）：公开的浏览 / 下载去重计数，
- *    外加从 player/ 与 active/ 聚合出的玩家数、日活与新增；同样只写 R2 的 `site/` 前缀，
- *    一次 KV 都不碰。写入只收介绍页来源（traesite.cn），读取只回聚合值，边缘缓存 1800 秒（30 分钟）。
+ *    不直接打本 Worker；/players 本身保留成可选的直连 endpoint 徽章。读面只读 **D1 计数器**
+ *    （site_totals / site_daily，O(1) 两行）；`env.TELEMETRY` R2 桶的 `player/` 与 `active/`
+ *    前缀是不可变账本（写面先写 R2 再写 D1，D1 失败回 503 且由每小时 Cron 对账补齐）。
+ *    整个统计面一次 KV 都不碰，KV 免费档每天 1000 次写 / 1000 次 list 全留给错误报告。
+ * 5. **站点统计面**（POST /site/hit、GET /site/stats）：公开的浏览 / 下载去重计数（D1
+ *    site_visitors / site_downloaders），外加玩家数、日活与新增（D1 单一读面）；R2 只剩
+ *    site/ 前缀的 rollup 与峰值。一次 KV 都不碰。写入只收介绍页来源（traesite.cn），
+ *    读取只回聚合值，边缘缓存 300 秒。
  *
  * 部署 runbook（含 KV id 与 secret 的填法）见同目录 wrangler.toml 注释；
  * 本地对拍跑同目录 worker.test.mjs（node，不部署）。
@@ -141,26 +143,16 @@ const PRESENCE_KIND = "player-presence";
 const PLAYER_PREFIX = "player/";
 const ACTIVE_PREFIX = "active/";
 const PLAYER_ID_RE = /^[0-9a-f]{64}$/;
-// R2 没有 KV 那种 expirationTtl：活跃键按 UTC 日前缀隔离，徽章只列今天那一格，
-// 旧键不参与计数、也不影响别的日子的前缀列举。10 GB 免费存储足够放很久；想收尸可在
-// Cloudflare 面板给 active/ 前缀配一条两天的生命周期规则，不另起清理任务。
-// R2 免费档 Class A 写 100 万次/月（约 3.3 万次/天），每个玩家每天一次心跳毫无压力。
+// 活跃键按 UTC 日前缀隔离，旧键由桶生命周期规则（active/ 前缀 21 天）收尸；player/ 持久。
 const PLAYER_R2_PAGE_SIZE = 1000;
-// R2 Class A（list / 写）100 万次/月。玩家数按 16 个 id 首字符分片并行列（见 countPlayerKeys），
-// 900 秒快照下约 96 次刷新/天/徽章；两个徽章并列也远低于额度。KV 的 1000 list/天 一点不碰。
-const PLAYER_LIST_MAX_PAGES = 20;
-// 玩家 id 固定 64 位小写十六进制（PLAYER_ID_RE），按首字符切成 16 个互不重叠的分片并行列举。
-// 顺序翻 3 页实测 5 秒上下，shields 端点徽章会超时渲染成 inaccessible；16 片并行约 1.5 秒。
-// 每片最多翻 3 页，16×3+1=49 发，留在 Worker 免费档单请求 50 发子请求上限内。
-const PLAYER_COUNT_SHARDS = "0123456789abcdef";
-const PLAYER_SHARD_MAX_PAGES = 3;
 const PLAYER_BADGE_CACHE_SECONDS = 300;
-// 玩家总数的单对象快照：徽章请求只读这一格，避免每次触发 16 个分片列举；
-// 超过 900 秒先回旧值、后台刷新（stale-while-revalidate），保证 shields 拿得到快速响应。
-const PLAYER_COUNT_KEY = "meta/player-count.json";
-const PLAYER_COUNT_TTL_SECONDS = 900;
-// R2 list 失败（绑定缺失 / 暂时不可读）时的降级徽章：短缓存，恢复后 1 分钟内刷回真实读数。
+// D1 读面故障（或绑定缺失）时的降级徽章：短缓存，恢复后 1 分钟内刷回真实读数。
 const PLAYER_BADGE_UNAVAILABLE_CACHE_SECONDS = 60;
+// D1 读面异常时按 R2 不可变账本兜底重建统计（只读列举，不写账本）。
+const PLAYER_FALLBACK_ACTIVE_MAX_PAGES = 3; // active/<day>/ 最多 3 页（3000 活跃）；超出标记 truncated
+// 漏斗 D1 写失败时的 R2 暂存前缀；Cron 在非 UTC0 的整点回放并删除。
+const FUNNEL_PENDING_PREFIX = "funnel-pending/";
+const FUNNEL_REPLAY_MAX_PER_RUN = 4;
 
 // 站点统计面（2026-12-03 波）：给 eratw-pocket 介绍页用的公开计数。
 // 写入只从浏览器来：POST /site/hit，body 只认 {"kind":"view|download","id":"<32 位小写十六进制>"}。
@@ -173,24 +165,30 @@ const SITE_VIEW_PREFIX = "site/view/";
 const SITE_DOWNLOAD_PREFIX = "site/download/";
 const SITE_ROLLUP_KEY = "site/rollup.json";
 const SITE_PEAK_KEY = "site/peak-dau.json";
+// 站点统计最近一次 D1 健康读数（只由 D1 正常构建时覆盖），供 D1 不可读时保留历史日新增基线。
+const SITE_LAST_GOOD_KEY = `${SITE_PREFIX}last-good-stats.json`;
 const SITE_ID_RE = /^[0-9a-f]{32}$/;
 // 浏览器侧只白名单自家页面（traesite.cn 任意子域）与本机开发；顶掉直接 curl 的垃圾写入。
 const SITE_ORIGIN_RE = /^https?:\/\/([a-z0-9-]+\.)*traesite\.cn(:\d+)?$/i;
 const SITE_LOCAL_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
 // 近 14 天曲线；站点计数与玩家活跃都用同一窗口，图上一眼能对齐。
 const SITE_HISTORY_DAYS = 14;
-// 玩家前缀最多列 1 万条（10 页）；超出标 truncated，界面按「≥」显示。
-const SITE_PLAYER_LIST_PAGES = 10;
-// 站点去重键最多数 5000 条（5 页）；这个量级足够本介绍页，超出同样标 truncated。
-const SITE_KEY_LIST_PAGES = 5;
-// 今日活跃单独翻 5 页（5000 键）：它是首页最显眼的 KPI，单页 1000 会把玩家看到的读数
-// 钉在 1000。历史日只翻一页 —— 那些读数已经固化在曲线里，多翻只会挤占同一只 Worker 的
-// 50 发子请求预算（今日 5 + 其余 13 天各 1 + 玩家 10 + 访客 5 + 下载 5 + 日前缀 5 ≈ 43）。
-const SITE_ACTIVE_TODAY_PAGES = 5;
-// /site/stats 的浏览器 / 边缘缓存秒数：页面只在滚动到统计区时才取一次，避免无谓请求。
-// 2026-12-03 起从 300 秒调到 1800 秒：统计本身是日粒度，单次聚合最多约 43 次 R2 list
-// （今天活跃 5 页最吃预算，见上方），半小时一次足够实时，Class A（list/写）用量降到 1/6。
-const SITE_STATS_CACHE_SECONDS = 1800;
+// /site/stats 的浏览器 / 边缘缓存秒数：D1 读面是 O(1)（每次约 60 行读到），300 秒足够省掉
+// 无谓请求，又比旧 R2 列举时代（1800 秒）更实时。
+const SITE_STATS_CACHE_SECONDS = 300;
+// 统计对账（Cron `17 * * * *`）：读面只信 D1，D1 必须能自动追上 R2 账本。
+// 预算按 Worker 免费档单次调用 50 发子请求留余量：正常态只花几次 list + 1 行 D1 读；
+// 只有计数不一致才拉 ids 做差集、读 player/<id> 的 body 取真实首登日并补 batch。
+// 单轮最坏预算（UTC0 跳站点/漏斗回放）：active≤2 页×2 日 + D1 4 + batch 2 = 10，
+// player≤10 页 + D1 3 + batch 1 = 14，共享补洞 get ≤20，合计 44；
+// 非 UTC0：active 10 + 站点两组各 4 = 8 + 漏斗回放 4 条（list1+get4+batch1+delete4=10）+ 共享 get 20 = 48。
+const RECONCILE_ACTIVE_MAX_PAGES = 2; // 单日活跃超过 2000 键本轮跳过（2026-12 峰值 514）
+const RECONCILE_PLAYER_MAX_PAGES = 10; // player/ 超过 10000 个对象本轮跳过
+const RECONCILE_MAX_REPAIRS_PER_RUN = 20; // 单轮最多补 20 条需要 R2 get 的行（共享预算，余下下一轮继续）
+const RECONCILE_ACTIVE_MAX_REPAIRS_PER_RUN = 400; // 活跃行补洞不再逐条 get（只补 site_active/已有玩家）；单轮最多 400 条
+const RECONCILE_D1_BATCH_SIZE = 100; // D1 batch 分块，避免单次 batch 过大
+const RECONCILE_SITE_MAX_PAGES = 1; // site/visitor/ 或 site/download/ 超过 1000 键本轮跳过
+const PLAYER_RECONCILE_PENDING_KEY = "meta/reconcile-players-pending";
 
 const RAW_PREFIX = "eratw/";
 const INDEX_PREFIX = "idx/";
@@ -265,7 +263,23 @@ function parseFunnel(body) {
 // `assets_applied/<kind>`，失败档缺 kind 落 `assets_applied`（/funnel-stats 的 name 原样透出）。
 // 失败不抛给 /report：遥测是 best-effort，D1 抖动不该把错误报告与玩家登记拖成 500 重试风暴；
 // 只记一行不含事件明细的错误日志，返回 counted=0。
-async function aggregateFunnel(db, events) {
+async function spoolFunnelPending(bucket, buckets) {
+  if (!bucket) return false;
+  const uuid = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : Math.random().toString(36).slice(2);
+  const key = `${FUNNEL_PENDING_PREFIX}${Date.now()}-${uuid}.json`;
+  try {
+    await bucket.put(key, JSON.stringify({ v: 1, buckets }));
+    console.warn(`[funnel] D1 不可写，批次已暂存 R2 ${key}，等待 Cron 回放`);
+    return true;
+  } catch (spoolErr) {
+    console.error(`[funnel] R2 暂存失败：${spoolErr && spoolErr.message ? spoolErr.message : "unknown"}`);
+    return false;
+  }
+}
+
+async function aggregateFunnel(db, events, bucket) {
   const buckets = new Map();
   for (const ev of events) {
     if (!ev || typeof ev !== "object") continue;
@@ -286,7 +300,8 @@ async function aggregateFunnel(db, events) {
   }
   if (buckets.size === 0) return 0;
   if (!db) {
-    console.error("[funnel] TELEMETRY_DB 未绑定，批次丢弃");
+    console.error("[funnel] TELEMETRY_DB 未绑定，批次转存 R2 暂存");
+    await spoolFunnelPending(bucket, [...buckets.values()]);
     return 0;
   }
   try {
@@ -296,11 +311,72 @@ async function aggregateFunnel(db, events) {
     await db.batch(stmts);
   } catch (err) {
     console.error(`[funnel] D1 写入失败：${err && err.message ? err.message : "unknown"}`);
+    await spoolFunnelPending(bucket, [...buckets.values()]);
     return 0;
   }
   let counted = 0;
   for (const b of buckets.values()) counted += b.add;
   return counted;
+}
+
+/**
+ * Cron 回放 D1 不可写期间暂存在 funnel-pending/ 的漏斗批次。
+ * 单轮最多取 FUNNEL_REPLAY_MAX_PER_RUN 个对象，所有 UPSERT 合成一次 batch；
+ * batch 成功后才删除对应对象（失败保留，下轮重试）。损坏对象记日志后删除，避免堵住队头。
+ */
+async function replayFunnelPending(env) {
+  if (!env.TELEMETRY || !env.TELEMETRY_DB) return 0;
+  const bucket = env.TELEMETRY;
+  const db = env.TELEMETRY_DB;
+  const listed = await listObjectKeys(bucket, FUNNEL_PENDING_PREFIX, 1);
+  if (listed.keys.length === 0) return 0;
+  const keys = listed.keys.slice(0, FUNNEL_REPLAY_MAX_PER_RUN);
+  const stmts = [];
+  const consumed = [];
+  let replayed = 0;
+  for (const key of keys) {
+    const text = await r2Text(await bucket.get(key));
+    let parsed = null;
+    try {
+      parsed = text ? JSON.parse(text) : null;
+    } catch (_) {
+      parsed = null;
+    }
+    if (!parsed || parsed.v !== 1 || !Array.isArray(parsed.buckets)) {
+      console.warn(`[funnel] 暂存对象损坏，删除：${key}`);
+      await bucket.delete(key).catch(() => {});
+      continue;
+    }
+    let valid = false;
+    let addSum = 0;
+    for (const b of parsed.buckets) {
+      if (!b || !DAY_RE.test(b.day || "") || typeof b.name !== "string" || !Number.isInteger(b.add) || b.add <= 0) {
+        continue;
+      }
+      const nameOk = FUNNEL_EVENT_NAMES.includes(b.name) ||
+        (b.name.startsWith("assets_applied/") && FUNNEL_ASSETS_KINDS.has(b.name.slice("assets_applied/".length)));
+      if (!nameOk) continue;
+      stmts.push(db.prepare(FUNNEL_UPSERT_SQL).bind(b.day, b.name, b.add));
+      addSum += b.add;
+      valid = true;
+    }
+    if (!valid) {
+      console.warn(`[funnel] 暂存对象无合法事件，删除：${key}`);
+      await bucket.delete(key).catch(() => {});
+      continue;
+    }
+    consumed.push(key);
+    replayed += addSum;
+  }
+  if (stmts.length === 0) return 0;
+  await runBatched(db, stmts);
+  for (const key of consumed) {
+    await bucket.delete(key).catch((err) => {
+      console.error(`[funnel] 暂存对象删除失败（下轮会重放，UPSERT 幂等但可能重复累加）：${key} ${err && err.message ? err.message : ""}`);
+    });
+  }
+  console.log(`[funnel] 回放暂存批次 ${consumed.length} 个，事件 ${replayed} 条`);
+  return replayed;
 }
 
 // 只带 player-presence kind 的 JSON 才是匿名登记；其余（错误报告、漏斗批、坏 JSON）
@@ -320,96 +396,82 @@ function parsePresence(body) {
 }
 
 /**
- * 登记一次匿名心跳，存储面是 **R2**（env.TELEMETRY），不是 KV。
+ * 登记一次匿名心跳：R2 是**不可变账本**（player/<id> 的 body = 真实首登日，
+ * active/<UTC 日>/<id> = 当日活跃），D1 是**物化视图**（site_players / site_active，
+ * 触发器原子累加 site_daily 与 site_totals）。
  *
- * 累计去重不用计数器：一个 id 一个不可变对象，重发/并发都只写同一个键，R2 里该前缀下
- * 的对象条数就是玩家数 —— 读改写计数器的并发丢增量在这个形状里根本不存在。R2 是强一致的，
- * 写完 `head` 立刻可见，比 KV 的最终一致更适合这条口径。
- * 当日活跃另写 `active/<UTC 日>/<id>`；R2 没有 TTL，靠按天前缀隔离，旧键不进今天的计数。
- *
- * 全程零 KV 调用：判新用 `head`（Class B）、写入用 `put`（Class A），这两个额度都在
- * R2 免费档的 1000 万/100 万每月里，与 KV 的 1000 写/天 完全无关。
+ * 写序固定为「R2 先、D1 后」：R2 写成功而 D1 失败时同请求重试一次，仍失败就抛给路由回 503 ——
+ * 客户端只在 2xx 时记 player_stats_last_at，下次冷启/回前台会重发；每小时 Cron 再用账本把
+ * 漏掉的 D1 行补回。玩家已存在时读 player/<id> 的 body 当 first_day：跨日重试也不会把老玩家
+ * 记成今天新增。全程零 KV 调用：判新用 head、写入用 put，都在 R2 免费额度里。
  */
-async function registerPresence(bucket, id, db = null) {
+async function registerPresence(bucket, id, db) {
   const day = new Date().toISOString().slice(0, 10);
   const playerKey = `${PLAYER_PREFIX}${id}`;
   const isNew = (await bucket.head(playerKey)) === null;
-  if (isNew) await bucket.put(playerKey, day);
+  let firstDay = day;
+  if (isNew) {
+    await bucket.put(playerKey, day);
+  } else {
+    firstDay = await readFirstDayFromLedger(bucket, id, day, db);
+  }
   await bucket.put(`${ACTIVE_PREFIX}${day}/${id}`, "1");
   // D1 精确计数器（2026-12-18）：INSERT OR IGNORE + 触发器累加 site_daily / site_totals。
-  // R2 热路径不变；D1 失败只记日志，下一次 /site/stats 自动回退 R2 聚合，不影响登记响应。
-  if (db) {
-    try {
-      await db.batch([
-        db.prepare("INSERT OR IGNORE INTO site_players (id, first_day) VALUES (?, ?)").bind(id, day),
-        db.prepare("INSERT OR IGNORE INTO site_active (day, id) VALUES (?, ?)").bind(day, id),
-      ]);
-    } catch (err) {
-      console.error(`[site] D1 presence 计数失败：${err && err.message ? err.message : "unknown"}`);
-    }
+  // batch 是事务、OR IGNORE 幂等，重试安全；第二次仍失败则异常向上抛，presence 分支回 503。
+  const stmts = () => [
+    db.prepare("INSERT OR IGNORE INTO site_players (id, first_day) VALUES (?, ?)").bind(id, firstDay),
+    db.prepare("INSERT OR IGNORE INTO site_active (day, id) VALUES (?, ?)").bind(day, id),
+  ];
+  try {
+    await db.batch(stmts());
+  } catch (err) {
+    console.error(`[site] D1 presence 计数失败，重试一次：${err && err.message ? err.message : "unknown"}`);
+    await db.batch(stmts());
   }
   return { day, isNew };
 }
 
-/** 数一个 R2 前缀下有多少对象；R2 list 回 objects/truncated/cursor，与 KV 的 keys/list_complete 不同。 */
-async function countKeys(bucket, prefix, maxPages = PLAYER_LIST_MAX_PAGES) {
-  let count = 0;
-  let cursor;
-  for (let page = 0; page < maxPages; page++) {
-    const list = await bucket.list({ prefix, limit: PLAYER_R2_PAGE_SIZE, cursor });
-    count += list.objects.length;
-    if (!list.truncated) return { count, truncated: false };
-    cursor = list.cursor;
-  }
-  return { count, truncated: true };
-}
-
 /**
- * 玩家总数：按 id 首字符的 16 个分片并行列举。
+ * 账本里 player/<id> 的 body 就是首次见到的 UTC 日。对象读失败（R2 抖动）时异常向上抛：
+ * presence 据此回 503 让客户端重发、对账留到下一轮，不能拿兜底日冒充真实首登日把老玩家
+ * 记成今天新增。
  *
- * 顺序翻页在 3,000 玩家时约 5 秒，shields 端点徽章等不到就把图渲染成 inaccessible；
- * 分片后 16 个 list 并发，一轮约 1.5 秒。id 被 PLAYER_ID_RE 卡死为 64 位小写十六进制，
- * 所以 16 个首字符分片互不重叠、并集就是全部玩家键。
+ * body 缺失/损坏（对象存在但内容不是 YYYY-MM-DD，理论上不会发生）时的兜底优先级：
+ * ① D1 site_players 已有的 first_day（正常路径已入库，最接近真相）；
+ * ② R2 对象的 uploaded 时间（首次 put 的日期，跨日重试时仍是首登日）；
+ * ③ 调用方给的 fallbackDay（只作最后兜底并告警）。
+ * R2 Class B 读，只在老玩家心跳 / 对账补洞时发生。
  */
-async function countPlayerKeys(bucket) {
-  const parts = await Promise.all(
-    [...PLAYER_COUNT_SHARDS].map((ch) =>
-      countKeys(bucket, `${PLAYER_PREFIX}${ch}`, PLAYER_SHARD_MAX_PAGES),
-    ),
-  );
-  return {
-    count: parts.reduce((sum, part) => sum + part.count, 0),
-    truncated: parts.some((part) => part.truncated),
-  };
-}
-
-/** 读玩家总数快照；对象不存在 / 坏 JSON / 字段不对一律当没有，回落到实时列举。 */
-async function readPlayerSnapshot(bucket) {
-  const obj = await bucket.get(PLAYER_COUNT_KEY);
-  if (!obj) return null;
-  try {
-    const parsed = JSON.parse(await obj.text());
-    return parsed && Number.isFinite(parsed.count) ? parsed : null;
-  } catch (_) {
-    return null;
+async function readFirstDayFromLedger(bucket, id, fallbackDay, db) {
+  const obj = await bucket.get(`${PLAYER_PREFIX}${id}`);
+  if (!obj) return fallbackDay;
+  const text = await r2Text(obj);
+  const trimmed = text ? text.trim() : "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  console.warn("[site] player/ 账本 body 不是 YYYY-MM-DD，走兜底链");
+  if (db) {
+    try {
+      const row = await db.prepare("SELECT first_day FROM site_players WHERE id = ?").bind(id).first();
+      if (row && typeof row.first_day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(row.first_day)) {
+        return row.first_day;
+      }
+    } catch (err) {
+      console.error(`[site] 账本兜底读 D1 first_day 失败：${err && err.message ? err.message : "unknown"}`);
+    }
   }
+  if (obj.uploaded instanceof Date && !Number.isNaN(obj.uploaded.getTime())) {
+    return obj.uploaded.toISOString().slice(0, 10);
+  }
+  console.warn("[site] 账本损坏且无 D1/uploaded 兜底，回退调用方兜底日");
+  return fallbackDay;
 }
 
-function playerSnapshotFresh(snapshot) {
-  const at = Date.parse(snapshot.generated_at);
-  return Number.isFinite(at) && Date.now() - at <= PLAYER_COUNT_TTL_SECONDS * 1000;
-}
-
-async function writePlayerSnapshot(bucket, players) {
-  await bucket.put(PLAYER_COUNT_KEY, JSON.stringify({
-    count: players.count,
-    truncated: players.truncated,
-    generated_at: new Date().toISOString(),
-  }));
-}
-
-async function refreshPlayerSnapshot(bucket) {
-  await writePlayerSnapshot(bucket, await countPlayerKeys(bucket));
+/** D1 计数值的防御性解析：null/空串/非有限数一律视为无效（返回 null），不冒充 0。 */
+function finiteCountOrNull(value) {
+  if (value === null || value === undefined || typeof value === "boolean") return null;
+  if (typeof value === "string" && value.trim() === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
 }
 
 /** 千分位纯 JS 实现，不吃 Intl（徽章里 12,345 比 12345 好读，且不引入区域差异）。 */
@@ -420,10 +482,14 @@ function withThousands(n) {
 /**
  * 公开只读的玩家数出口。默认给 shields.io 的 endpoint 徽章用，只出**一个总数**；
  * /players/raw 或 ?format=raw 给部署者自己核对，多带一个今日活跃与生成时刻。
+ * 读面只读 D1 计数器（site_totals / site_daily，O(1) 两行），不再列举 R2：
+ * 迁移重置过的 uploaded、旧 meta 快照与 10k 截断整类问题都不在读路径上。
+ * D1 读失败或绑定缺失：徽章回短缓存 unknown（shields.io 不会把错误页渲染成坏图），
+ * raw 如实 503，不拿 0 冒充真实读数。
  * 免令牌是有意的：徽章要能被 shields.io 与 GitHub 的图片代理匿名拉取，而回包里
  * 没有任何单个 id、没有报告正文、没有设备信息，等于把「一个数」公开而已。
  */
-async function handlePlayers(request, env, url, ctx) {
+async function handlePlayers(request, env, url) {
   const corsHeaders = {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
@@ -435,89 +501,10 @@ async function handlePlayers(request, env, url, ctx) {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return json({ error: "只支持 GET" }, 405);
   }
-  if (!env.TELEMETRY) {
-    return json({ error: "TELEMETRY R2 未绑定：检查 wrangler.toml [[r2_buckets]]" }, 500);
-  }
   const day = new Date().toISOString().slice(0, 10);
   const wantsRaw = url.pathname === "/players/raw" || url.searchParams.get("format") === "raw";
   const metric = url.searchParams.get("metric") === "active" ? "active" : "players";
-  // D1 计数快路径（2026-12-18）：O(1) 读 site_totals / site_daily，不再受 R2 list 分页上限
-  // 与 16 发并行 list 的子请求挤压；表未 seed（无 players 行）或 D1 故障时回退下面的 R2 列举。
-  if (env.TELEMETRY_DB) {
-    try {
-      const totalRow = await env.TELEMETRY_DB.prepare(
-        "SELECT value FROM site_totals WHERE key = 'players'",
-      ).first();
-      if (totalRow) {
-        const dayRow = await env.TELEMETRY_DB.prepare(
-          "SELECT dau FROM site_daily WHERE day = ?",
-        ).bind(day).first();
-        const players = { count: Number(totalRow.value) || 0, truncated: false };
-        const active = { count: Number(dayRow && dayRow.dau) || 0, truncated: false };
-        const fromD1 = wantsRaw
-          ? {
-            players: players.count,
-            active_today: active.count,
-            day,
-            truncated: false,
-            generated_at: new Date().toISOString(),
-          }
-          : metric === "active"
-            ? {
-              schemaVersion: 1,
-              label: "active today",
-              message: withThousands(active.count),
-              color: "blue",
-              cacheSeconds: PLAYER_BADGE_CACHE_SECONDS,
-            }
-            : {
-              schemaVersion: 1,
-              label: "players",
-              message: withThousands(players.count),
-              color: "brightgreen",
-              cacheSeconds: PLAYER_BADGE_CACHE_SECONDS,
-            };
-        return new Response(request.method === "HEAD" ? null : JSON.stringify(fromD1, null, 2), {
-          status: 200,
-          headers: {
-            "content-type": "application/json; charset=utf-8",
-            "cache-control": `public, max-age=${PLAYER_BADGE_CACHE_SECONDS}`,
-            ...corsHeaders,
-          },
-        });
-      }
-    } catch (err) {
-      console.error(`[site] D1 玩家计数读取失败，回退 R2：${err && err.message ? err.message : "unknown"}`);
-    }
-  }
-  // 玩家数按 16 个 id 首字符分片并行列举（见 countPlayerKeys）；raw 是低频核对面才两边都数。
-  // 注意这一格读的是 R2：KV 的 1000 list/天 一点不占，KV 整个挂掉也不影响它。
-  let players = null;
-  let active = null;
-  try {
-    if (wantsRaw) {
-      // raw 是低频核对面，始终实时列举，保证部署者 / Actions 拿到的是真读数。
-      players = await countPlayerKeys(env.TELEMETRY);
-    } else if (metric === "players") {
-      // 徽章面走快照：新鲜直接回；过期先回旧值并后台刷新；没有快照才实时列举并补写。
-      players = await readPlayerSnapshot(env.TELEMETRY);
-      if (!players) {
-        players = await countPlayerKeys(env.TELEMETRY);
-        const write = writePlayerSnapshot(env.TELEMETRY, players).catch(() => {});
-        if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(write); else await write;
-      } else if (!playerSnapshotFresh(players)) {
-        const refresh = refreshPlayerSnapshot(env.TELEMETRY).catch(() => {});
-        if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(refresh); else await refresh;
-      }
-    }
-    if (wantsRaw || metric === "active") active = await countKeys(env.TELEMETRY, `${ACTIVE_PREFIX}${day}/`);
-  } catch (err) {
-    // R2 暂时不可读时不许把 5xx 交给徽章：shields.io 会把错误页渲染成坏图，
-    // GitHub 的图片代理还会把它缓存住。降级成短缓存的 unknown，读面始终干净。
-    // 上游是 GitHub Actions 定时取的静态 JSON 时，它也会跳过这一轮、保留上一次的读数。
-    if (wantsRaw) {
-      return json({ error: "R2 列举暂时不可用，玩家数未取到" }, 503);
-    }
+  const unavailableBadge = () => {
     const unavailable = {
       schemaVersion: 1,
       label: metric === "active" ? "active today" : "players",
@@ -533,33 +520,98 @@ async function handlePlayers(request, env, url, ctx) {
         ...corsHeaders,
       },
     });
+  };
+  if (!env.TELEMETRY_DB) {
+    console.error("[site] TELEMETRY_DB 未绑定，玩家数读面降级");
+    if (wantsRaw) return json({ error: "TELEMETRY_DB D1 未绑定，玩家数未取到" }, 503);
+    return unavailableBadge();
   }
-  let body;
-  if (wantsRaw) {
-    body = {
+  let totalRow = null;
+  let dayRow = null;
+  let d1ReadFailed = false;
+  try {
+    totalRow = await env.TELEMETRY_DB.prepare(
+      "SELECT value FROM site_totals WHERE key = 'players'",
+    ).first();
+    dayRow = await env.TELEMETRY_DB.prepare(
+      "SELECT dau FROM site_daily WHERE day = ?",
+    ).bind(day).first();
+  } catch (err) {
+    // D1 暂时不可读：优先按 R2 不可变账本兜底；兜底也失败才降级 unknown / 503。
+    console.error(`[site] D1 玩家计数读取失败：${err && err.message ? err.message : "unknown"}`);
+    d1ReadFailed = true;
+    totalRow = null;
+  }
+  const totalValid = totalRow && finiteCountOrNull(totalRow.value) !== null;
+  if (!totalValid || d1ReadFailed) {
+    if (d1ReadFailed && env.TELEMETRY) {
+      try {
+        const fallback = await readPlayerCountsFromLedger(env.TELEMETRY, day, {
+          players: wantsRaw || metric === "players",
+          active: wantsRaw || metric === "active",
+        });
+        let body;
+        if (wantsRaw) {
+          const truncated = fallback.players.truncated || fallback.active.truncated;
+          body = {
+            players: fallback.players.count,
+            active_today: fallback.active.count,
+            day,
+            truncated,
+            generated_at: new Date().toISOString(),
+          };
+        } else {
+          const picked = metric === "active" ? fallback.active : fallback.players;
+          const message = `${picked.truncated ? "≥" : ""}${withThousands(picked.count)}`;
+          body = {
+            schemaVersion: 1,
+            label: metric === "active" ? "active today" : "players",
+            message,
+            color: metric === "active" ? "blue" : "brightgreen",
+            cacheSeconds: PLAYER_BADGE_UNAVAILABLE_CACHE_SECONDS,
+          };
+        }
+        return new Response(request.method === "HEAD" ? null : JSON.stringify(body, null, 2), {
+          status: 200,
+          headers: {
+            "content-type": "application/json; charset=utf-8",
+            "cache-control": `public, max-age=${PLAYER_BADGE_UNAVAILABLE_CACHE_SECONDS}`,
+            ...corsHeaders,
+          },
+        });
+      } catch (fallbackErr) {
+        console.error(`[site] R2 账本兜底计数失败：${fallbackErr && fallbackErr.message ? fallbackErr.message : "unknown"}`);
+      }
+    }
+    if (wantsRaw) return json({ error: "D1 玩家计数暂时不可用，玩家数未取到" }, 503);
+    return unavailableBadge();
+  }
+  const players = { count: finiteCountOrNull(totalRow.value), truncated: false };
+  const activeCount = finiteCountOrNull(dayRow && dayRow.dau);
+  const active = { count: activeCount === null ? 0 : activeCount, truncated: false };
+  const body = wantsRaw
+    ? {
       players: players.count,
       active_today: active.count,
       day,
-      truncated: players.truncated || active.truncated,
+      truncated: false,
       generated_at: new Date().toISOString(),
-    };
-  } else if (metric === "active") {
-    body = {
-      schemaVersion: 1,
-      label: "active today",
-      message: withThousands(active.count),
-      color: "blue",
-      cacheSeconds: PLAYER_BADGE_CACHE_SECONDS,
-    };
-  } else {
-    body = {
-      schemaVersion: 1,
-      label: "players",
-      message: withThousands(players.count),
-      color: "brightgreen",
-      cacheSeconds: PLAYER_BADGE_CACHE_SECONDS,
-    };
-  }
+    }
+    : metric === "active"
+      ? {
+        schemaVersion: 1,
+        label: "active today",
+        message: withThousands(active.count),
+        color: "blue",
+        cacheSeconds: PLAYER_BADGE_CACHE_SECONDS,
+      }
+      : {
+        schemaVersion: 1,
+        label: "players",
+        message: withThousands(players.count),
+        color: "brightgreen",
+        cacheSeconds: PLAYER_BADGE_CACHE_SECONDS,
+      };
   return new Response(request.method === "HEAD" ? null : JSON.stringify(body, null, 2), {
     status: 200,
     headers: {
@@ -576,13 +628,12 @@ async function handlePlayers(request, env, url, ctx) {
  * 口径（与玩家数的隐私三条同源）：
  * - 浏览器 id 只做去重键，32 位小写十六进制，与账号 / 设备号 / 存档无关；
  * - 浏览按「人 × UTC 日」去重（view/<日>/<id>）；下载按「人」去重（download/<id>）；
- * - 累计访客 / 下载人数 = 前缀下对象条数；日曲线来自 rollup 的读改写计数，
- *   并发两笔可能丢一次增量，趋势够用（与 funnel 的 best-effort 同口径）；
- * - 玩家数据全部从既有 player/ 与 active/ 前缀聚合：player/ 对象的 uploaded
- *   时间就是首次登记日，active/<日>/ 的对象条数就是当日活跃；新增日活 =
- *   当日活跃里首次登记日 = 当日的那些人 —— 不新增任何 App 侧写入。
- * - 一次 /site/stats 最多约 38 发 R2 子请求（玩家 10 页 + 活跃日 ≤14 + 站点 10 页
- *   + rollup/峰值各 1），留在 Worker 免费档单请求 50 发的上限内；边缘缓存 1800 秒。
+ * - 累计访客 / 下载人数读 D1 site_visitors / site_downloaders（R2 site/ 前缀与键照写，
+ *   作为可重放账本）；日曲线来自 R2 rollup 的读改写计数，并发两笔可能丢一次增量，趋势够用；
+ * - 玩家面是 D1 单一读面（site_players / site_active / site_daily / site_totals，见 buildSiteStats）；
+ *   R2 player/ 与 active/ 只是不可变账本，读面一个字节都不读（rollup/峰值除外）。
+ * - 一次 /site/stats 的 R2 子请求只剩 rollup / 峰值两次 get（+ 峰值变化时一次 put），
+ *   边缘缓存 300 秒。
  * ========================================================================== */
 
 function siteCorsHeaders() {
@@ -617,35 +668,58 @@ async function r2Text(obj) {
   return typeof obj.body === "string" ? obj.body : null;
 }
 
-/** 一个前缀下的全部对象（分页上限 maxPages，超出如实标 truncated）。 */
-async function listPrefixObjects(bucket, prefix, maxPages) {
+/** 按前缀列举 R2 对象键（分页上限 maxPages，超出返回 truncated）。供对账读账本用；读面不调用。 */
+async function listObjectKeys(bucket, prefix, maxPages) {
+  const keys = [];
   const objects = [];
   let cursor;
   for (let page = 0; page < maxPages; page++) {
-    const list = await bucket.list({ prefix, limit: 1000, cursor });
-    objects.push(...list.objects);
-    if (!list.truncated) return { objects, truncated: false };
+    const opts = { prefix, limit: PLAYER_R2_PAGE_SIZE };
+    if (cursor) opts.cursor = cursor;
+    const list = await bucket.list(opts);
+    for (const obj of (list && list.objects) || []) {
+      keys.push(obj.key);
+      objects.push({ key: obj.key, uploaded: obj.uploaded });
+    }
+    if (!list || !list.truncated) return { keys, objects, truncated: false };
     cursor = list.cursor;
+    if (!cursor) return { keys, objects, truncated: true };
   }
-  return { objects, truncated: true };
+  return { keys, objects, truncated: true };
 }
 
-/** active/ 下有哪些「日」前缀：delimiter list 翻页收集，不逐键翻。 */
-async function listDayPrefixes(bucket, prefix) {
-  const days = new Set();
-  let cursor;
-  // R2 的 delimiter list 仍受单页 1000 键上限约束：活跃键多的日子会把后面的前缀挤到下一页，
-  // 所以必须跟着 cursor 翻（实测 2026-12-03：只取首页会漏掉最近一周的日前缀）。
-  for (let page = 0; page < 5; page++) {
-    const list = await bucket.list({ prefix, delimiter: "/", cursor });
-    for (const p of list.delimitedPrefixes || []) {
-      const day = p.slice(prefix.length).replace(/\/$/, "");
-      if (/^\d{4}-\d{2}-\d{2}$/.test(day)) days.add(day);
+/** 提取 R2 对象 uploaded 的 UTC 日；缺失/非法返回 null（不拿今天冒充）。 */
+function utcDayOfUploaded(value) {
+  if (value === undefined || value === null) return null;
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * D1 读面异常时的玩家计数兜底：按 R2 不可变账本（player/ 与 active/<day>/）列举计数。
+ * 只读不写，不触碰 KV；超过页上限如实标记 truncated，绝不拿截断值冒充精确数。
+ */
+async function readPlayerCountsFromLedger(bucket, day, need) {
+  const out = {};
+  if (need.players) {
+    const listed = await listObjectKeys(bucket, PLAYER_PREFIX, RECONCILE_PLAYER_MAX_PAGES);
+    let count = 0;
+    for (const key of listed.keys) {
+      if (PLAYER_ID_RE.test(key.slice(PLAYER_PREFIX.length))) count += 1;
     }
-    if (!list.truncated) break;
-    cursor = list.cursor;
+    out.players = { count, truncated: listed.truncated };
   }
-  return [...days];
+  if (need.active) {
+    const prefix = `${ACTIVE_PREFIX}${day}/`;
+    const listed = await listObjectKeys(bucket, prefix, PLAYER_FALLBACK_ACTIVE_MAX_PAGES);
+    let count = 0;
+    for (const key of listed.keys) {
+      if (PLAYER_ID_RE.test(key.slice(prefix.length))) count += 1;
+    }
+    out.active = { count, truncated: listed.truncated };
+  }
+  return out;
 }
 
 /** 最近 n 个 UTC 日，升序；图表的横轴以它为准，缺数据的那天保留 0 / null。 */
@@ -761,14 +835,7 @@ async function handleSiteHit(request, env) {
   }
 }
 
-/**
- * 聚合一次 /site/stats。玩家面全部来自既有 R2 前缀，不新增任何 App 侧写入：
- * - 当前玩家 = player/ 对象数；每日新增 = 对象 uploaded 的 UTC 日；
- * - 当前日活 = active/<今日>/ 对象数；
- * - 历史日活 = active/<历史日>/ 对象数（只算还留着的日前缀，生命周期规则删掉的就 null）；
- * - 新增日活 = 当日活跃 id 里，首次登记日也是当日的数量（用 player 的 uploaded 反查）；
- * - 历史最高日活 = 本地持久化的峰值 + 窗口内实测，取大者（峰值不随活跃键过期而丢）。
- */
+/** 访客 / 下载人去重计数落 D1；best-effort：失败只记日志，不拖垮页面访问（/site/hit 照样回 204）。 */
 async function bumpSiteCounterD1(db, table, id, day) {
   if (!db) return;
   try {
@@ -779,45 +846,60 @@ async function bumpSiteCounterD1(db, table, id, day) {
 }
 
 /**
- * D1 计数路径（2026-12-18）：玩家总数/日新增/日活/新增日活/访客/下载全部来自
- * site_players、site_active、site_daily、site_totals 四张表与触发器，O(1) 聚合，
- * 不再受 list 分页 10k/5k 静默截断与 50 子请求上限挤压。仅 R2 的 rollup/峰值
- * 与当日浏览/下载仍读对象。
+ * 站点统计的唯一读面（D1 单一读面 + R2 仅作不可变账本与 rollup/峰值）：
+ * 玩家总数 / 日新增 / 日活 / 新增日活 / 访客 / 下载全部来自 site_players、site_active、
+ * site_daily、site_totals 与触发器，O(1) 聚合；不再列 R2 player/active 前缀，也就没有
+ * uploaded 被迁移重置、10k 截断与 50 子请求挤压这些问题。
+ * - new_active 与 new_players 同源同批写入（登记时 site_players 与 site_active 同时插入），
+ *   恒等，直接复用 new_players，不再做原先 ~12k 行的 JOIN；
+ * - retained_from = 最早有日活（dau > 0）的 UTC 日；早于它的日子 dau / new_active 回 null
+ *   （2026-12-05 之前没有日活账本，不能让 11 月那些 0 冒充真实读数）。
+ * R2 只读 site/rollup.json（今日浏览/下载）与 site/peak-dau.json（历史峰值，不随 active/ 过期而丢）。
  */
-async function buildSiteStatsD1(bucket, db) {
+async function buildSiteStats(bucket, db) {
   const today = new Date().toISOString().slice(0, 10);
   const days = lastUtcDays(today, SITE_HISTORY_DAYS);
   const firstDay = days[0];
 
-  const totalsRows = (await db.prepare(
-    "SELECT key, value FROM site_totals WHERE key IN ('players', 'visitors', 'downloaders')",
-  ).all()).results || [];
-  const totals = { players: 0, visitors: 0, downloaders: 0 };
-  for (const row of totalsRows) {
-    if (row.key in totals) totals[row.key] = Number(row.value) || 0;
+  let totalsRows;
+  let dailyRows;
+  let retainedRow;
+  try {
+    totalsRows = (await db.prepare(
+      "SELECT key, value FROM site_totals WHERE key IN ('players', 'visitors', 'downloaders')",
+    ).all()).results || [];
+    dailyRows = (await db.prepare(
+      "SELECT day, new_players, dau FROM site_daily WHERE day >= ? AND day <= ? ORDER BY day ASC",
+    ).bind(firstDay, today).all()).results || [];
+    retainedRow = await db.prepare(
+      "SELECT MIN(day) AS d FROM site_daily WHERE dau > 0",
+    ).first();
+  } catch (err) {
+    const wrapped = new Error(`D1 统计读取失败：${err && err.message ? err.message : "unknown"}`);
+    wrapped.d1ReadFailed = true;
+    throw wrapped;
   }
-  const dailyRows = (await db.prepare(
-    "SELECT day, new_players, dau FROM site_daily WHERE day >= ? AND day <= ? ORDER BY day ASC",
-  ).bind(firstDay, today).all()).results || [];
+  // 三个键由 0003 迁移 seed 且触发器只增；查表拿不到说明 D1 数据损坏，宁可 503 也不拿 0 冒充。
+  const totals = { players: null, visitors: null, downloaders: null };
+  for (const row of totalsRows) {
+    if (row.key in totals) totals[row.key] = finiteCountOrNull(row.value);
+  }
+  for (const key of Object.keys(totals)) {
+    if (totals[key] === null) throw new Error(`site_totals 缺少或损坏 key=${key}`);
+  }
   const byDay = new Map(dailyRows.map((r) => [r.day, r]));
-  const newActiveRows = (await db.prepare(
-    `SELECT a.day AS day, COUNT(*) AS n
-       FROM site_active a JOIN site_players p ON p.id = a.id
-      WHERE a.day >= ? AND a.day <= ? AND p.first_day = a.day
-      GROUP BY a.day`,
-  ).bind(firstDay, today).all()).results || [];
-  const newActiveByDay = new Map(newActiveRows.map((r) => [r.day, Number(r.n) || 0]));
-  const retainedRow = await db.prepare(
-    "SELECT MIN(day) AS d FROM site_daily WHERE dau > 0",
-  ).first();
+  const retainedFrom = retainedRow && retainedRow.d ? retainedRow.d : null;
 
   const playerDays = days.map((day) => {
     const row = byDay.get(day);
+    const inRetention = retainedFrom !== null && day >= retainedFrom;
+    const newPlayers = row ? Number(row.new_players) || 0 : 0;
     return {
       day,
-      new_players: row ? Number(row.new_players) || 0 : 0,
-      dau: row ? Number(row.dau) || 0 : null,
-      new_active: row ? (newActiveByDay.get(day) || 0) : null,
+      new_players: newPlayers,
+      // 保留期之前没有日活账本 ⇒ null；保留期之内缺行是真实的 0 活跃，不能回成 null。
+      dau: inRetention ? ((row && Number(row.dau)) || 0) : null,
+      new_active: inRetention ? newPlayers : null,
     };
   });
 
@@ -834,7 +916,7 @@ async function buildSiteStatsD1(bucket, db) {
   let peak = await readSitePeak(bucket);
   let peakDirty = false;
   for (const entry of playerDays) {
-    // dau === null 表示当天完全没有记录；历史上 R2 日活键过期后该日为 null，峰值保留。
+    // dau === null 表示当天没有可信账本（早于 retained_from）；不参与峰值比较，峰值保留。
     if (entry.dau === null) continue;
     if (!peak || entry.dau > peak.count) {
       peak = { count: entry.dau, day: entry.day };
@@ -842,10 +924,11 @@ async function buildSiteStatsD1(bucket, db) {
     }
   }
   if (peakDirty && peak) {
+    // best-effort：峰值持久化失败只影响历史峰值，接口照样回当前读数。
     await bucket.put(SITE_PEAK_KEY, JSON.stringify(peak)).catch(() => {});
   }
 
-  const todayRow = byDay.get(today);
+  const todayEntry = playerDays[playerDays.length - 1];
   const rollupDays = Object.keys(rollup.days).sort();
   return {
     v: 1,
@@ -862,78 +945,135 @@ async function buildSiteStatsD1(bucket, db) {
     },
     players: {
       total: totals.players,
-      today_new: todayRow ? Number(todayRow.new_players) || 0 : 0,
-      today_active: todayRow ? Number(todayRow.dau) || 0 : 0,
-      today_new_active: todayRow ? (newActiveByDay.get(today) || 0) : 0,
+      today_new: todayEntry.new_players,
+      today_active: todayEntry.dau === null ? 0 : todayEntry.dau,
+      today_new_active: todayEntry.new_active === null ? 0 : todayEntry.new_active,
       peak_dau: peak ? peak.count : null,
       peak_day: peak ? peak.day : null,
-      retained_from: retainedRow && retainedRow.d ? retainedRow.d : null,
+      retained_from: retainedFrom,
       days: playerDays,
+      // D1 计数器没有列举上限，两个截断旗标恒为 false；保留字段形状兼容下游消费者。
       truncated: false,
       active_truncated: false,
     },
   };
 }
 
-async function buildSiteStats(bucket, db = null) {
-  if (db) {
-    try {
-      return await buildSiteStatsD1(bucket, db);
-    } catch (err) {
-      console.error(`[site] D1 统计读取失败，回退 R2：${err && err.message ? err.message : "unknown"}`);
-    }
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** 读取最近一次 D1 健康统计快照；缺失或结构损坏按不可用处理（不拿 0 冒充历史）。 */
+async function readLastGoodSiteStats(bucket) {
+  const text = await r2Text(await bucket.get(SITE_LAST_GOOD_KEY));
+  if (!text) return null;
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (_) {
+    return null;
   }
-  const today = new Date().toISOString().slice(0, 10);
+  if (!parsed || typeof parsed !== "object" || parsed.v !== 1) return null;
+  const players = parsed.players;
+  const site = parsed.site;
+  if (!players || typeof players !== "object" || !Array.isArray(players.days)) return null;
+  if (!site || typeof site !== "object") return null;
+  if (typeof players.total !== "number" || !Number.isFinite(players.total)) return null;
+  if (players.retained_from !== null && !DAY_RE.test(players.retained_from || "")) return null;
+  return parsed;
+}
+
+/**
+ * D1 读面不可读时的应急重建：R2 是唯一账本，不需要 D1 参与。
+ * - players.total 来自 player/ 列举；今日新增按 player/ 对象 uploaded 的 UTC 日计数
+ *   （player/ 只在首登时写一次；12-18 迁移前的老对象 uploaded 被重置成 12-18，
+ *   因此早于基线日的历史 new_players 只信 SITE_LAST_GOOD_KEY 快照，不用 uploaded 反推）。
+ * - 14 日 dau 逐日列举 active/<day>/；访客/下载人列举 site/visitor/、site/download/。
+ * - 子请求上限：player ≤10 + active 14 + visitor/download 2 + rollup/快照 2 + 峰值写 ≤1 = 29。
+ * - 任何列举被截断都如实置 truncated 旗标，不冒充精确读数；响应带 degraded:true。
+ */
+async function buildSiteStatsFromLedger(bucket, now = new Date()) {
+  const today = now.toISOString().slice(0, 10);
   const days = lastUtcDays(today, SITE_HISTORY_DAYS);
-
-  const players = await listPrefixObjects(bucket, PLAYER_PREFIX, SITE_PLAYER_LIST_PAGES);
-  const playerDay = new Map();
-  for (const obj of players.objects) {
-    const id = obj.key.slice(PLAYER_PREFIX.length);
-    const uploaded = obj.uploaded ? new Date(obj.uploaded) : null;
-    if (uploaded && !Number.isNaN(uploaded.getTime())) {
-      playerDay.set(id, uploaded.toISOString().slice(0, 10));
+  const snapshot = await readLastGoodSiteStats(bucket);
+  if (!snapshot) throw new Error("缺少或损坏 site/last-good-stats.json，无法重建历史新增基线");
+  const snapshotDay = DAY_RE.test(snapshot.day || "") ? snapshot.day : null;
+  const snapDays = new Map();
+  for (const entry of snapshot.players.days) {
+    if (entry && DAY_RE.test(entry.day || "") && Number.isFinite(Number(entry.new_players))) {
+      snapDays.set(entry.day, Math.max(0, Math.floor(Number(entry.new_players))));
     }
   }
-  const newPlayers = new Map(days.map((day) => [day, 0]));
-  for (const day of playerDay.values()) {
-    if (newPlayers.has(day)) newPlayers.set(day, newPlayers.get(day) + 1);
-  }
 
-  const retainedDays = new Set(await listDayPrefixes(bucket, ACTIVE_PREFIX));
-  const activeByDay = new Map();
-  for (const day of days) {
-    if (!retainedDays.has(day)) continue;
-    const prefix = `${ACTIVE_PREFIX}${day}/`;
-    // 今天翻满上限（首页 KPI 要准）；历史日只取第一页：它们已是曲线上的历史读数，
-    // 每多翻一页都挤占同一只 Worker 的 50 发子请求预算。
-    const list = day === today
-      ? await listPrefixObjects(bucket, prefix, SITE_ACTIVE_TODAY_PAGES)
-      : await bucket.list({ prefix, limit: 1000 });
-    const ids = new Set();
-    for (const obj of list.objects) ids.add(obj.key.slice(prefix.length));
-    activeByDay.set(day, { ids, truncated: list.truncated });
+  const playersListed = await listObjectKeys(bucket, PLAYER_PREFIX, RECONCILE_PLAYER_MAX_PAGES);
+  const playerObjs = (playersListed.objects || []).filter((o) =>
+    PLAYER_ID_RE.test(o.key.slice(PLAYER_PREFIX.length)));
+  if (playerObjs.length === 0 && !playersListed.truncated && Number(snapshot.players.total) > 0) {
+    throw new Error("R2 player/ 账本为空但 last-good 快照非空，拒绝用 0 冒充");
   }
-
-  const playerDays = days.map((day) => {
-    const active = activeByDay.get(day);
-    let newActive = null;
-    if (active) {
-      newActive = 0;
-      for (const id of active.ids) {
-        if (playerDay.get(id) === day) newActive += 1;
+  let uploadedNewByDay = null;
+  if (playerObjs.length === 0) {
+    uploadedNewByDay = new Map();
+  } else {
+    const counts = new Map();
+    let ok = true;
+    for (const obj of playerObjs) {
+      const day = utcDayOfUploaded(obj.uploaded);
+      if (!day) {
+        ok = false;
+        break;
       }
+      counts.set(day, (counts.get(day) || 0) + 1);
     }
+    if (ok) uploadedNewByDay = counts;
+  }
+
+  const activeByDay = new Map();
+  let activeTruncated = false;
+  for (const day of days) {
+    const prefix = `${ACTIVE_PREFIX}${day}/`;
+    const listed = await listObjectKeys(bucket, prefix, 1);
+    if (listed.truncated) activeTruncated = true;
+    let count = 0;
+    for (const key of listed.keys) {
+      if (PLAYER_ID_RE.test(key.slice(prefix.length))) count += 1;
+    }
+    activeByDay.set(day, count);
+  }
+
+  const visitorsListed = await listObjectKeys(bucket, SITE_VISITOR_PREFIX, 1);
+  const downloadersListed = await listObjectKeys(bucket, SITE_DOWNLOAD_PREFIX, 1);
+  const countSiteIds = (listed, prefix) => {
+    let count = 0;
+    for (const key of listed.keys) {
+      if (SITE_ID_RE.test(key.slice(prefix.length))) count += 1;
+    }
+    return count;
+  };
+  const visitors = countSiteIds(visitorsListed, SITE_VISITOR_PREFIX);
+  const downloaders = countSiteIds(downloadersListed, SITE_DOWNLOAD_PREFIX);
+  const siteTruncated = visitorsListed.truncated || downloadersListed.truncated;
+
+  const retainedFrom = snapshot.players.retained_from || null;
+  const playerDays = days.map((day) => {
+    const inRetention = retainedFrom !== null && day >= retainedFrom;
+    let newPlayers;
+    if (uploadedNewByDay && (day === today || (snapshotDay !== null && day > snapshotDay))) {
+      newPlayers = uploadedNewByDay.get(day) || 0;
+    } else if (snapDays.has(day)) {
+      newPlayers = snapDays.get(day);
+    } else if (uploadedNewByDay) {
+      newPlayers = uploadedNewByDay.get(day) || 0;
+    } else {
+      newPlayers = 0;
+    }
+    const dau = inRetention ? (activeByDay.get(day) || 0) : null;
     return {
       day,
-      new_players: newPlayers.get(day) || 0,
-      dau: active ? active.ids.size : null,
-      new_active: newActive,
+      new_players: newPlayers,
+      dau,
+      new_active: inRetention ? newPlayers : null,
     };
   });
 
-  const visitors = await listPrefixObjects(bucket, SITE_VISITOR_PREFIX, SITE_KEY_LIST_PAGES);
-  const downloaders = await listPrefixObjects(bucket, SITE_DOWNLOAD_PREFIX, SITE_KEY_LIST_PAGES);
   const rollup = await readSiteRollup(bucket);
   const siteDays = days.map((day) => {
     const entry = rollup.days[day] || {};
@@ -944,7 +1084,11 @@ async function buildSiteStats(bucket, db = null) {
     };
   });
 
-  let peak = await readSitePeak(bucket);
+  let peak = null;
+  const snapPeak = Number(snapshot.players.peak_dau);
+  if (Number.isFinite(snapPeak) && DAY_RE.test(snapshot.players.peak_day || "")) {
+    peak = { count: snapPeak, day: snapshot.players.peak_day };
+  }
   let peakDirty = false;
   for (const entry of playerDays) {
     if (entry.dau === null) continue;
@@ -953,52 +1097,42 @@ async function buildSiteStats(bucket, db = null) {
       peakDirty = true;
     }
   }
-  if (peakDirty && peak) {
-    // best-effort：峰值持久化失败只影响历史峰值，接口照样回当前读数。
+  if (peakDirty && peak && !activeTruncated) {
     await bucket.put(SITE_PEAK_KEY, JSON.stringify(peak)).catch(() => {});
   }
 
-  const todayEntry = playerDays.find((entry) => entry.day === today) || {
-    new_players: 0,
-    dau: null,
-    new_active: null,
-  };
+  const todayEntry = playerDays[playerDays.length - 1];
   const rollupDays = Object.keys(rollup.days).sort();
   return {
     v: 1,
-    generated_at: new Date().toISOString(),
+    generated_at: now.toISOString(),
     day: today,
+    degraded: true,
     site: {
-      visitors: visitors.objects.length,
-      downloaders: downloaders.objects.length,
+      visitors,
+      downloaders,
       today_views: Number(rollup.days[today] && rollup.days[today].views) || 0,
       today_downloads: Number(rollup.days[today] && rollup.days[today].downloads) || 0,
-      since: rollupDays[0] || today,
+      since: rollupDays[0] || (DAY_RE.test(snapshot.site.since || "") ? snapshot.site.since : today),
       days: siteDays,
-      truncated: visitors.truncated || downloaders.truncated,
+      truncated: siteTruncated,
     },
     players: {
-      total: players.objects.length,
+      total: playerObjs.length,
       today_new: todayEntry.new_players,
-      today_active: todayEntry.dau,
-      today_new_active: todayEntry.new_active,
+      today_active: todayEntry.dau === null ? 0 : todayEntry.dau,
+      today_new_active: todayEntry.new_active === null ? 0 : todayEntry.new_active,
       peak_dau: peak ? peak.count : null,
       peak_day: peak ? peak.day : null,
-      retained_from: retainedDays.size ? [...retainedDays].sort()[0] : null,
+      retained_from: retainedFrom,
       days: playerDays,
-      // 总旗标：累计玩家列表或任一日的活跃列表被翻页上限截断即为 true；
-      // 站点页据此给「累计玩家」KPI 加 ≥（既有行为，今日活跃截断也会让它为 true）。
-      truncated:
-        players.truncated ||
-        [...activeByDay.values()].some((entry) => entry.truncated),
-      // 今日活跃单独再报一份：它与累计玩家不是同一只上限，供 API 消费者
-      // 判断「今日日活是下限」；站点页当前只显示数值，未消费该字段（前端标记已取消）。
-      active_truncated: (activeByDay.get(today) || { truncated: false }).truncated,
+      truncated: playersListed.truncated,
+      active_truncated: activeTruncated,
     },
   };
 }
 
-/** 公开只读；GET 走 Cache API（1800 秒），HEAD / 预检不进缓存。 */
+/** 公开只读；GET 走 Cache API（300 秒；D1 读故障按 R2 账本降级重建时为 60 秒），HEAD / 预检不进缓存。 */
 async function handleSiteStats(request, env, url, ctx) {
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: siteCorsHeaders() });
@@ -1007,25 +1141,56 @@ async function handleSiteStats(request, env, url, ctx) {
     return siteJson({ error: "只支持 GET" }, 405);
   }
   if (!env.TELEMETRY) return siteJson({ error: "TELEMETRY R2 未绑定：检查 wrangler.toml" }, 503);
+  if (!env.TELEMETRY_DB) return siteJson({ error: "TELEMETRY_DB D1 未绑定：检查 wrangler.toml" }, 503);
   const canCache =
     request.method === "GET" && typeof caches !== "undefined" && caches && caches.default;
-  const cacheKey = canCache ? new Request(url.toString(), { method: "GET" }) : null;
+  let cacheKey = null;
   if (canCache) {
-    const hit = await caches.default.match(cacheKey);
-    if (hit) return hit;
+    cacheKey = new Request(url.toString(), { method: "GET" });
+    try {
+      const hit = await caches.default.match(cacheKey);
+      if (hit) return hit;
+    } catch (err) {
+      // 边缘缓存故障不挡读面：降级为直接回源。
+      console.warn(`[site] /site/stats 边缘缓存读取失败：${err && err.message ? err.message : "unknown"}`);
+    }
   }
   let payload;
+  let primaryBuilt = false;
   try {
     payload = await buildSiteStats(env.TELEMETRY, env.TELEMETRY_DB);
+    primaryBuilt = true;
   } catch (err) {
-    return siteJson({ error: "统计暂时不可用" }, 503);
+    console.error(`[site] 统计读取失败（D1/R2）：${err && err.message ? err.message : "unknown"}`);
+    if (err && err.d1ReadFailed) {
+      try {
+        payload = await buildSiteStatsFromLedger(env.TELEMETRY);
+        console.warn("[site] D1 不可读，已按 R2 不可变账本降级重建统计");
+      } catch (fallbackErr) {
+        console.error(`[site] R2 账本降级重建失败：${fallbackErr && fallbackErr.message ? fallbackErr.message : "unknown"}`);
+        return siteJson({ error: "统计暂时不可用" }, 503);
+      }
+    } else {
+      return siteJson({ error: "统计暂时不可用" }, 503);
+    }
   }
+  if (primaryBuilt) {
+    // 只在 D1 健康时刷新基线快照；失败不挡正常读面（降级重建时要用它保留历史日新增）。
+    try {
+      const snapshotWrite = env.TELEMETRY.put(SITE_LAST_GOOD_KEY, JSON.stringify(payload)).catch(() => {});
+      if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(Promise.resolve(snapshotWrite));
+      else await Promise.resolve(snapshotWrite);
+    } catch (err) {
+      console.warn(`[site] last-good 快照写入失败：${err && err.message ? err.message : "unknown"}`);
+    }
+  }
+  const cacheSeconds = payload.degraded ? PLAYER_BADGE_UNAVAILABLE_CACHE_SECONDS : SITE_STATS_CACHE_SECONDS;
   if (request.method === "HEAD") {
     return new Response(null, {
       status: 200,
       headers: {
         "content-type": "application/json; charset=utf-8",
-        "cache-control": `public, max-age=${SITE_STATS_CACHE_SECONDS}`,
+        "cache-control": `public, max-age=${cacheSeconds}`,
         ...siteCorsHeaders(),
       },
     });
@@ -1034,14 +1199,18 @@ async function handleSiteStats(request, env, url, ctx) {
     status: 200,
     headers: {
       "content-type": "application/json; charset=utf-8",
-      "cache-control": `public, max-age=${SITE_STATS_CACHE_SECONDS}`,
+      "cache-control": `public, max-age=${cacheSeconds}`,
       ...siteCorsHeaders(),
     },
   });
   if (canCache) {
-    const stored = caches.default.put(cacheKey, response.clone());
-    if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(stored);
-    else await stored;
+    try {
+      const stored = caches.default.put(cacheKey, response.clone());
+      if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(Promise.resolve(stored).catch(() => {}));
+      else await Promise.resolve(stored).catch(() => {});
+    } catch (err) {
+      console.warn(`[site] /site/stats 边缘缓存写入失败：${err && err.message ? err.message : "unknown"}`);
+    }
   }
   return response;
 }
@@ -2508,13 +2677,272 @@ async function buildKojoFeedbackSnapshot(env) {
   return { ok: true, bytes, targets: Object.keys(targets).length, enabled };
 }
 
+/**
+ * 统计对账（Cron `17 * * * *`）：读面只信 D1，所以 D1 必须能自动追上 R2 不可变账本。
+ *
+ * - 每小时：对账今天 + 昨天的活跃。先比 site_daily.dau 与 R2 active/<day>/ 的键数，
+ *   相等就零额外读、零写（健康态常态）；不等才拉 D1 ids 做差集，缺的 id 读 player/<id> 的
+ *   body 取真实首登日，batch INSERT OR IGNORE 进 site_players + site_active（触发器把
+ *   site_daily / site_totals 一并修正）。
+ * - 每天一轮（UTC 0 点后的第一轮，即 00:17 UTC）：对账玩家总数。先比 site_totals.players
+ *   与 R2 player/ 的键数，不等才差集补齐 site_players；首登日在 retained_from 之后（有可信
+ *   日活账本的区间）才连带补 site_active(first_day, id)，早于 retained_from 的日子不伪造
+ *   部分 dau、也不把 retained_from 往前拽。
+ * - 子请求预算（免费档 50/次）：列表 ≤ 6 + 12 页，D1 读 ≤ 5 次，补洞 ≤ 20 条（每条 1 次
+ *   R2 get），batch ≤ 3 次，最坏 ~47；正常态只有 2~7 次 list + 1 行 D1 读。
+ * - 只增不删：D1 比 R2 多（只可能是 R2 active/ 到了 21 天生命周期）只告警，不回删。
+ */
+async function runBatched(db, stmts) {
+  for (let i = 0; i < stmts.length; i += RECONCILE_D1_BATCH_SIZE) {
+    await db.batch(stmts.slice(i, i + RECONCILE_D1_BATCH_SIZE));
+  }
+}
+
+async function reconcileActiveDay(bucket, db, day, budget) {
+  const prefix = `${ACTIVE_PREFIX}${day}/`;
+  const listed = await listObjectKeys(bucket, prefix, RECONCILE_ACTIVE_MAX_PAGES);
+  if (listed.truncated) {
+    console.warn(`[reconcile] active/${day} 超过 ${RECONCILE_ACTIVE_MAX_PAGES} 页，本轮跳过`);
+    return { repaired: 0, playersPending: false };
+  }
+  const r2Ids = new Set();
+  for (const key of listed.keys) {
+    const id = key.slice(prefix.length);
+    if (PLAYER_ID_RE.test(id)) r2Ids.add(id);
+  }
+  const dayRow = await db.prepare("SELECT dau FROM site_daily WHERE day = ?").bind(day).first();
+  const d1Dau = dayRow ? Number(dayRow.dau) || 0 : 0;
+  if (d1Dau === r2Ids.size) return { repaired: 0, playersPending: false };
+  const rows = (await db.prepare("SELECT id FROM site_active WHERE day = ?").bind(day).all()).results || [];
+  const d1Ids = new Set(rows.map((row) => row.id));
+  const missing = [];
+  for (const id of r2Ids) {
+    if (!d1Ids.has(id)) missing.push(id);
+  }
+  if (missing.length === 0) {
+    console.warn(
+      `[reconcile] active/${day} 无缺失 id 可补（site_daily.dau=${d1Dau}、R2=${r2Ids.size}、D1 行=${d1Ids.size}），只告警不删除`,
+    );
+    return { repaired: 0, playersPending: false };
+  }
+  const activeTodo = missing.slice(0, RECONCILE_ACTIVE_MAX_REPAIRS_PER_RUN);
+  // 活跃补齐不再逐条读 player/<id>：先一次性拿 D1 已有玩家 id，缺失玩家（只有新玩家）才受
+  // 共享 R2 get 预算约束；超预算的把 site_active 先补上并置 pending，下一轮由玩家对账补
+  // site_players（宁可晚一轮恢复总数，也不为读 body 把一次 Cron 的子请求打爆）。
+  const d1Players = (await db.prepare("SELECT id FROM site_players").all()).results || [];
+  const d1PlayerIds = new Set(d1Players.map((row) => row.id));
+  const candidateIds = activeTodo.filter((id) => !d1PlayerIds.has(id));
+  const inspectCount = Math.min(candidateIds.length, budget.left);
+  budget.left -= inspectCount;
+  const playersPending = candidateIds.length > inspectCount;
+  const firstDayById = new Map();
+  for (const id of candidateIds.slice(0, inspectCount)) {
+    firstDayById.set(id, await readFirstDayFromLedger(bucket, id, day, db));
+  }
+  const stmts = [];
+  for (const id of activeTodo) {
+    const firstDay = firstDayById.get(id);
+    if (firstDay) {
+      stmts.push(db.prepare("INSERT OR IGNORE INTO site_players (id, first_day) VALUES (?, ?)").bind(id, firstDay));
+    }
+    stmts.push(db.prepare("INSERT OR IGNORE INTO site_active (day, id) VALUES (?, ?)").bind(day, id));
+  }
+  await runBatched(db, stmts);
+  console.log(
+    `[reconcile] active/${day} 补齐 ${activeTodo.length}/${missing.length} 个活跃 id（顺带玩家 ${firstDayById.size}）` +
+    (playersPending ? "；余下缺 players 行的玩家待下一轮对账" : ""),
+  );
+  return { repaired: activeTodo.length, playersPending };
+}
+
+async function reconcilePlayers(bucket, db, today, budget) {
+  const listed = await listObjectKeys(bucket, PLAYER_PREFIX, RECONCILE_PLAYER_MAX_PAGES);
+  if (listed.truncated) {
+    console.warn(`[reconcile] player/ 超过 ${RECONCILE_PLAYER_MAX_PAGES} 页，本轮跳过`);
+    return { repaired: 0, remaining: 0 };
+  }
+  const r2Ids = new Set();
+  for (const key of listed.keys) {
+    const id = key.slice(PLAYER_PREFIX.length);
+    if (PLAYER_ID_RE.test(id)) r2Ids.add(id);
+  }
+  const totalRow = await db.prepare("SELECT value FROM site_totals WHERE key = 'players'").first();
+  const d1Total = totalRow ? Number(totalRow.value) || 0 : 0;
+  if (d1Total === r2Ids.size) return { repaired: 0, remaining: 0 };
+  const rows = (await db.prepare("SELECT id FROM site_players").all()).results || [];
+  const d1Ids = new Set(rows.map((row) => row.id));
+  const missing = [];
+  for (const id of r2Ids) {
+    if (!d1Ids.has(id)) missing.push(id);
+  }
+  if (missing.length === 0) {
+    console.warn(
+      `[reconcile] site_players 无缺失 id 可补（site_totals.players=${d1Total}、R2=${r2Ids.size}、D1 行=${d1Ids.size}），只告警不删除`,
+    );
+    return { repaired: 0, remaining: 0 };
+  }
+  const todo = missing.slice(0, budget.left);
+  budget.left -= todo.length;
+  const remaining = missing.length - todo.length;
+  if (todo.length === 0) return { repaired: 0, remaining };
+  const retainedRow = await db.prepare("SELECT MIN(day) AS d FROM site_daily WHERE dau > 0").first();
+  const retainedFrom = retainedRow && retainedRow.d ? retainedRow.d : null;
+  const stmts = [];
+  for (const id of todo) {
+    const firstDay = await readFirstDayFromLedger(bucket, id, today, db);
+    stmts.push(db.prepare("INSERT OR IGNORE INTO site_players (id, first_day) VALUES (?, ?)").bind(id, firstDay));
+    // 首登日在可信日活区间内才补首日活跃行（首登日必活跃过一次）；retained_from 之前的
+    // 日子没有完整 dau 账本，补进去只会造出半截日活并把 retained_from 提前。
+    if (retainedFrom !== null && firstDay >= retainedFrom) {
+      stmts.push(db.prepare("INSERT OR IGNORE INTO site_active (day, id) VALUES (?, ?)").bind(firstDay, id));
+    }
+  }
+  await runBatched(db, stmts);
+  console.log(`[reconcile] site_players 补齐 ${todo.length}/${missing.length} 名玩家` + (remaining ? `（余 ${remaining} 下一轮）` : ""));
+  return { repaired: todo.length, remaining };
+}
+
+/**
+ * 对账访客/下载人去重表（R2 site/visitor|download 是账本，D1 是去重物化表）。
+ * D1 写失败被 best-effort 吞掉时，R2 键仍在；这里按键数差做差集补齐，共享补洞预算。
+ * 只增不删；列举被截断本轮跳过，D1 多于 R2 只告警。
+ */
+async function reconcileSiteSet(bucket, db, today, budget, { prefix, table, totalKey, label }) {
+  const listed = await listObjectKeys(bucket, prefix, RECONCILE_SITE_MAX_PAGES);
+  if (listed.truncated) {
+    console.warn(`[reconcile] ${prefix} 超过 ${RECONCILE_SITE_MAX_PAGES} 页，本轮跳过`);
+    return 0;
+  }
+  const r2Ids = new Set();
+  for (const key of listed.keys) {
+    const id = key.slice(prefix.length);
+    if (SITE_ID_RE.test(id)) r2Ids.add(id);
+  }
+  const totalRow = await db.prepare("SELECT value FROM site_totals WHERE key = ?").bind(totalKey).first();
+  const d1Total = totalRow ? Number(totalRow.value) || 0 : 0;
+  if (d1Total === r2Ids.size) return 0;
+  const rows = (await db.prepare(`SELECT id FROM ${table}`).all()).results || [];
+  const d1Ids = new Set(rows.map((row) => row.id));
+  const missing = [];
+  for (const id of r2Ids) {
+    if (!d1Ids.has(id)) missing.push(id);
+  }
+  if (missing.length === 0) {
+    console.warn(
+      `[reconcile] ${label} 无缺失 id 可补（site_totals.${totalKey}=${d1Total}、R2=${r2Ids.size}、D1 行=${d1Ids.size}），只告警不删除`,
+    );
+    return 0;
+  }
+  const todo = missing.slice(0, budget.left);
+  budget.left -= todo.length;
+  if (todo.length === 0) return 0;
+  const stmts = [];
+  for (const id of todo) {
+    const text = await r2Text(await bucket.get(prefix + id));
+    const bodyDay = typeof text === "string" ? text.trim() : "";
+    const firstDay = DAY_RE.test(bodyDay) ? bodyDay : today;
+    if (!DAY_RE.test(bodyDay)) {
+      console.warn(`[reconcile] ${label} ${id} 的首见日期缺失/损坏，回退记入 ${today}`);
+    }
+    stmts.push(db.prepare(`INSERT OR IGNORE INTO ${table} (id, first_day) VALUES (?, ?)`).bind(id, firstDay));
+  }
+  await db.batch(stmts);
+  console.log(`[reconcile] ${label} 补齐 ${todo.length}/${missing.length} 个 id`);
+  return todo.length;
+}
+
+async function reconcileSiteCounters(env, now = new Date()) {
+  if (!env.TELEMETRY || !env.TELEMETRY_DB) {
+    console.error("[reconcile] TELEMETRY / TELEMETRY_DB 未绑定，本轮跳过");
+    return { activeRepaired: 0, playersRepaired: 0, siteRepaired: 0, ranPlayers: false, pendingPlayers: false };
+  }
+  const bucket = env.TELEMETRY;
+  const db = env.TELEMETRY_DB;
+  const budget = { left: RECONCILE_MAX_REPAIRS_PER_RUN };
+  const today = now.toISOString().slice(0, 10);
+  const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const markerExisted = (await bucket.head(PLAYER_RECONCILE_PENDING_KEY)) !== null;
+  let activeRepaired = 0;
+  let pendingFromActive = false;
+  for (const day of [yesterday, today]) {
+    const result = await reconcileActiveDay(bucket, db, day, budget);
+    activeRepaired += result.repaired;
+    if (result.playersPending) pendingFromActive = true;
+  }
+  let playersRepaired = 0;
+  let pendingRemaining = false;
+  const isUtcZero = now.getUTCHours() === 0;
+  const ranPlayers = isUtcZero || markerExisted;
+  if (ranPlayers) {
+    const result = await reconcilePlayers(bucket, db, today, budget);
+    playersRepaired = result.repaired;
+    pendingRemaining = result.remaining > 0;
+    try {
+      if (pendingRemaining) {
+        await bucket.put(PLAYER_RECONCILE_PENDING_KEY, String(result.remaining));
+      } else if (markerExisted) {
+        await bucket.delete(PLAYER_RECONCILE_PENDING_KEY);
+      }
+    } catch (err) {
+      console.warn(`[reconcile] 玩家对账 pending 标记写入/删除失败：${err && err.message ? err.message : "unknown"}`);
+    }
+  } else if (pendingFromActive) {
+    try {
+      await bucket.put(PLAYER_RECONCILE_PENDING_KEY, "pending");
+    } catch (err) {
+      console.warn(`[reconcile] 玩家对账 pending 标记写入失败：${err && err.message ? err.message : "unknown"}`);
+    }
+  }
+  let siteRepaired = 0;
+  // 重负载轮（UTC0 / 玩家对账 pending / 活跃补齐）跳过访客下载对账，给 50 子请求上限留余量；
+  // 下一正常小时自动恢复，R2 账本键仍在。
+  if (!isUtcZero && !markerExisted && !pendingFromActive && !pendingRemaining) {
+    siteRepaired += await reconcileSiteSet(bucket, db, today, budget, {
+      prefix: SITE_VISITOR_PREFIX,
+      table: "site_visitors",
+      totalKey: "visitors",
+      label: "site_visitors",
+    });
+    siteRepaired += await reconcileSiteSet(bucket, db, today, budget, {
+      prefix: SITE_DOWNLOAD_PREFIX,
+      table: "site_downloaders",
+      totalKey: "downloaders",
+      label: "site_downloaders",
+    });
+  }
+  return {
+    activeRepaired,
+    playersRepaired,
+    siteRepaired,
+    ranPlayers: ranPlayers || pendingFromActive,
+    pendingPlayers: pendingRemaining || pendingFromActive,
+  };
+}
+
+/**
+ * 自愈检查 0004 迁移的 site_active(id) 索引：D1 免费日额度重置后，下一次 Cron 自动补建，
+ * 避免依赖人工在重置瞬间执行 DDL。索引已在时只做一次 sqlite_master 只读检查，不产生写。
+ */
+async function ensureSiteActiveIdIndex(env) {
+  if (!env.TELEMETRY_DB) return false;
+  const row = await env.TELEMETRY_DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_site_active_id'",
+  ).first();
+  if (row && row.name === "idx_site_active_id") return false;
+  await env.TELEMETRY_DB.prepare(
+    "CREATE INDEX IF NOT EXISTS idx_site_active_id ON site_active(id)",
+  ).run();
+  console.log("[reconcile] 已补建 idx_site_active_id 索引");
+  return true;
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
     // ---- 更新面（公开只读，从 R2 取产物，不检查令牌）-----------------------
-    // 铁律：这一支绝不能碰 env.REPORTS。统计面现在也存 R2，但用 player/ 与 active/
-    // 两个独立前缀，更新面明确拒收（见 handleUpdates）。整个分支只读 R2，且排在
+    // 铁律：这一支绝不能碰 env.REPORTS。统计面在 R2 桶里另有 player/ 与 active/
+    // 账本前缀，更新面明确拒收（见 handleUpdates）。整个分支只读 R2，且排在
     // REPORT_TOKEN 与 REPORTS 绑定检查之前 —— KV 整个挂掉也拦不住玩家下 APK。
     if (url.pathname.startsWith("/updates/")) {
       return handleUpdates(request, env, url);
@@ -2533,11 +2961,11 @@ export default {
     // ---- 统计面（公开只读，只回总数，不检查令牌）----------------------------
     // 排在令牌检查之前：徽章要能被 shields.io / GitHub camo 匿名拉取。
     if (url.pathname === "/players" || url.pathname === "/players/raw") {
-      return handlePlayers(request, env, url, ctx);
+      return handlePlayers(request, env, url);
     }
 
-    // ---- 站点统计面（介绍页用；公开读写，均存 R2，不碰 KV）------------------
-    // 写入只收白名单来源的匿名事件；读取只回聚合值，边缘缓存 1800 秒。
+    // ---- 站点统计面（介绍页用；公开读写，读面 = D1 计数器 + R2 rollup/峰值）----
+    // 写入只收白名单来源的匿名事件；读取只回聚合值，边缘缓存 300 秒。
     if (url.pathname === "/site/hit") {
       return handleSiteHit(request, env);
     }
@@ -2549,9 +2977,9 @@ export default {
     if (!env.REPORT_TOKEN) {
       return json({ error: "REPORT_TOKEN 未配置：wrangler secret put REPORT_TOKEN" }, 500);
     }
-    // REPORTS 绑定检查**故意不在这里**：player-presence 登记只写 R2，不该被 KV 绑定状态
-    // 或 KV 当日额度卡住。检查延后到真正需要 KV 的分支（presence 之后的漏斗/报告、
-    // 查看面、reindex），统计面因此与 KV 完全解耦。
+    // REPORTS 绑定检查**故意不在这里**：player-presence 登记只写 R2 账本 + D1 计数器，
+    // 不该被 KV 绑定状态或 KV 当日额度卡住。检查延后到真正需要 KV 的分支（presence 之后的
+    // 漏斗/报告、查看面、reindex），统计面因此与 KV 完全解耦。
 
     // ---- 写入面 ----------------------------------------------------------
     if (request.method === "POST" && url.pathname === "/report") {
@@ -2569,13 +2997,18 @@ export default {
         if (!env.TELEMETRY) {
           return json({ error: "TELEMETRY R2 未绑定：检查 wrangler.toml [[r2_buckets]]" }, 503);
         }
+        if (!env.TELEMETRY_DB) {
+          return json({ error: "TELEMETRY_DB D1 未绑定：检查 wrangler.toml [[d1_databases]]" }, 503);
+        }
         try {
-          // 只写 R2：head/put 都是 R2 额度，KV 一次都不碰，也不受 KV 当日写额度影响。
+          // R2 账本先写、D1 视图后写；KV 一次都不碰，也不受 KV 当日写额度影响。
           const registered = await registerPresence(env.TELEMETRY, presence.id, env.TELEMETRY_DB);
           return json({ ok: true, kind: PRESENCE_KIND, new: registered.isNew, day: registered.day }, 200);
         } catch (err) {
-          // R2 写入失败回 503：客户端据此保留本地心跳、下次冷启再试，不做即时重试风暴。
-          return json({ error: "R2 写入暂时不可用，登记未入库，下次冷启再试" }, 503);
+          // R2 或 D1 写入失败都回 503：客户端只在 2xx 记时间戳，下次冷启/回前台重试，不做即时重试风暴；
+          // 账本在 R2，已漏掉的 D1 行由每小时 Cron 对账补齐。
+          console.error(`[site] presence 登记失败：${err && err.message ? err.message : "unknown"}`);
+          return json({ error: "统计写入暂时不可用（R2/D1），登记未入库，下次冷启再试" }, 503);
         }
       }
       // 更新漏斗与错误报告共用本端点：带 kind 标签的 JSON 批在这里分流聚合，
@@ -2583,7 +3016,7 @@ export default {
       // 漏斗走 D1，不依赖 REPORTS KV，也不受 KV 当日写额度影响。
       const funnel = parseFunnel(body);
       if (funnel) {
-        const counted = await aggregateFunnel(env.TELEMETRY_DB, funnel);
+        const counted = await aggregateFunnel(env.TELEMETRY_DB, funnel, env.TELEMETRY);
         return json({ ok: true, counted }, 200);
       }
       // 从这里往下才是错误报告，需要 REPORTS KV。
@@ -2722,9 +3155,9 @@ export default {
           漏斗统计: "GET /funnel-stats?token=<值>",
           回填: "POST /reindex?token=<值>&limit=200[&cursor=<next_cursor>]（历史正文补进聚合索引，幂等）",
           更新: "GET /updates/<file>（公开只读，支持 Range）",
-          玩家数: "GET /players（公开，shields.io endpoint 徽章；?metric=active 是今日活跃；存 R2，不占 KV 额度）",
+          玩家数: "GET /players（公开，shields.io endpoint 徽章；?metric=active 是今日活跃；读 D1 计数器，不占 KV 额度）",
           玩家数原始读数: "GET /players/raw（公开，累计 + 今日活跃 + 生成时刻；GitHub Actions 定时取数走这一条）",
-          站点统计: "GET /site/stats（公开，浏览/下载去重 + 玩家/日活聚合；R2，边缘缓存 1800 秒）",
+          站点统计: "GET /site/stats（公开，浏览/下载去重 + 玩家/日活聚合；D1 计数器 + R2 rollup，边缘缓存 300 秒）",
           站点计数: "POST /site/hit（公开，body {kind:view|download,id:<32 位十六进制>}；只收 traesite.cn 来源）",
         },
       });
@@ -2741,19 +3174,49 @@ export default {
     return json({ error: "not found" }, 404);
   },
 
-  // Cron Trigger（wrangler.toml [triggers] crons = ["*/15 * * * *"]）：
-  // 聚合 D1 标签计数与 published 评价到 R2 kojo/feedback.v1.json；失败保留旧对象。
+  // Cron Trigger（wrangler.toml [triggers] crons = ["17 * * * *"]）：
+  // 统计对账（今天+昨天活跃每小时；玩家总数每天一轮）。口上快照 Cron 已随 2026-12-18
+  // 拆分迁到 baka-launcher-content Worker，只有遗留绑定 KOJO_DB 仍存在时才在本 Worker 构建。
   async scheduled(event, env, ctx) {
+    if (env.KOJO_DB) {
+      try {
+        const result = await buildKojoFeedbackSnapshot(env);
+        if (result.ok) {
+          console.log(`[kojo-feedback] snapshot ${result.skipped ? `skipped(${result.skipped})` : "built"}: ${result.bytes} B, ${result.targets} targets, enabled=${result.enabled}`);
+        } else {
+          console.warn(`[kojo-feedback] snapshot skipped: ${result.reason}`);
+        }
+      } catch (err) {
+        // Cron 失败不抛未捕获异常；旧 R2 对象保留，下一轮重试。
+        console.error("[kojo-feedback] scheduled build failed; previous snapshot kept", err && err.message ? String(err.message).slice(0, 120) : "");
+      }
+    }
+    const now = Number.isFinite(event && event.scheduledTime) ? new Date(event.scheduledTime) : new Date();
     try {
-      const result = await buildKojoFeedbackSnapshot(env);
-      if (result.ok) {
-        console.log(`[kojo-feedback] snapshot ${result.skipped ? `skipped(${result.skipped})` : "built"}: ${result.bytes} B, ${result.targets} targets, enabled=${result.enabled}`);
-      } else {
-        console.warn(`[kojo-feedback] snapshot skipped: ${result.reason}`);
+      await ensureSiteActiveIdIndex(env);
+    } catch (err) {
+      // D1 日额度被拦截时这里也会失败（如 code 7500）；下一轮重置后自动重试，不影响其余统计对账。
+      console.warn("[reconcile] idx_site_active_id 自检失败（下一轮重试）", err && err.message ? String(err.message).slice(0, 120) : "");
+    }
+    let scheduledResult = null;
+    try {
+      scheduledResult = await reconcileSiteCounters(env, now);
+      if (scheduledResult.activeRepaired || scheduledResult.playersRepaired || scheduledResult.siteRepaired) {
+        console.log(`[reconcile] active_repaired=${scheduledResult.activeRepaired} players_repaired=${scheduledResult.playersRepaired} site_repaired=${scheduledResult.siteRepaired}`);
       }
     } catch (err) {
-      // Cron 失败不抛未捕获异常；旧 R2 对象保留，下一轮重试。
-      console.error("[kojo-feedback] scheduled build failed; previous snapshot kept", err && err.message ? String(err.message).slice(0, 120) : "");
+      // 对账失败下一轮重试；账本在 R2 不会丢。
+      console.error("[reconcile] 统计对账失败（下一轮重试）", err && err.message ? String(err.message).slice(0, 120) : "");
+    }
+    // 漏斗暂存回放只在非 UTC0 且本轮没有做玩家对账时跑：避免叠加超 50 子请求预算。
+    const heavyReconcile = scheduledResult && (scheduledResult.ranPlayers || scheduledResult.pendingPlayers);
+    if (now.getUTCHours() !== 0 && !heavyReconcile) {
+      try {
+        const replayed = await replayFunnelPending(env);
+        if (replayed) console.log(`[funnel] scheduled replay events=${replayed}`);
+      } catch (err) {
+        console.error("[funnel] 暂存回放失败（下一轮重试）", err && err.message ? String(err.message).slice(0, 120) : "");
+      }
     }
   },
 };

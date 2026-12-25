@@ -5,9 +5,11 @@
 #
 # 绑定边界：
 #   REPORTS KV      -> 错误报告正文/索引（~200-350 写/日，远低于免费 1,000 写/日）
-#   TELEMETRY R2    -> eratw-telemetry（player/active/site/meta，独立于 OTA 桶）
-#   TELEMETRY_DB D1 -> eratw-telemetry（funnel_counts + site_* 计数器，独立于 BaKa D1）
-# 不再绑定 KOJO_DB / GITHUB_MARKET_TOKEN / KOJO_* secrets，不再有 Cron；旧 workers.dev
+#   TELEMETRY R2    -> eratw-telemetry（player/active 不可变账本 + site/rollup 与峰值）
+#   TELEMETRY_DB D1 -> eratw-telemetry（唯一读面：funnel_counts + site_* 计数器/触发器）
+#     D1 写面 = 登记时 INSERT OR IGNORE + 触发器累加（失败同请求重试一次，仍失败回 503）；
+#     读面 = /players、/players/raw、/site/stats 只读 D1，不回退 R2 列举。
+# 不再绑定 KOJO_DB / GITHUB_MARKET_TOKEN / KOJO_* secrets；旧 workers.dev
 # 地址继续有效以兼容已发出的旧包 /report。/market/* 与 /vault/* 由 eratw-updates Worker 承接。
 name = "eratw-report-endpoint"
 main = "worker.js"
@@ -20,6 +22,13 @@ workers_dev = true
 routes = [
   { pattern = "eratw-android.asia", custom_domain = true },
 ]
+
+# Cron 统计对账（2026-12-21）：每小时 :17 对账今天+昨天活跃（site_daily.dau vs R2 active/
+# 键数，相等即跳过）；UTC 00:17 那一轮附带对账玩家总数（site_totals.players vs R2 player/
+# 键数），不等才按 R2 账本差集补齐 D1。口上反馈快照的 Cron 已随 2026-12-18 拆分迁到
+# baka-launcher-content Worker，本 Worker 不再承担。
+[triggers]
+crons = ["17 * * * *"]
 
 [[kv_namespaces]]
 binding = "REPORTS"
