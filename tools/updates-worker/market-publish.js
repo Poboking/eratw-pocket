@@ -676,6 +676,10 @@ export const VAULT_ASSETS = {
   // 上一轮 master 发布即因本表缺这一条而在 vault 闸处 exit 1，索引没落地。
   "rala.potion-no-water-1.0.0.zip":
     "https://github.com/Poboking/eratw-market/releases/download/rala.potion-no-water-v1.0.0/rala.potion-no-water-1.0.0.zip",
+  // 2026-12-24 新增：口上包 `exile.goblin` v1.0.1（玩家 Ralata，开除红魔馆哥布林补丁）。
+  // 原 1.0.0 误标 mod-pack 装的是 Python 脚本树，已改为根级 files/ERB/ 的源态包并 bump 1.0.1。
+  "exile.goblin-1.0.1.zip":
+    "https://github.com/Poboking/eratw-market/releases/download/exile.goblin-v1.0.1/exile.goblin-1.0.1.zip",
 };
 
 /**

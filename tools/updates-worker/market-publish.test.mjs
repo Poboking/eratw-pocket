@@ -504,6 +504,12 @@ eq("文本闸：DEL 也算控制字符", textProblem("a\u007fb", 10, "x") !== nu
     // 2026-12-09 下架的口上包不许留在白名单里：索引已无此条，镜像再指向被删的 Release
     // 只会把 CF 边缘的 404 递给玩家（下架 = 三处同时撤：注册表源 / Release / 这里）
     eq("镜像：已下架的口上包不在白名单内", VAULT_ASSETS["my.kojo.pack-1.0.0.zip"], undefined);
+    eq(
+      "镜像：开除哥布林 1.0.1 口上包在表内且指注册表 Release",
+      VAULT_ASSETS["exile.goblin-1.0.1.zip"],
+      "https://github.com/Poboking/eratw-market/releases/download/exile.goblin-v1.0.1/exile.goblin-1.0.1.zip",
+    );
+    eq("镜像：旧形态 exile.goblin 1.0.0 不在白名单内", VAULT_ASSETS["exile.goblin-1.0.0.zip"], undefined);
   } finally { globalThis.fetch = original; }
 }
 
