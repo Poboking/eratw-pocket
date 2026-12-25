@@ -107,6 +107,29 @@ class EratwApplication : Application() {
         // 低于 API 37、ROM 没这套服务、常量取不到时 install 自己静默关闭，不影响开机。
         runCatching { ProfilingTriggers.install(this) }
             .onFailure { Log.w("EratwProfiling", "自动堆转储装配失败（游戏照常起）", it) }
+        // Run Ledger 进程入口（2026-12-23 根治）：Application.onCreate 一进程只走一次 ⇒
+        // 天然不需要 ColdStartOnceGate；上一局死后归因与提示报告在装载开始前同步就绪。
+        runCatching {
+            EratwStrictMode.allowUiDiskIo(StrictModeGuard.WHERE_COLD_START) {
+                RunRuntime.begin(this)
+            }
+        }.onFailure { Log.w(LIFECYCLE_TAG, "Run Ledger 进程初始化失败（游戏照常启动）", it) }
+        // 进程级前后台判据：只有**所有**本应用 Activity 都停（计数跨 0）才报 onBackground；
+        // 设置页盖住游戏计数不跨 0 ⇒ 不会误报后台。回调只更新内存真源、写末位兜底前台位与
+        // 通知进程级消费者（内存预算、真后台冻结），绝不写任何生命周期状态机文件。
+        runCatching {
+            val gate = AppForegroundGate(
+                onForeground = {
+                    ProcessForeground.dispatchForeground()
+                    RunRuntime.recordForeground(true)
+                },
+                onBackground = {
+                    ProcessForeground.dispatchBackground()
+                    RunRuntime.recordForeground(false)
+                },
+            )
+            registerActivityLifecycleCallbacks(AppForegroundCallbacks(gate))
+        }.onFailure { Log.w(LIFECYCLE_TAG, "应用前后台判据装配失败（后台预算与冻结可能不触发）", it) }
     }
 
     private companion object {
@@ -127,6 +150,9 @@ class EratwApplication : Application() {
 
         /** 事件日志那行 logcat tag（与 [EventJournal] 内部 TAG 同一字符串）。 */
         const val EVENTS_TAG: String = "EratwEvents"
+
+        /** 前后台判据与 Run Ledger 装配日志的 logcat tag。 */
+        const val LIFECYCLE_TAG: String = "EratwLifecycle"
     }
 
     /**

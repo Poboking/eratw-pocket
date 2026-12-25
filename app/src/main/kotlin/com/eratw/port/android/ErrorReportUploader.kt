@@ -195,7 +195,7 @@ object ErrorReportUploader {
  *
  * ## 三个修复点（2026-10-31 两处 + 2026-11-04 跨进程一处，都冲着「成对同名报告」）
  *
- * 1. **单飞闸门**（[tryBegin] / [finish]）：一次冷启动里 `RunWatch.beginProcess` 与
+ * 1. **单飞闸门**（[tryBegin] / [finish]）：一次冷启动里 `RunRuntime` 归因与
  *    `MainActivity.onCreate` 各调一次 `uploadPendingAsync`，两条 daemon 线程同时扫同一目录，
  *    而索引要等整轮扫完才落笔 ⇒ 两边读到的都是空索引 ⇒ 同一份报告 POST 两次。
  *    闸门是 `AtomicBoolean` 的 compare-and-set：只有一路拿得到，另一路立刻返回。

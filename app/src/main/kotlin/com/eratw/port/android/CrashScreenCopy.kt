@@ -45,7 +45,7 @@ internal data class CrashSummary(
  *    带等号会让条目数校验失真。
  *
  * 原版 PC 没有对应物（`reference/emuera-cs` 全仓没有未捕获异常处理器注册），这一屏是
- * 移植侧新增体验，不是语义对齐项（ADR-005 管不到它）—— 与 `RunWatch.surfaceCrashNotice`
+ * 移植侧新增体验，不是语义对齐项（ADR-005 管不到它）—— 与 `RunRuntime` 的上一局提示
  * 的裁定同源。
  *
  * @property lang 这一组对应的设置页语言

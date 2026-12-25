@@ -972,7 +972,7 @@ private fun arithmeticSceneLines(error: Throwable?): List<String> = runCatching 
      *
      * ## 为什么必须走**文件**而不是进程内槽位
      *
-     * 这一节服务的报告类型是「上次异常退出」——它是**下一次冷启动**落的（[RunWatch.beginProcess]，
+     * 这一节服务的报告类型是「上次异常退出」——它是**下一次冷启动**落的（[RunRuntime]，
      * 见 [stallSceneLines] 的同一段说明）。进程内槽位（哨兵现场、心跳实例）在那一刻早已随进程
      * 消失；能活过 `SIGKILL` / `CRASH_NATIVE` / ANR 被收的通道只有盘上那一份。端点 2026-11-08/09
      * 那 10 份「无签名」报告的共同缺口正是这一条：`[主线程冻结现场]` 覆盖 0/69，而哨兵其实
@@ -1299,7 +1299,7 @@ private fun arithmeticSceneLines(error: Throwable?): List<String> = runCatching 
      * 系统取证（[ExitForensics] 的 Android 侧接线）：本轮 PSS/RSS + 上一轮退出记录。
      *
      * 为什么必须挂在 [collect] 里而不是某一条调用路上：「上次异常退出」那份报告是
-     * [RunWatch.beginProcess] 在**下一次冷启动**落的，走的就是同一个 [collect]——于是
+     * [RunRuntime] 在**下一次冷启动**落的，走的就是同一个 [collect]——于是
      * 静默死（没有 throwable 的那一类）从此带上内核/系统自己的判词，而崩溃当场那一份
      * 也顺手带上本轮足迹。玩家那 14 条「闪退但没报错」第一次有了可分桶的读数。
      *
@@ -1366,18 +1366,6 @@ private fun arithmeticSceneLines(error: Throwable?): List<String> = runCatching 
             )
         }.toList()
     }
-
-    /**
-     * 最新一条系统退出记录（API 30+）；低版本 / 读不到 = null。
-     *
-     * 给冷启动的脏退出判定用：若最新那条的死因是系统明确认领的非缺陷类（包更新 / 用户主动
-     * 停止 / 权限变更），[RunWatch.beginProcess] 只认账、不再落「上次异常退出」——否则报告
-     * 里「判读：非缺陷类退出」与「这是一份异常退出报告」自相矛盾。2026-11-04 端点报告
-     * （vivo V2199A，0.2.40）的 `PACKAGE_UPDATED` 就是这一形态。
-     */
-    internal fun latestExitRow(context: Context): ProcessExitRow? =
-        if (Build.VERSION.SDK_INT < ExitForensics.API_R) null
-        else previousExitRows(context).maxByOrNull { it.timestampMs }
 
     /** 报告目录（[ReportFileProvider] 与本类共用同一个根）。 */
     fun reportDir(context: Context): File = File(context.filesDir, REPORT_DIR_NAME)
@@ -2010,7 +1998,7 @@ internal object ExitForensics {
     private const val IMPORTANCE_FOREGROUND_SERVICE = 125
     private const val IMPORTANCE_PERCEPTIBLE_PRE_26 = 130
     private const val IMPORTANCE_PERCEPTIBLE = 230
-    private const val IMPORTANCE_VISIBLE = 200
+    const val IMPORTANCE_VISIBLE = 200
     private const val IMPORTANCE_SERVICE = 300
     private const val IMPORTANCE_TOP_SLEEPING = 325
     private const val IMPORTANCE_CANT_SAVE_STATE = 350

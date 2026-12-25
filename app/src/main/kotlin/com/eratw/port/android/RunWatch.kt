@@ -11,33 +11,18 @@ import com.eratw.port.core.host.MemorySnapshotLog
 import java.io.File
 
 /**
- * 运行轨迹与脏退出标记（2026-10-30 玩家反馈「死机了」「这次没有报错，直接闪退了」）。
+ * 本进程运行轨迹采样器（Run Ledger 架构：只往本局目录写轨迹/阶段/快照，不写任何生命周期状态机）。
  *
- * ## 为什么现有的诊断抓不到这一类死
+ * ## 分工
  *
- * 整条诊断链（[LoadTrace] 的装载分段采样、堆预检、[ErrorReportCollector] 的报告）全长在
- * **装载那几十秒**上，出口是「抛异常 → catch → 落报告」。而玩家报的是**玩了一会儿**之后：
- * 系统按内存压力杀进程（lmkd / OEM 的后台管控）不给任何 Java 异常，OOM 大到本报告自己也
- * 分配不出来时同样什么都留不下。于是「没有报错」既可能是没抛异常，也可能是抛了但发不出去 ——
- * 这两种我们现在**都区分不了**。
- *
- * ## 本类补的东西
- *
- * 1. **脏退出标记**：状态机三态 + 收尾态（`state.txt` 的首词）：
- *    - `running`：进程在前台跑着。冷启看见它 ⇒ 上一轮**在屏前**死掉（系统杀 / native 崩），
- *      当场补一份「上次异常退出」报告走既有上报链，并交给壳层弹卡；
- *    - `background`：`onStop` 写过（界面已不可见）。冷启看见它 ⇒ 上一轮是**退到后台后被回收**
- *      （lmkd / OEM 清理），属于系统正常管控 —— **不算异常退出**，不落报告、不弹卡，只留一行日志。
- *      这一态是 2026-10-30 装机复看补的：没有它，玩家按 Home 键离开后只要被清一次，
- *      每次冷启都会弹一次「上次异常退出」（vivo 真机退出记录里全是从后台发出的 FORCE STOP）；
- *    - `stopped` / `consumed`：走到了已知收尾点 / 脏退出已认账，整轮干净。
- *    回到前台（`onStart`）会重新写 `running`，否则「回前台后真的死掉」会被误当后台回收。
- * 2. **运行期堆轨迹**：每个回合边界采一发（Java 已用 / 堆上限 / native，口径与
- *    [LoadTrace.Sample] 逐字相同，两处读数可比），滚动只留最后 [RunTrail.MAX_LINES] 行。
- *    系统一给内存压力（[forceSample]）立刻强制钉一发 —— 那一发往往就是死前最后一行。
- *
- * 轨迹**落盘**是有节流的（[RunTrail.WRITE_MIN_INTERVAL_MS]），但**采样**不节流：
- * 内存里的环形表不要钱，被杀时丢的最后几行最多 [RunTrail.MAX_LINES] 行的尾巴，值。
+ * - 死后归因归 `DeathClassifier` + `RunRuntime`（在 `Application.onCreate` 用本局不可变 `birth`、
+ *   终局票据 `clean-exit`/`crash.claim` 与按 pid 匹配的系统退出档案一次判词）；本类**不再**有
+ *   `state.txt` / `beginProcess` / `markBackground` / `markStopped` 那套四态协议。
+ * - 每局目录由 [attachRunDirectory] 挂上（`files/eratw-runs/<pid>-<startWallMs>/`），轨迹
+ *   [RunTrail.TRAIL_FILE]、装载阶段 [RunTrail.STAGE_FILE]、内存快照 [RunTrail.SNAPSHOT_FILE]
+ *   全部落在本局目录里 ⇒ 下一局冷启写自己的目录，永远不会覆盖上一局的轨迹。
+ * - 内存里的滚动轨迹上限 [RunTrail.MAX_LINES] 行；落盘按 [RunTrail.WRITE_MIN_INTERVAL_MS] 节流，
+ *   `forceSample` 立即落盘（系统内存压力那一发往往就是死前最后一行）。
  *
  * ## 铁律
  *
@@ -88,8 +73,8 @@ internal object RunWatch {
      *
      * 为什么要它：`appendAndMaybeWrite` 的「取快照 + 覆盖写盘」发生在 [lock] 之外，UI 线程
      * （onPause / onTrimMemory 的 `forceSample`）与 VM 线程（回合边界）都能同时带着 `due`
-     * 走出来 —— 两个快照谁**后**落盘纯看调度，旧快照能把带 `pause` 尾行的新快照盖回去，
-     * 脏退出判据（[RunTrail.dirtyReportLines] 读盘上末行）就此失声。序号让写侧能认出旧快照。
+     * 走出来 —— 两个快照谁**后**落盘纯看调度，旧快照能把带最新现场的新快照盖回去。
+     * 序号让写侧能认出旧快照。
      * 只在 [lock] 内自增与读取；快照与它的序号在同一次 [lock] 临界区内一起取，二者永远配对。
      */
     private var appendSeq = 0L
@@ -114,167 +99,13 @@ internal object RunWatch {
     @Volatile
     private var lmkThresholdQueried = false
 
-    /** 本进程是否已经被认账为「异常退出过一次」，避免同一份死因每启一次报一次。 */
-    private var dirtyReported = false
+    /** 本局目录（`files/eratw-runs/<pid>-<wall>/`，由 RunRuntime 在 Application 入口挂一次）。 */
+    @Volatile
+    private var runDirectory: File? = null
 
-    /**
-     * 冷启动取证的同进程一次性闸门（判式本体见 [ColdStartOnceGate]，有定向单测）。
-     *
-     * 没有它，第二趟 `onCreate`（Activity 被重建而进程还活着）会拿**本进程自己**写下的那行
-     * `running` 判出一次「上次异常退出」，在游戏正开着的时候弹给玩家。
-     */
-    private val coldStartGate = ColdStartOnceGate()
-
-    /**
-     * 最近一次该递给玩家的「上一轮死掉了」报告；null = 本进程没报过或落盘失败。
-     *
-     * 两种来源走同一张卡（自动上报在大陆网络经常送不出去，这份文件是玩家唯一能手动交的
-     * 东西 —— [consumeDirtyExitReportFile] 把它交给壳层弹「复制 / 分享报告」）：
-     * 1. **脏退出**（没有 throwable、也没有人认领的死）：[beginProcess] 当场补落的那份；
-     * 2. **崩溃兜底认领过的那一轮**：崩的当场报告已经落盘、收尾标记也写了，于是下一次冷启
-     *    **不判脏**——报告有、玩家那边却等于闪退无声。[beginProcess] 认那条 `stopped crash=`
-     *    标记，把**上一轮那份现成的报告**接进同一个出口（本进程不再画任何东西）。
-     */
-    private var pendingExitNoticeFile: File? = null
-
-    /** 取走 [pendingExitNoticeFile]（一次性：消费后置空，Activity 重建不会重复弹）。 */
-    fun consumeDirtyExitReportFile(): File? {
-        val file = pendingExitNoticeFile
-        pendingExitNoticeFile = null
-        return file
-    }
-
-    /**
-     * 冷启动第一步：读上一轮的收尾状态，脏的就在返回前把「上次异常退出」报告落出去。
-     *
-     * 两个例外（都不落报告也不弹卡）：
-     * - API 30+ 的系统退出记录明确判为「非缺陷类」（包更新 / 用户主动停止 / 权限变更 /
-     *   ROM 管控判词）时只认账 —— 见函数体内那段注释与 [ExitForensics.isBenignExit]；
-     * - 本进程**不是第一趟** onCreate（Activity 被重建而进程还活着）：盘上那行 `running`
-     *   是这一轮自己的出生证，不是上一轮的死，见 [ColdStartOnceGate]。
-     *
-     * 必须在任何装载/解包之前调用，且**只调一次**（`MainActivity.onCreate`；重入由
-     * [coldStartGate] 挡住，不许靠调用方自觉）。
-     * 报告走 [ErrorReportCollector] 的既有出口（含 [ErrorReportUploader] 的补发），
-     * 所以这一步顺带量到「玩家手机到底能不能把报告发到端点」——那条一加玩家的
-     * 「这次没有报错」有两种解释（真没抛异常 / 抛了但发不出去），这份报告能分开它们。
-     *
-     * @return true = 检测到上一轮是脏退出（调用方可据此在屏上少说一句「首次启动」）
-     */
-    fun beginProcess(context: Context): Boolean {
-        val dir = dir(context)
-        val state = runCatching { stateFile(dir).readText() }.getOrNull()
-        val priorTrail = runCatching { trailFile(dir).readLines().filter { it.isNotBlank() } }
-            .getOrDefault(emptyList())
-        val priorStage = runCatching { stageFile(dir).readText() }.getOrNull()
-        val firstColdStart = coldStartGate.enter()
-        val dirty = firstColdStart && RunTrail.isDirtyExit(state)
-        if (firstColdStart) {
-            // 归档必须排在下面任何一次 `state.txt` 改写与 `boot` 钉发之前：
-            // 那两发都会把上一轮的现场盖掉（`state.txt` 被认账成 consumed，
-            // `trail.txt` 被 forceSample 整份覆盖成一行 boot），见 [RunTrail.PREV_STATE_FILE]。
-            archivePreviousRun(dir)
-        }
-        if (!firstColdStart) {
-            // 判据读的那行 `running` 是本进程第一趟 onCreate 自己写的 ⇒ 这一趟什么都不判。
-            // 只钉日志：漏判的成本是「少一张卡」，误判的成本是玩家在**没死过**的一局里
-            // 每次切前后台都看见一张「上一次游戏异常结束」——配置变更那一跳 `onStop`
-            // 故意不写 `background`（见 MainActivity.onStop 的注释），第二趟读到自己的
-            // `running` 就是这么误判的。同进程两发 `boot` 的实形见 [ColdStartOnceGate] 的
-            // 出处段（那台三星 SM-G9860 的轨迹证明第二趟 onCreate 确实在跑）。
-            Log.i(TAG, "本进程内再进冷启动入口（Activity 重建）：盘上的 running 是本轮自己写的，不判脏退出")
-        } else {
-            if (!dirty && RunTrail.isBackgroundDeath(state)) {
-                // 后台被回收是系统的正常管控：不落报告、不弹卡，但留一行日志 —— 玩家报「闪退」时
-                // 这一行能把「真死在屏前」与「退到后台被清掉」分开。
-                Log.i(TAG, "上一轮在后台被系统回收（正常管控，不计异常退出）：${state?.trim()}")
-            }
-            if (dirty && !dirtyReported) {
-                dirtyReported = true
-                // MODERN-R11-R1SNAP S3：脏退出恢复路径按同一开关落一次 v1 运行时快照，
-                // 只写一次由 dirtyReported 保证；此时会话尚未装载，传 null 走 best-effort。
-                runCatching { CrashForensics.dumpRuntimeSnapshotIfEnabled(context, null) }
-                // 先认账再补报告：写 `consumed` 之后哪怕补报告这半截崩了，也不会每次冷启都重报。
-                if (!RunTrail.writeStateFile(stateFile(dir), RunTrail.consumedState(state))) {
-                    Log.w(TAG, "脏退出认账失败（下一次冷启会再报一份）")
-                }
-                // 系统能给出判词时先问一句：包更新 / 用户主动停止 / 权限变更 / ROM 的管控判词
-                // 这些都写明了「非缺陷类退出」，再落一份「上次异常退出」只会让端点台账自相矛盾，
-                // 也会在下次冷启弹一张不该弹的卡（2026-11-04 端点报告 vivo V2199A 的
-                // PACKAGE_UPDATED、以及 0.2.34~0.2.35 那批 OTHER(13) 的 o-stop/o-kill）。
-                // 低版本（API < 30）读不到判词，维持旧口径照报。
-                val priorExit = runCatching { ErrorReportCollector.latestExitRow(context) }.getOrNull()
-                if (priorExit != null && ExitForensics.isBenignExit(priorExit)) {
-                    Log.i(
-                        TAG,
-                        "上一轮退出系统判为非缺陷（${ExitForensics.reasonName(priorExit.reasonCode)}" +
-                            "），只认账、不落「上次异常退出」报告",
-                    )
-                } else {
-                    runCatching {
-                        val details = RunTrail.dirtyReportLines(state, priorTrail, priorStage)
-                        val active = loadActivePackageSnapshot(context.filesDir)
-                        val kind = reportKind("上次异常退出", active, details.joinToString("\n"))
-                        ErrorReportCollector.collect(
-                            context,
-                            null,
-                            kind,
-                            null,
-                            details,
-                            // 显式 null：这一份报的是**上一个进程**的死，本进程刚起、心跳还没跑开，
-                            // 拿它去解释上一轮的死是假证 —— 小节会照实写「未采到」。
-                            null,
-                        )
-                    }.onFailure { Log.w(TAG, "脏退出报告落盘失败", it) }
-                        .getOrNull()
-                        ?.let { pendingExitNoticeFile = it }
-                    // 端点未配置时这是第一行就返回的 no-op。
-                    runCatching { ErrorReportUploader.uploadPendingAsync(context) }
-                }
-            }
-            if (!dirty) {
-                surfaceCrashNotice(context, state)
-            }
-        }
-        if (!RunTrail.writeStateFile(stateFile(dir), RunTrail.runningState(BuildConfig.eratwBuildStamp))) {
-            // 首启时这一行是本类唯一会建目录的地方；写不成 = 整套脏退出采集静默失效，
-            // 2026-10-30 模拟器实测正是这样哑掉的（目录没建，writeText 抛 ENOENT 被 runCatching 吞）。
-            Log.w(TAG, "运行标记写入失败 ⇒ 本轮的死因采不到")
-        }
-        // 冷启立刻钉一发（`boot`）：轨迹原先只从「第一个回合边界」才有内容，死得更早
-        // （装载期 / 开局演出）那一轮在盘上就是 **0 行**，报告只能写「一条都没有」——
-        // 2026-10-31 收件箱里那份三星 SM-G9860 正是这种读不出东西的形状。这一行给出
-        // 装载前的基线（含系统可用内存），至少能分清「根本没跑起来」与「跑起来才涨上去」。
-        forceSample(context, "boot")
-        return dirty
-    }
-
-    /**
-     * 冷启时把**上一轮**的三份现场挪成 `*.prev.txt`（覆盖式，只留最近一轮）。
-     *
-     * 三份各管一件事：`state.prev.txt` = 那局有没有写收尾、崩在哪一步的认领；
-     * `trail.prev.txt` = 那局最后 64 行水位；`stage.prev.txt` = 装载/装配走到哪一段。
-     * 少挪任何一份，报告里 [PreviousRunSection] 那一节就会缺一角 —— 而玩家一次会话才导一次，
-     * 没有第二次机会。
-     *
-     * 全部 `runCatching`：诊断面写不成是降级，绝不许拦住装载（这与本类所有落盘点同一口径）。
-     */
-    private fun archivePreviousRun(dir: File) {
-        runCatching {
-            moveToPrev(stateFile(dir), File(dir, RunTrail.PREV_STATE_FILE))
-            moveToPrev(trailFile(dir), File(dir, RunTrail.PREV_TRAIL_FILE))
-            moveToPrev(stageFile(dir), File(dir, RunTrail.PREV_STAGE_FILE))
-        }.onFailure { Log.w(TAG, "上一轮现场归档失败（诊断面降级，不影响游戏）", it) }
-    }
-
-    /** 一份文件存在就原样抄成 `prev`（覆盖）；复制而不是改名 —— 原文件仍归本轮写者所有。 */
-    private fun moveToPrev(source: File, target: File) {
-        if (!source.isFile) return
-        val text = source.readText()
-        if (text.isBlank()) return
-        if (!RunTrail.writeStateFile(target, text)) {
-            Log.w(TAG, "上一轮现场抄写失败：${target.name}")
-        }
+    /** 挂本进程唯一 run 目录；之后的 trail/stage/mem 落盘全部只进本局目录。 */
+    fun attachRunDirectory(dir: File) {
+        runDirectory = dir
     }
 
     /**
@@ -299,90 +130,12 @@ internal object RunWatch {
         loadingPhase = stage != STAGE_READY
         val nowMs = SystemClock.elapsedRealtime()
         heartbeat?.markVm(nowMs, "load.$stage")
-        if (!RunTrail.writeStateFile(stageFile(dir(context)), RunTrail.stageState(stage, nowMs - originMs))) {
+        if (!RunTrail.writeTextFile(stageFile(runDir(context)), RunTrail.stageState(stage, nowMs - originMs))) {
             Log.w(TAG, "装载阶段落盘失败（诊断面降级）")
         }
         // 强制落盘：装载期一共十几发，且这正是「下一发可能写不出来」的那一段，
         // 2 s 节流会把 `program → meta` 这种一口气走完的段整段丢掉。
         appendAndMaybeWrite(context, nowMs, phaseWithHeartbeat("load.$stage", heartbeat), force = true)
-    }
-
-    /**
-     * 崩的那一轮给玩家补一句：认 `stopped crash=… report=…` 那条收尾标记，把**上一轮已经
-     * 落好的那份崩溃报告**接到既有提示卡上（[pendingExitNoticeFile]）。
-     *
-     * ## 为什么是「下一次冷启补显」而不是「崩的当场弹一句」
-     *
-     * 兜底处理器跑在崩溃线程上，那一刻能用的只有已经在内存里的东西：本仓的崩溃现场十有八九
-     * 是 `OutOfMemoryError`（2026-11-03 端点 3 份退化报告全是），再叠一层 Compose/Dialog 或
-     * 任何视图树操作就是拿「报告写不写得出来」去赌；`exit` 之后主线程的消息队列也不再转，
-     * 当场画的屏没人保证它上过屏。冷启动那一趟堆是干净的（本轮 Java 堆读数 5~8 MiB），
-     * 卡片、复制、分享三条出口都是已经跑通过的路，一行都不必新画。
-     *
-     * 原版 PC 没有对应物：`reference/emuera-cs` 全仓查不到任何
-     * `AppDomain.CurrentDomain.UnhandledException` / `Application.ThreadException` 注册
-     * （2026-11-04 grep 零命中），PC 上崩了是 .NET/WinForms 自己的异常对话框，eraTW 只给
-     * 用户动作配 `Dialog.Show`（`Dialog.cs:11-27`）。**这一条因此是移植侧新增体验，
-     * 不是语义对齐项**（ADR-005 管不到它）。
-     *
-     * 只认「兜底处理器写了报告并认领了」那一形；`onDestroy` / `exitButton` 这些收尾不沾这张卡，
-     * 报告文件不在盘上（被滚动清理 / 从未写成功）也一句不弹。
-     */
-    private fun surfaceCrashNotice(context: Context, state: String?) {
-        val name = RunTrail.crashReportName(state) ?: return
-        runCatching {
-            val file = File(ErrorReportCollector.reportDir(context), name)
-            if (file.isFile) {
-                pendingExitNoticeFile = file
-                Log.i(TAG, "上一轮是崩溃认领的死（$name）：给玩家补一次报告提示")
-            }
-        }.onFailure { Log.w(TAG, "崩溃提示补显失败（不影响游戏）", it) }
-    }
-
-    /** 已知的收尾点（`onDestroy` / 崩溃兜底 / 「结束应用」）：写下去，下一次冷启就不算脏退出。 */
-    fun markStopped(context: Context, reason: String) {
-        if (!RunTrail.writeStateFile(stateFile(dir(context)), RunTrail.stoppedState(reason))) {
-            Log.w(TAG, "收尾标记写入失败（下一次冷启会多报一份脏退出，可接受）")
-        }
-    }
-
-    /**
-     * 「重启应用」那一族硬退（`Runtime.exit(0)`）之前的认领。
-     *
-     * 为什么不能像 [markStopped] 一样无条件写：`exit(0)` 在系统那边记的是
-     * `EXIT_SELF(1) 状态=code=0 备注=（无）`，端点里 14 份这个形状的「上次异常退出」与
-     * **没写这一发**的硬退同形（0.2.34~0.2.39，跨 vivo / 华为 / 小米 / blackshark；
-     * 全部 `exit(0)` 点里只剩失败屏那颗「重启应用」没写认账标记，见 `MainActivity` 的调用点）。
-     * 但本进程**没走过**冷启动取证时（`beginProcess` 之前一步就抛了）盘上那行可能还是
-     * **上一轮**的 `running` —— 那时候写这一行等于把一份没人认领的死因抹掉，是这套采集里
-     * 最坏的一种错（漏报比误报难查）。所以闸门没落下就一个字都不写。
-     */
-    fun markRelaunchClaim(context: Context) {
-        if (!coldStartGate.hasEntered()) {
-            Log.i(TAG, "本进程没走过冷启动取证：不抹上一轮的状态，重启后照旧由下一次冷启判定")
-            return
-        }
-        markStopped(context, "restartAfterFailure")
-    }
-
-    /**
-     * 界面切到后台（`onStop`）：改成 `background`。
-     *
-     * 从这一行落盘起，系统再怎么回收进程（lmkd / OEM 清理 / 用户划掉最近任务）都只是
-     * **正常管控**，下一次冷启不再当成「异常退出」—— 那正是「每次打开都弹卡」的来源。
-     * 写失败只 Log：退回旧口径（可能多弹一次），绝不拦游戏。
-     */
-    fun markBackground(context: Context) {
-        if (!RunTrail.writeStateFile(stateFile(dir(context)), RunTrail.backgroundState())) {
-            Log.w(TAG, "后台标记写入失败（下一次冷启可能多弹一次异常退出，可接受）")
-        }
-    }
-
-    /** 回到前台（`onStart`）：重新认领成 `running`，否则「回前台后真的死掉」会被误当后台回收。 */
-    fun markForeground(context: Context) {
-        if (!RunTrail.writeStateFile(stateFile(dir(context)), RunTrail.runningState(BuildConfig.eratwBuildStamp))) {
-            Log.w(TAG, "运行标记写入失败 ⇒ 本轮的死因采不到")
-        }
     }
 
     /**
@@ -464,7 +217,7 @@ internal object RunWatch {
                 nativeHeapAllocated = runCatching { Debug.getNativeHeapAllocatedSize() }.getOrDefault(-1L),
             )
             val lines = memLog.maybeAppend(nowMs, snap, force) ?: return
-            if (!RunTrail.writeSnapshotFile(snapshotFile(dir(context)), lines)) {
+            if (!RunTrail.writeSnapshotFile(snapshotFile(runDir(context)), lines)) {
                 Log.w(TAG, "内存快照落盘失败（不影响游戏）")
             }
         }.onFailure { Log.w(TAG, "内存快照失败（不影响游戏）", it) }
@@ -533,7 +286,7 @@ internal object RunWatch {
             snapshot = trail.toList()
         }
         // 落盘只走 trailGate：写者之间专用 monitor + 序号跳旧快照，lock 的临界区里没有任何文件写。
-        if (!trailGate.write(seq, snapshot, trailFile(dir(context)))) {
+        if (!trailGate.write(seq, snapshot, trailFile(runDir(context)))) {
             Log.w(TAG, "运行轨迹落盘失败（不影响游戏）")
         }
     }
@@ -583,9 +336,8 @@ internal object RunWatch {
         return lmkThresholdMiB
     }
 
-    private fun dir(context: Context): File = File(context.filesDir, DIR_NAME)
-
-    private fun stateFile(dir: File): File = File(dir, RunTrail.STATE_FILE)
+    private fun runDir(context: Context): File =
+        runDirectory ?: File(RunLedger.rootDir(context.filesDir), "unattached")
 
     private fun trailFile(dir: File): File = File(dir, RunTrail.TRAIL_FILE)
 
@@ -593,33 +345,14 @@ internal object RunWatch {
 
     private fun snapshotFile(dir: File): File = File(dir, RunTrail.SNAPSHOT_FILE)
 
-    private const val DIR_NAME = "eratw-run"
 }
 
 /**
- * 轨迹落盘的写侧闸门：**写者之间专用一把 monitor** + **序号跳旧快照**。
+ * 轨迹落盘的写侧闸门：写者之间专用一把 monitor + 序号跳旧快照。
  *
- * ## 它修的是什么
- *
- * [RunWatch.appendAndMaybeWrite] 的取快照与覆盖写盘发生在环形表锁之外：UI 线程
- * （`forceSample`：onPause / onTrimMemory / boot）与 VM 线程（`sampleTurn` 回合边界、
- * GameHost 的 turn.* 强制钉发）能各自带着 `due` 走出来并发写同一个 trail.txt。
- * 覆盖写的先后纯看调度 ⇒ **旧快照能盖掉新快照**——撕掉的正是轨迹末行那句
- * `pause` / `stopped` 一类的收尾线索，[RunTrail.dirtyReportLines] 靠它分清「死在屏前」
- * 与「后台被回收」，判据就此失声。
- *
- * ## 口径（组长裁定，勿自创第三条路）
- *
- * 1. [writeLock] 只在写者之间竞争：**不复用** [RunWatch] 的环形表锁，更不许把写盘并进
- *    环形表锁——那会让 UI 钉行等 VM 的 4 KB 磁盘写，把观察性欠账换成新的 UI 卡顿。
- * 2. 每次落盘带一个单调序号（环形表追加计数）；进入 [writeLock] 后先比对「已落盘的最新
- *    序号」，**已有更新的快照落成功过就跳过这一发**（跳过返回 true：不是失败，不打 Log.w）。
- * 3. 落盘失败（sink 返回 false）不推进序号：下一发更新的快照照常写。
- * 4. [writeLock] 内除了 sink 什么都不持有——不碰 core 侧任何状态锁；异常不外抛（sink
- *    自身必须 `runCatching`，本仓口径见 [RunTrail.writeTrailFile]）。
- *
- * 抽成独立类（而非 [RunWatch] 的私有方法）只为可测：[RunWatch] 本体绑死 SystemClock /
- * Context，JVM 单测进不去；判式与闸门留在无 Android 运行期依赖的一侧（同 [RunTrail] 的理由）。
+ * 并发写者（UI 的 `forceSample` 与 VM 的 `sampleTurn`）共用当前 run 目录下的同一个 trail.txt，
+ * 覆盖写先后纯看调度 ⇒ 旧快照可能晚于新快照落盘。写侧闸门按环形表追加序号跳掉旧快照；
+ * [writeLock] 只在写者之间竞争，不复用环形表锁，也不把磁盘 IO 塞进环形表临界区。
  */
 internal class TrailWriteGate(private val sink: (File, List<String>) -> Boolean) {
 
@@ -647,48 +380,6 @@ internal class TrailWriteGate(private val sink: (File, List<String>) -> Boolean)
 }
 
 /**
- * 冷启动取证（[RunWatch.beginProcess] 的脏退出判定）的**同进程一次性**闸门。
- *
- * ## 它修的是什么
- *
- * 脏退出的判据是「盘上 `state.txt` 的首词是不是 `running`」，而写下那行 `running` 的正是
- * 本进程自己。一趟进程里 `onCreate` 可以走**多**趟：Activity 被销毁重建而进程还活着
- * （配置变更那一跳 [RunTrail.MARK_BACKGROUND] 是故意不写的，见 `MainActivity.onStop` 的
- * 注释「那一跳紧接着就是同进程的新实例，写 `background` 会把状态改回后台」）。
- * 第二趟再走一遍判定，读到的就是**还活着的这一轮**
- * 的出生证，于是给一个没死过的进程补一份「上次异常退出」，玩家在游戏正开着的时候看见一张
- * 「上一次游戏在运行中异常结束（闪退或被系统强制结束）」的卡。
- *
- * 装机侧的确证程度（写清楚，不冒充）：2026-11-04 那台三星 SM-G9860（API 28，读不到系统
- * 退出判词）两分半里 5 份「上次异常退出」，其中两份的运行轨迹里有同进程的**两发**
- * `boot`（`t=78ms boot` → `t=18068ms pause` → `t=18828ms boot`，`t=` 是距**进程**起点的
- * 毫秒、第二发那行 Java 堆已经 39MiB ⇒ 不是新进程）——**第二趟 onCreate 真的在跑**。
- * 但那 5 份正文的「本轮 Java 堆」全是 5MiB（都是新进程写的）⇒ 这一形在端点里**还没有
- * 误报样本**：误报那一支要走配置变更重建才成立（退到后台那一趟 `onStop` 已经把状态写成
- * `background`，第二趟读到它就不判脏）。判式在代码上是确定的洞，真机复现登记在交付。
- *
- * ## 闸门只管判定，不管落盘
- *
- * 第二趟仍然重写 `running`（回到前台本来就要重新认领）并仍然钉一发 `boot`：轨迹里留下
- * 「这一趟重建过」才是取证要的东西，摘掉它反而把这一形读不出来了。
- *
- * 抽成独立类只为可测：[RunWatch] 本体绑死 Context / SystemClock，JVM 单测进不去
- * （口径同 [TrailWriteGate] 与 [RunTrail]）。
- */
-internal class ColdStartOnceGate {
-
-    private var entered = false
-
-    /** 第一趟 true（同时落下闸门），之后的趟次一律 false。 */
-    @Synchronized
-    fun enter(): Boolean = if (entered) false else { entered = true; true }
-
-    /** 当前是否已经走过（只读；第二趟的日志与单测看这一枚）。 */
-    @Synchronized
-    fun hasEntered(): Boolean = entered
-}
-
-/**
  * [RunWatch] 的纯判式与纯格式化 —— 无 Android 运行期依赖，`:app` 的 JVM 单测直接锁死。
  *
  * 抽出来的理由与 [failureActions] 同一口径：这些判断是「上一次到底怎么死的」的唯一裁决点，
@@ -696,41 +387,11 @@ internal class ColdStartOnceGate {
  */
 internal object RunTrail {
 
-    /** 收尾标记文件（一行状态）。 */
-    const val STATE_FILE = "state.txt"
-
-    /** 运行轨迹文件（滚动，只留最后 [MAX_LINES] 行）。 */
+    /** 当前 run 目录内的运行轨迹文件名（滚动，只留最后 [MAX_LINES] 行）。 */
     const val TRAIL_FILE = "trail.txt"
 
-    /**
-     * 装载/装配最后到达的阶段（一行 `stage=<名> t=<距进程起点毫秒>`）。
-     *
-     * 为什么单开一个文件而不是塞进 [STATE_FILE]：那份文件的首词是生命周期状态机
-     * （`running` / `background` / `stopped` / `consumed`），装载线程每过一段写一个阶段进去
-     * 就会与 `onStop` 抢写，还会让「界面上不可见后被系统回收」这条判据读到 `running` ⇒
-     * 把正常管控误报成脏退出。两个写者两种语义，必须两个文件。
-     */
+    /** 当前 run 目录内的最后装载阶段文件名（一行 `stage=<名> t=<距进程起点毫秒>`）。 */
     const val STAGE_FILE = "stage.txt"
-
-    /**
-     * 上一轮现场的留存副本（冷启时从 [STATE_FILE] / [TRAIL_FILE] / [STAGE_FILE] 挪过来）。
-     *
-     * ## 它修的是哪个洞（2026-12-05 玩家「没玩几分钟就崩」那份报告）
-     *
-     * [RunWatch.beginProcess] 读到上一轮现场后只把它交给**脏退出报告**，紧接着
-     * `forceSample("boot")` 把 `trail.txt` 整份覆盖成一行 `boot`。于是玩家崩了之后再进
-     * 设置页点「运行诊断」，导出的永远是**崩溃之后这一趟新进程**的轨迹：报告上写着
-     * 75 秒、零个回合、装载期一行都没跑完——而真正要看的死现场已经被这一发 `boot` 冲掉了。
-     * 崩溃是能重复发生的（玩家一次会话里可能崩好几次），所以「留一份上一轮」比「多问玩家
-     * 一次」可靠：报告里两节并列，死的那局与导出这次各说各的。
-     */
-    const val PREV_STATE_FILE = "state.prev.txt"
-
-    /** 上一轮轨迹副本；口径同 [PREV_STATE_FILE]。 */
-    const val PREV_TRAIL_FILE = "trail.prev.txt"
-
-    /** 上一轮装载阶段副本；口径同 [PREV_STATE_FILE]。 */
-    const val PREV_STAGE_FILE = "stage.prev.txt"
 
     /** 六相位内存快照文件（滚动，只留最后 [SNAPSHOT_MAX_LINES] 行；MEMBUDGET-1 / W1 第二批）。 */
     const val SNAPSHOT_FILE = "mem.txt"
@@ -789,58 +450,6 @@ internal object RunTrail {
     const val RELEASE_PANIC_PERCENT = 95L
 
     /**
-     * 报告里附带的轨迹尾行数。
-     *
-     * 2026-10-31 从 24 抬到 [MAX_LINES] 的 64：抬之前的两类死读不出形状 ——
-     * 一次「打开角色列表 → OOM」只要 20 来行就走到头，24 行够用；但**慢慢涨上去**的那类
-     * （玩几十分钟，每页涨一两 MiB）要几天前的基线才看得出斜率，24 行只剩死前的斜率尾巴。
-     * 64 行约 4 KB，报告体积与端点配额（256 KiB）都还差两个数量级。
-     */
-    private const val REPORT_TAIL_LINES = 64
-
-    /** [dirtyReportLines] 的固定行数（说明两行 + 状态一行 + 阶段一行 + 轨迹表头一行）。 */
-    private const val REPORT_HEAD_LINES = 8
-
-    /** 状态文件首词 = 本进程正在跑（没有任何收尾点写过它 ⇒ 死在无人认领处）。 */
-    const val MARK_RUNNING = "running"
-
-    /** 状态文件首词 = 已认账（脏退出已经报过一次，不再重复报）。 */
-    const val MARK_CONSUMED = "consumed"
-
-    /** 状态文件首词 = 走到了已知收尾点。 */
-    const val MARK_STOPPED = "stopped"
-
-    /** 状态文件首词 = 界面已不可见（`onStop`）；之后被系统回收是正常管控，不算异常退出。 */
-    const val MARK_BACKGROUND = "background"
-
-    /** 脏退出判据：只有首词是 [MARK_RUNNING] 才算。空文件/读不出来一律不算（宁缺勿误报）。 */
-    fun isDirtyExit(state: String?): Boolean =
-        state?.trim()?.startsWith(MARK_RUNNING) == true
-
-    /**
-     * 「上一轮在后台被回收」判据：首词是 [MARK_BACKGROUND]。
-     *
-     * 与 [isDirtyExit] 互斥：这一态**不是**异常退出（系统正常回收），冷启只记日志，
-     * 既不落报告也不弹卡。写错的后果就是玩家每次打开都看见一次「上次异常退出」。
-     */
-    fun isBackgroundDeath(state: String?): Boolean =
-        state?.trim()?.startsWith(MARK_BACKGROUND) == true
-
-    /** 切后台时写的那一行（带上墙钟，报告/日志里能看出在后台待了多久）。 */
-    fun backgroundState(nowMs: Long = System.currentTimeMillis()): String =
-        "$MARK_BACKGROUND since=$nowMs"
-
-    /** 起进程时写的那一行（带上构建戳，便于把报告对回具体 APK）。 */
-    fun runningState(buildStamp: String): String = "$MARK_RUNNING build=$buildStamp"
-
-    /** 认账脏退出时改写的那一行。 */
-    fun consumedState(priorState: String?): String =
-        "$MARK_CONSUMED prior=${priorState?.trim()?.replace('\n', ' ') ?: "-"}"
-
-    /** 收尾时写的那一行（`reason` = onDestroy / crash / exitButton …）。 */
-    fun stoppedState(reason: String): String = "$MARK_STOPPED $reason"
-
-    /**
      * 装载阶段那一行（`stage=<阶段名> t=<距进程起点毫秒>`）。
      *
      * `t` 带的是**进程内**时间而不是墙钟：报告里要与轨迹行、`boot` 行对齐看，
@@ -848,39 +457,6 @@ internal object RunTrail {
      */
     fun stageState(stage: String, elapsedMs: Long): String =
         "stage=${stage.trim()} t=${elapsedMs}ms"
-
-    /** 报告文件名的公共前缀（[ErrorReportCollector] 的两条命名路都带它：常规名与同秒避让名）。 */
-    const val REPORT_FILE_PREFIX = "eratw-report-"
-
-    /**
-     * 崩溃兜底认领收尾时的那条 reason：`crash=<异常类名> report=<报告文件名>`。
-     *
-     * 为什么要把文件名带进状态行：崩的当场那份报告是**上一个进程**写的，下一次冷启动想给玩家
-     * 补一句提示，除了这条路没有任何办法认出「是哪一份」（报告目录里滚动留着几十份）。
-     * 异常类名压平换行：状态文件按首词判状态，多一行就整条判读失声（口径同
-     * [consumedState] 对状态原文做的替换）。
-     */
-    fun crashStopReason(errorName: String, reportFileName: String): String =
-        "crash=${errorName.trim().replace('\n', ' ')} report=$reportFileName"
-
-    /**
-     * 收尾标记是不是「崩溃兜底写了报告并认领了」的那一形；是 ⇒ 交回那份报告的文件名。
-     *
-     * 三道闸，缺一律 null（宁可不弹）：
-     * 1. 首词必须是 [MARK_STOPPED]——`running` 走脏退出那条路、`background` 是正常回收；
-     * 2. reason 以 `crash=` 开头——`onDestroy` / `exitButton` 这些收尾不沾这张卡；
-     * 3. `report=` 后面的名字必须是 [REPORT_FILE_PREFIX] 开头且不含路径分隔符与 `..`：
-     *    状态文件躺在应用私有目录里、看着是人家自己写的，但拿盘上读来的字符串直接拼 `File`
-     *    是老事故点，这一行不省。
-     */
-    fun crashReportName(state: String?): String? {
-        val line = state?.trim()?.takeIf { it.startsWith("$MARK_STOPPED ") } ?: return null
-        val reason = line.removePrefix("$MARK_STOPPED ").trim()
-        if (!reason.startsWith("crash=")) return null
-        val name = reason.substringAfter("report=", "").trim()
-        if (name.isEmpty() || name.contains('/') || name.contains('\\') || name.contains("..")) return null
-        return name.takeIf { it.startsWith(REPORT_FILE_PREFIX) }
-    }
 
     /**
      * 长页自救口（指令循环周期检查点）的最小间隔（毫秒）。
@@ -1239,45 +815,17 @@ internal object RunTrail {
     }
 
     /**
-     * 脏退出报告的补充现场行（状态原文 + 最后到达的阶段 + 轨迹尾 + 一句怎么读）。
-     *
-     * @param stage `stage.txt` 原文（[STAGE_FILE]，可能缺：旧构建没写、或死在写第一段之前）。
-     *   这一行是「装载期死」与「跑起来以后死」的分界线 —— 轨迹为空时它常常是**唯一**
-     *   能说清「死在哪一段」的读数，所以放在轨迹之前，与状态标记并排。
-     */
-    fun dirtyReportLines(state: String?, trail: List<String>, stage: String? = null): List<String> {
-        val lines = ArrayList<String>(REPORT_TAIL_LINES + REPORT_HEAD_LINES)
-        lines += "上一轮的收尾标记没被写下 ⇒ 进程死在没有兜底的点上（系统杀 / native 崩 / 兜底自身分配失败）。"
-        lines += "状态文件原文：${state?.trim()?.replace('\n', ' ') ?: "（读不到）"}"
-        val stageText = stage?.trim()?.replace('\n', ' ')?.takeIf { it.isNotBlank() }
-        lines += "最后到达的装载阶段：" + (stageText?.let { PreviousRunSection.stageReading(it) ?: it }
-            ?: "（没有阶段记录：旧构建没写 stage.txt，或死在写第一段之前）")
-        lines += "运行轨迹（旧在前，最多 $REPORT_TAIL_LINES 行；前三列口径同装载埋点，sys/lmk 是系统读数）："
-        if (trail.isEmpty()) {
-            lines += "（一条都没有 ⇒ 上一轮死在第一次回合边界之前，即装载期或开局演出期）"
-        } else {
-            lines += trail.takeLast(REPORT_TAIL_LINES)
-        }
-        return lines
-    }
-
-    /**
-     * 落一行状态文件；**目录不存在就建**。
-     *
-     * 2026-10-30 API 36 模拟器实测踩到的洞：`File.writeText` 不会创建父目录，而 `eratw-run/`
-     * 是本类专用的新目录（首启必然不存在）⇒ 每一次写都抛 ENOENT，全部被调用方的
-     * `runCatching` 吞掉，整套脏退出采集静默失效、屏上与日志里一点痕迹都没有。
-     * 建目录因此收进写入器本身：调用点再没有「忘了 mkdirs」这个选项。
+     * 落小文本文件并自动建父目录（2026-10-30 模拟器实测踩坑：`writeText` 不建父目录会 ENOENT）。
      *
      * @return false = 写不成（目录建不出来 / 磁盘满 / 权限）；调用方只 Log，绝不影响游戏。
      */
-    fun writeStateFile(stateFile: File, text: String): Boolean = writeCreatingDir(stateFile, text)
+    fun writeTextFile(file: File, text: String): Boolean = writeCreatingDir(file, text)
 
-    /** 落整份运行轨迹（覆盖写，只留最后 [MAX_LINES] 行）。口径同 [writeStateFile]。 */
+    /** 落整份运行轨迹（覆盖写，只留最后 [MAX_LINES] 行）。口径同 [writeTextFile]。 */
     fun writeTrailFile(trailFile: File, lines: List<String>): Boolean =
         writeCreatingDir(trailFile, lines.joinToString("\n"))
 
-    /** 落整份内存快照（覆盖写，只留最后 [SNAPSHOT_MAX_LINES] 行）。口径同 [writeStateFile]。 */
+    /** 落整份内存快照（覆盖写，只留最后 [SNAPSHOT_MAX_LINES] 行）。口径同 [writeTextFile]。 */
     fun writeSnapshotFile(snapshotFile: File, lines: List<String>): Boolean =
         writeCreatingDir(snapshotFile, lines.joinToString("\n"))
 

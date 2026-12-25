@@ -5,14 +5,14 @@ package com.eratw.port.android
  *
  * ## 为什么要有这一层
  *
- * [RunWatch] 每回合边界采一行 `used / max / native`，被杀时盘上留下 `eratw-run/trail.txt`。
+ * [RunWatch] 每回合边界采一行 `used / max / native`，轨迹落在该局自己的 `eratw-runs/<runId>/trail.txt`。
  * 可这份读数只有玩家自己看得见：玩家报「闪退」时，我们手上通常只有两种报告 —— 抛异常的
  * 那份（有栈）与脏退出的那份（只带 64 行尾巴）。剩下的一大类（lmkd / OEM 直接收进程、
  * native 侧崩）连报告都不存在，只能请玩家把轨迹交上来。
  *
  * 于是这里做两件事，纯 JVM、可单测：
  * 1. [classify]：把轨迹读成四种死法 —— Java 堆贴顶 / native 驻留高 / 系统内存不足 / 两者都不高；
- * 2. [reportText]：把轨迹 + 收尾标记 + 设备头拼成一份与错误报告同款的可分享文本
+ * 2. [reportText]：把本趟内存轨迹 + 进程前台位 + 上一轮判词 + 设备头拼成可分享诊断文本
  *    （设置页「运行诊断」那张卡消费，见 `SettingsActivity`）。
  *
  * ## 判据与取舍
@@ -203,9 +203,11 @@ internal object RunDiagnostics {
             "Java 堆与 native 都不高，而死前系统可用内存跌破了本机低内存线 ⇒ 是 lmkd / OEM 按**整机**内存收掉了进程，" +
                 "不是我们的堆不够。修法在「别的应用占了多少」，或在被收掉前把本进程的可重建缓存再收一轮。"
         DeathMode.NEITHER ->
-            "Java 堆与 native 都不高，系统内存也没到低内存线 ⇒ 这一桶是排除法：更像文件映射访问（SIGBUS）或系统直接杀进程，不是单纯的内存不够。"
+            "Java 堆与 native 都不高，系统内存也没到低内存线 ⇒ 水位面没有内存不足的迹象；" +
+                "若这一局确实异常退出，只能归入排除法：更像文件映射访问（SIGBUS）或系统直接杀进程，" +
+                "不是单纯的内存不够。"
         DeathMode.NO_DATA ->
-            "一条轨迹都没有 ⇒ 死在第一次回合边界之前（装载期 / 开局演出），或运行标记没落盘；这份轨迹不能判读。"
+            "一条轨迹都没有 ⇒ 还没有回合边界采样（仍在装载 / 开局演出期，或运行标记没落盘）；这份轨迹不能判读资源水位。"
     }
 
     /** 一行读数（卡片与报告共用）。 */
@@ -251,22 +253,32 @@ internal object RunDiagnostics {
         }
 
     /**
-     * 可分享的诊断全文（中文，与错误报告同一口气：只带内存水位与阶段名，不带存档/变量）。
+     * 「导出这一趟」的状态行：只读进程级内存前台位 [ProcessForeground.isForeground] 的真值。
      *
-     * @param state 收尾标记原文（`files/eratw-run/state.txt`）；null = 读不到
-     * @param trail 轨迹原文（`files/eratw-run/trail.txt` 的全部行，旧在前）
-     * @param headerLines 版本 / 设备 / 系统三行 + 机型档硬件读数 11 行，共 14 行（宿主给，
-     *   与错误报告 `[版本与设备]` 同一套口径，见 `ErrorReportCollector.headerLines`）
-     * @param previous 冷启归档下来的**上一轮**现场（`*.prev.txt`）；null / [PreviousRun.isEmpty] =
-     *   没有这一节。它才是「崩掉的那局」（见 [PreviousRun] 的出处段），[state] / [trail]
-     *   描述的是导出这份报告的**这一趟**，两者必须分开写，不许混成一份读数。
+     * 导出动作发生在本进程内，进程此刻必然活着；这里绝不读任何状态文件（设置页触发 onStop
+     * 不再有任何写盘副作用），也不把界面覆盖误说成「进程已被系统回收」。
+     */
+    fun liveStateVerdict(foreground: Boolean): String =
+        if (foreground) {
+            "前台位=true（本应用仍有可见界面；停在设置页也是在前台）⇒ 导出这一趟仍在运行，不作死因判读"
+        } else {
+            "前台位=false（本应用当前无可见界面）⇒ 导出这一趟进程仍在运行；之后若被回收由系统退出档案判"
+        }
+
+    /**
+     * 可分享的诊断全文（中文：内存水位、前台位与上一局判词，不带存档/变量）。
+     *
+     * @param trail 当前这一趟内存里的轨迹行（[RunWatch.trailLines]，旧在前）
+     * @param headerLines 版本 / 设备 / 系统行（与错误报告 `[版本与设备]` 同一套口径）
+     * @param foreground 进程级内存前台位（`ProcessForeground.isForeground`）
+     * @param previous 上一局自己的 run 目录现场与归因判词；null / [PreviousRun.isEmpty] = 不出现该节
      */
     fun reportText(
-        state: String?,
         trail: List<String>,
         headerLines: List<String>,
         buildStamp: String,
         generatedAtText: String,
+        foreground: Boolean,
         previous: PreviousRun? = null,
     ): String {
         val summary = summarize(trail)
@@ -278,41 +290,38 @@ internal object RunDiagnostics {
         lines += "生成时间：$generatedAtText"
         lines += "构建标识：$buildStamp"
         lines += "把本文件完整发给开发者（QQ 群 / Issue 附件）即可。"
-        lines += "口径：只含内存水位与阶段名，不含存档数据与变量取值。"
+        lines += "口径：只含内存水位、前后台位与归因判词，不含存档数据与变量取值。"
         lines += "----------------------------------------------------------------"
         lines += "[版本与设备]"
         lines += headerLines
         lines += "----------------------------------------------------------------"
         lines += "[判读]"
-        lines += "死因判读：${modeTitle(mode)}"
+        lines += "导出这一趟状态：${liveStateVerdict(foreground)}"
+        lines += "本趟资源水位判读：${modeTitle(mode)}（仅内存水位分类，不是死因判词）"
         lines += "读数：${headline(summary)}"
         lines += modeExplanation(mode)
-        if (state != null && RunTrail.isBackgroundDeath(state)) {
-            lines += "收尾判读：收尾标记是 background ⇒ 这份轨迹对应的进程在界面不可见后被系统回收" +
-                "（正常管控，不计异常退出）；上面的死因只描述资源水位，不代表这是一次异常退出。"
-        }
         val previousRun = previous?.takeIf { !it.isEmpty }
         if (previousRun != null) {
-            lines += "注意：上面这一节判读的是**导出这一趟**（崩溃之后新起的进程）；" +
-                "崩掉的那一局另见下面 ${PreviousRunSection.TITLE} 一节，两者不许混读。"
+            lines += "注意：上面描述的是**导出这一趟**（导出时仍在运行的进程）；上一轮见下面 " +
+                "${PreviousRunSection.title(previousRun)} 一节，两者分开取证。"
         }
         trimNote(summary)?.let { lines += it }
         lines += "怎么读：used/max 是 Java 堆（已用 / 上限）；native 是堆外驻留（位图、画布）；" +
             "trim= 是系统发来的内存压力，freed= 是那一刀在 Java 堆交还的像素 MiB，" +
-            "bitmap=/view= 的箭头是 native 账面缓存的前后读数，两者一起算这一刀的回收；" +
-            "sys= 是那一发的**系统**可用内存，lmk= 是本机低内存线（sys 跌破 lmk = 系统已在低内存状态）。"
+            "bitmap=/view= 的箭头是 native 账面缓存的前后读数；" +
+            "sys= 是系统可用内存，lmk= 是本机低内存线（sys 跌破 lmk = 系统已在低内存状态）。"
         lines += "----------------------------------------------------------------"
-        lines += "[收尾标记]"
-        lines += "状态文件原文：${state?.trim()?.replace('\n', ' ') ?: "（读不到）"}"
+        lines += "[当前进程现场]"
+        lines += "前台位原文：$foreground（来自内存对象 ProcessForeground，无 state.txt 落盘状态机）"
         if (previousRun != null) {
-            lines += "（这一行属于导出这份报告的这趟进程；上一轮的收尾标记见下一节）"
+            lines += "（这一行属于导出这份报告的当前进程；上一局的判词与轨迹见下一节）"
             lines += "----------------------------------------------------------------"
             lines += PreviousRunSection.lines(previousRun)
         }
         lines += "----------------------------------------------------------------"
         lines += "[运行轨迹（旧在前，最多 ${RunTrail.MAX_LINES} 行；前三列口径同装载埋点，sys/lmk 是系统读数）]"
         if (trail.isEmpty()) {
-            lines += "（这一趟一条都没有 ⇒ 死在第一次回合边界之前，即装载期或开局演出期）"
+            lines += "（这一趟还没有轨迹采样）"
         } else {
             lines += trail
         }

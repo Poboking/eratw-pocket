@@ -413,8 +413,8 @@ class ShellState {
     var failureNote by mutableStateOf<String?>(null)
 
     /**
-     * 冷启补报的「上次异常退出」报告（`RunWatch.consumeDirtyExitReportFile` 镜进来）；
-     * null = 没有。只承接**在屏前死掉**那一类（后台被系统回收不算，见 `RunTrail.MARK_BACKGROUND`）。
+     * 上一局异常退出报告（RunRuntime 冷启归因备好，`RunRuntime.consumeExitNoticeFile` 取来）；
+     * null = 没有。只承接上一局判为异常退出的那一类（后台被系统正常回收不报也不弹卡）。
      * 玩家点掉提示卡（复制 / 分享 / 知道了）后清空。
      */
     var pendingDirtyExitReport by mutableStateOf<java.io.File?>(null)
@@ -1860,8 +1860,8 @@ private fun ButtonTooltipOverlay(state: ShellState, raw: String) {
  * 脏退出报告提示卡（2026-10-30）：上一轮静默死亡（被杀/闪退无异常）的冷启补报报告，
  * 给玩家「复制 / 分享」两颗实体按钮。
  *
- * **只在「在屏前死掉」时弹**：`RunWatch` 会把界面不可见后的回收写成一态 `background`，
- * 那一类冷启不落报告也不走到这张卡（否则玩家按 Home 离开、被系统清一次，之后每次打开都弹）。
+ * **只在上一局判为异常退出时弹**：`DeathClassifier` 判为后台正常回收（importance > VISIBLE）、
+ * 主动退出或 ROM 良性判词时不出报告也不走到这张卡（玩家按 Home 离开被清后台不会误弹）。
  *
  * 为什么是 Dialog 且只此一屏：自动上报在大陆网络经常送不出去（`workers.dev` 被 DNS
  * 投毒），报告文件是玩家唯一送得出去的东西 —— 但它躺在应用私有目录里，没有这块卡

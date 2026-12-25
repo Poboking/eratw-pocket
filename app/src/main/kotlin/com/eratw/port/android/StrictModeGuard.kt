@@ -52,10 +52,10 @@ internal enum class StrictModePolicy(val installs: Boolean) {
  * 三条都成立才进表：
  * 1. 落在「进程下一刻可能就没命」的边上（`onPause` / `onTrimMemory` / 冻结判读 / 崩溃处理器），
  *    或者落在**第一帧之前**（冷启动记账、首选项首读 —— 那两段没有在飞的帧可拖）；
- * 2. 落盘本身有节流或天然一次性（轨迹整份约 4 KB、状态文件一行、冷启动每进程一次），
+ * 2. 落盘本身有节流或天然一次性（轨迹整份约 4 KB、票据一行、冷启动每进程一次），
  *    不是每帧每点都来一发；
- * 3. 挪走会改掉**不许变**的那几样：轨迹行的顺序与内容、`state.txt` 那套 `RunTrail.MARK_*`
- *    脏退出状态机的先后、报告文件的落盘时机。
+ * 3. 挪走会改掉**不许变**的那几样：轨迹行的顺序与内容、`clean-exit` / `crash.claim` 终局票据
+ *    在 `Runtime.exit` 前必须已落盘、死后归因报告在第一帧之前就绪的时序。
  *
  * 同一把尺子也判掉了两条**不进表**的：
  * - 失败屏「复制报告」那一次**整份报告的读盘**（最坏约 15 万字符，行级截断口径在 core 的
@@ -180,16 +180,16 @@ internal object StrictModeGuard {
      */
     const val WHERE_FREEZE_TRAIL: String = "冻结钉行轨迹落盘"
 
-    /** `MainActivity.onCreate` 最早处的冷启动记账（读上一轮收尾态 + 落脏退出补报 + 钉 `boot` 行）。 */
+    /** `EratwApplication.onCreate` 的 Run Ledger 初始化（本局出生证 + 归因上一局 + 钉本局 `boot` 行）。 */
     const val WHERE_COLD_START: String = "冷启动记账落盘"
 
-    /** `onStart` / `onStop` / `onDestroy` / 「结束应用」那几发的 `state.txt` 单行状态落盘。 */
-    const val WHERE_LIFECYCLE_STATE: String = "生命周期状态落盘"
+    /** 主动 `exit(0)` 前的 `clean-exit` 票据，或壳销毁前同步排空 `EventJournal` 尾行。 */
+    const val WHERE_EXIT_FLUSH: String = "退出票据与收尾落盘"
 
     /** [UiPrefs] 每进程一次的**首读**（首读之后全部走内存快照，不再命中磁盘）。 */
     const val WHERE_PREFS_COLD_READ: String = "首选项首读落盘"
 
-    /** 崩溃处理器里的取证三件套：最小现场 + 报告落盘 + 一行 `stopped` 认账。 */
+    /** 崩溃处理器里的取证三件套：最小现场 + 报告落盘 + `crash.claim` 票据。 */
     const val WHERE_CRASH_FORENSICS: String = "崩溃现场取证落盘"
 
     /**
@@ -220,15 +220,12 @@ internal object StrictModeGuard {
             "RunWatch 的 TrailWriteGate（fix-trailtear）按环形表追加序号定序。豁免留下的理由只剩" +
             "上面那条时序。）",
         WHERE_COLD_START to
-            "这一段跑在 onCreate 的**第一帧之前**：那一刻没有在飞的帧可拖，玩家等的是启动不是响应。" +
-            "更硬的一条是时序 —— 脏退出判据必须在装载开始之前读完上一轮的 state.txt 与 trail.txt，" +
-            "并把「上次异常退出」那份补报落到盘上；挪到后台线程就是把这张卡的成立条件改成竞态" +
-            "（consumeDirtyExitReportFile 拿到 null，玩家就再也交不出那份报告）。",
-        WHERE_LIFECYCLE_STATE to
-            "state.txt 是一行状态机（running / background / stopped / consumed），四种死法全靠这几发" +
-            "落盘的**先后**才读得出意思：onStop 那一发晚一步，进程就可能已经被 FORCE STOP；" +
-            "「结束应用」那一发后面紧跟 Runtime.exit(0)。异步 handoff 要么丢掉这一行，" +
-            "要么让 background 与 running 抢同一份文件 —— 两种都是把脏退出判据改掉，不是把 IO 挪走。",
+            "这一段跑在 Application.onCreate 的**第一帧之前**：那一刻没有在飞的帧可拖，玩家等的是启动不是响应。" +
+            "更硬的一条是时序 —— 进程出生证与上一局死后归因必须在装载前完成并把「上次异常退出」报告落盘，" +
+            "RunRuntime.consumeExitNoticeFile 才能同步拿到非空文件；挪到后台线程就是把提示卡改成竞态。",
+        WHERE_EXIT_FLUSH to
+            "「结束应用」与失败屏重启的 clean-exit 票据后面紧跟 Runtime.exit(0)：挪到后台线程 = 票据必然写不上，" +
+            "玩家主动退出也会被下一局按前台自退补报弹卡；onDestroy 排空 EventJournal 尾行同理，进程/写线程随时可能停。",
         WHERE_PREFS_COLD_READ to
             "整个进程只有这一发真的命中磁盘（首读之后 Android 走内存快照，其余调用点都是查表），" +
             "而它必须在第一帧之前把字号档位交出来：列数是 CanvasConsoleView 的构造期参数。" +
@@ -238,9 +235,9 @@ internal object StrictModeGuard {
             "从确定的一发 getSharedPreferences 摊成「装配/设置页/更新通道谁先摸到谁等」；" +
             "真机读数未过线（无设备，TODO(verify)）之前不删，删表要连点名清单条目一起删。",
         WHERE_CRASH_FORENSICS to
-            "崩掉的那条线程就地写完取证三件套（crash-prefix + 报告 + 一行 stopped 认账）：" +
+            "崩掉的那条线程就地写完取证三件套（crash-prefix + 报告 + crash.claim 票据）：" +
             "这是进程**最后一次能自己落盘**的机会，任何异步 handoff 都随进程一起消失。" +
-            "少那一行 stopped，下一次冷启动就把这次崩误判成「死在无人认领处」再弹一次卡。" +
+            "少这张票据，下一次冷启只能去查系统档案，拿不到票据直指的现成报告。" +
             "窗口只放磁盘读写：紧随其后的同步补发（3 s 上限）照旧会被网络侦测记一行，那是故意的。",
     )
 

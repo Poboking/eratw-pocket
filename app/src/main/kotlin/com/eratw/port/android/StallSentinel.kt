@@ -13,7 +13,7 @@ import android.os.SystemClock
  * `trim=runningCritical freed=0MiB`）里，关于主线程只有**时刻**没有**位置**：
  * [RunWatch] 的轨迹能给出「`t=…ms` 之后没有新行」「`hb=ui:30000` = UI 帧循环 30 秒没动」，
  * [HeartbeatJudgment] 能给出「谁先停」，但两者都答不出**那 30 秒主线程停在哪一行**。
- * 而「死在屏前」的报告是**下一次冷启动**落的（`RunWatch.beginProcess`，RunWatch.kt:123），
+ * 而上一局的异常退出报告是**下一次冷启动**落的（`RunRuntime` / `PriorRunClassifier`），
  * 那一刻活着的栈早没了 ⇒ 只能在冻结**正在发生**的时候由**另一条线程**把栈抓下来。
  *
  * ## 本文件给什么
@@ -315,7 +315,7 @@ object StallJudgment {
      *
      * 形状：`stallstack ui-stalled uiFrozen=3200ms vm=120ms frames=24 ui@Canvas.draw:1 vm@Vm.run:88`
      * 只带**两条栈的栈顶帧**：完整现场在内存里（[StallSentinel.lastScene]），
-     * 而轨迹行还要在下一次冷启动被 [RunTrail.dirtyReportLines] 原样带上盘 ⇒
+     * 而轨迹行还要在下一次冷启动被 `PostMortemReport.lines` 原样带上盘 ⇒
      * 24 帧灌进一行会把整份 64 行轨迹的重量压到报告里，违背「增量 <= 4 KB」。
      * 行尾的 `hb=` 段由 `RunWatch.forceSample` 自己拼（RunWatch.kt:228-232），这里不重复。
      */

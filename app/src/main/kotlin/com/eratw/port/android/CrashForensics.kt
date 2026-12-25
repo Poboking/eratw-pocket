@@ -189,7 +189,7 @@ internal object CrashForensics {
     }
 
     /**
-     * 崩溃现场的取证四步：最小现场 → 完整报告 → 一行 `stopped` 认账 → 同步补发。
+     * 崩溃现场的取证四步：最小现场 → 完整报告 → `crash.claim` 票据 → 同步补发。
      *
      * 从处理器里抽成独立函数只为一件事：让「崩的就是 UI 线程」那一条路能**整段**套进 UI 线程
      * 磁盘 IO 豁免窗口（理由与不挪线程的取舍见 `StrictModeGuard.uiDiskIoExemptions` 的
@@ -229,23 +229,12 @@ internal object CrashForensics {
                 crashHost?.heartbeat,
             )
         }.getOrNull()
-        // 只有报告真落成才在这里认账（见 RunWatch 的脏退出判据）。
-        // `reported == null` 的常见原因就是 OOM 大到报告自己也分配不出来 —— 那种死
-        // 正是要留给下次冷启动兜底的那一类，不能让它被一行 `stopped` 抹成「走到了收尾点」。
-        //
-        // 认账的那一行把**报告文件名**一起写下去（`stopped crash=<异常> report=<名>`）：
-        // 下一次冷启动据此给玩家补一句「上一次崩了、报告在机里」（RunWatch.surfaceCrashNotice）。
-        // 不带文件名的话崩的这一次就是一份躺在几十份滚动报告里没人认领的文本 ——
-        // 旧形态下这条路上**应用侧**一句提示都没有（系统自己的「应用已停止运行」对话框不算：
-        // 它既不说报告在哪个文件里、也不给复制/分享的出口，且 `stopped` 首词已经把
-        // 脏退出那张卡关掉了，下一次冷启动也不会再提）。
+        // 只有报告真落成才写 `crash.claim` 票据（内容 = 报告文件名，落在**本局** run 目录）。
+        // `reported == null`（OOM 到报告也写不出）时故意不写：留给下一局冷启用系统退出档案判。
+        // 写了票据 ⇒ 下一局 DeathClassifier 走 REUSE_CRASH_REPORT，直接把这份报告递给玩家弹卡，
+        // 不再重复生成第二份「上次异常退出」。
         if (reported != null) {
-            runCatching {
-                RunWatch.markStopped(
-                    context,
-                    RunTrail.crashStopReason(e.javaClass.simpleName, reported.name),
-                )
-            }
+            runCatching { RunRuntime.markCrashClaim(e.javaClass.simpleName, reported.name) }
         }
         // 方案③：崩溃路上同步补发一次（3s 上限，进程死前给一次机会；未配置 = no-op）。
         // 这一发**不会被豁免掉**：豁免窗口只放开磁盘读写（`allowThreadDiskWrites` 那一档），
@@ -467,22 +456,13 @@ internal object CrashForensics {
             val restart = Button(activity).apply {
                 text = copy.bootstrapRestartButton
                 setOnClickListener {
-                    // 收尾标记必须先落：这一发 `exit(0)` 之后系统记的是 EXIT_SELF（code=0、
-                    // 备注空），而盘上还停在本次冷启动自己写的那行 `running` ⇒ 下一次开游戏
-                    // 会给**玩家自己点的这颗重启**补一份「上次异常退出」+ 弹一张卡。
-                    // 端点里 14 份 `原因=EXIT_SELF(1) 状态=code=0 重要度=FOREGROUND(100)
-                    // 备注=（无）` 的「上次异常退出」（0.2.34~0.2.39，跨 vivo V2528A /
-                    // HUAWEI NAM-AL00 / 小米 / blackshark）就是这个形状；全部 `exit(0)` 点里
-                    // 「结束应用」那一路（MainActivity.exitApplication）从 7c04bb3c 起就先写
-                    // `stopped exitButton`，所以这一发是唯一还漏着的一个（**这 14 份能不能全
-                    // 归它没证**：那一屏没留 logcat 以外的痕迹，见交付的 TODO(verify)）。
-                    // 这一跳的死因本来就由「启动失败」那份报告认领过了，不该再算一次无人认领。
+                    // clean-exit 票据必须先落：这一发 `exit(0)` 之后系统记的是 EXIT_SELF(code=0)
+                    // 备注空 —— 没有票据时 DeathClassifier 会把前台无票据自退判为异常。
+                    // 票据写进本局自己的 run 目录（RunRuntime 在 Application 已初始化），
+                    // 不存在旧版「还没走 MainActivity 冷启闸而抹掉上一轮 running」的串局问题。
                     runCatching {
-                        // 裁定同 onStart / onStop / exitApplication：这一发用的就是豁免表里
-                        // 「生命周期状态落盘」那一条写明的理由（它的下一句紧跟 `Runtime.exit(0)`），
-                        // 不另开一条。写在窗口外就是拿 debug 包的 StrictMode 侦测换一次静默丢行。
-                        EratwStrictMode.allowUiDiskIo(StrictModeGuard.WHERE_LIFECYCLE_STATE) {
-                            RunWatch.markRelaunchClaim(activity.applicationContext)
+                        EratwStrictMode.allowUiDiskIo(StrictModeGuard.WHERE_EXIT_FLUSH) {
+                            RunRuntime.markCleanExit("restartAfterFailure")
                         }
                     }
                     // 与失败屏那颗同一套机制：AlarmManager 的 PendingIntent 活在
