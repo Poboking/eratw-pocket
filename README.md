@@ -14,9 +14,9 @@
 ![downloads](https://img.shields.io/github/downloads/Poboking/eratw-pocket/total)
 
 **EraTW 安卓移植版。**
+
 <sub>让 EraTW 在 Android 上原生运行，无需模拟器，打开手机就能继续你的冒险。</sub>
 
-<sup>仅供学习交流，请于下载后 24 小时内删除，禁止用于商业用途，一切后果由用户自行承担</sup>
 
 </div>
 
