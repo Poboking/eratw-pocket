@@ -140,7 +140,8 @@ def corpus_patches_digest(repo_root: Path) -> tuple[str | None, int]:
     目录不在（裁剪树 / 第三方语料根）⇒ (None, 0)：没有补丁面，调用方不做该判据。
     目录在但为空 ⇒ 空输入的 SHA-256 与 0 个文件（与 Kotlin 侧一致）。
     """
-    repo_root = repo_root.resolve()
+    # 补丁资产归引擎仓（Kotera）：帧内相对路径相对引擎根，与 rustcc_entry 写入的 digest 同口径。
+    repo_root = engine_root_of(repo_root)
     base = repo_root / PATCHES_REL
     if not base.is_dir():
         return None, 0

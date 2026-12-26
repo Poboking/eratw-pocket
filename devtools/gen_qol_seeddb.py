@@ -330,10 +330,14 @@ def run_generation(
     merged["ERATW_BCP_WORK"] = str(work_run_dir)
     merged["ERATW_BCP_FRESH"] = "1"
     merged["ERATW_BCP_STOP_AFTER"] = "1"
+    # :tools:vmdbg 归引擎仓（Kotera）：子模块布局下在引擎根内原生调用，避免壳层根工程找不到 project 'tools'。
+    gradle_root = project_root
+    if not (gradle_root / "tools" / "vmdbg").is_dir() and (gradle_root / "Kotera" / "tools" / "vmdbg").is_dir():
+        gradle_root = gradle_root / "Kotera"
     command = [
         os.environ.get("COMSPEC", "cmd.exe"),
         "/c",
-        str(project_root / "gradlew.bat"),
+        str(gradle_root / "gradlew.bat"),
         "--no-daemon",
         "--offline",
         "--console=plain",
@@ -343,7 +347,7 @@ def run_generation(
     started = time.monotonic()
     proc = subprocess.run(
         command,
-        cwd=str(project_root),
+        cwd=str(gradle_root),
         env=merged,
         capture_output=True,
         text=True,

@@ -1720,8 +1720,8 @@ RT2_MANIFEST_SUFFIX = ".manifest"
 # `specs/native-plugins.enabled.txt`（devtools/gen_native_plugins.py 从 native-plugins.input.yaml
 # 的 `enabled` 生成）。app / erbcc / 本脚本三处读同一账本，删掉了「清单加插件、出包脚本忘同步」
 # 这条静默失效路径；读不到时返回空串，由 preflight_native_plugins 判红并给出生成命令。
-_NATIVE_PLUGINS_LEDGER = Path(__file__).resolve().parent.parent / "specs" / "native-plugins.enabled.txt"
-_NATIVE_PLUGINS_SENTINELS = Path(__file__).resolve().parent.parent / "specs" / "native-plugins.sentinels.txt"
+_NATIVE_PLUGINS_LEDGER = _specs_dir() / "native-plugins.enabled.txt"
+_NATIVE_PLUGINS_SENTINELS = _specs_dir() / "native-plugins.sentinels.txt"
 _NATIVE_PLUGINS_OFF = {"", "none", "off", "0", "false"}
 
 
