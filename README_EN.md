@@ -14,9 +14,9 @@
 ![downloads](https://img.shields.io/github/downloads/Poboking/eratw-pocket/total)
 
 **Native Android Port of EraTW.**
+
 <sub>Run EraTW natively on Android. No emulator — open the app and pick up your adventure.</sub>
 
-<sup>This material is provided for learning and exchange purposes only. Please delete it within 24 hours after downloading. Commercial use is prohibited. The user assumes all responsibility for any consequences arising from its use.</sup>
 
 </div>
 
