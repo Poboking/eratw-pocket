@@ -828,10 +828,13 @@ val syncWgpuJniLibs = tasks.register<Sync>("syncWgpuJniLibs") {
 }
 
 val syncVmNativeJniLibs = tasks.register<Sync>("syncVmNativeJniLibs") {
-    from(vmNativeJniLibsSrc)
-    into(vmNativeJniLibsOut)
-    onlyIf { vmNativeJniLibsSrc.asFile.exists() }
-    doFirst { vmNativeJniLibsOut.get().asFile.mkdirs() }
+    // 与 syncWgpuJniLibs 同口径：闭包只捕获 File 局部值，不捕获脚本对象，保证 --configuration-cache 可序列化。
+    val srcDir = vmNativeJniLibsSrc.asFile
+    val outDir = vmNativeJniLibsOut.get().asFile
+    from(srcDir)
+    into(outDir)
+    onlyIf { srcDir.exists() }
+    doFirst { outDir.mkdirs() }
 }
 
 // AGP 9 禁止给 Android SourceSet API 塞 Provider（"You cannot add Provider instances to the
@@ -1082,7 +1085,9 @@ if (bundlingEnabled) {
             File(root, "ERB").takeIf { it.isDirectory }?.let { corpusErb.set(it) }
         }
         // root=game 的语料补丁（CSV/_Rename.csv 等）在 staging 时改随包字节；索引改了必须重跑。
-        rootProject.file("devtools/corpus-patches").takeIf { it.isDirectory }?.let { corpusPatchesDir.set(it) }
+        // 补丁与编译器同源归引擎仓：优先取 Kotera/devtools/corpus-patches，避免与 erbcc 编译期补丁集漂移。
+        (File(engineHome, "devtools/corpus-patches").takeIf { it.isDirectory }
+            ?: rootProject.file("devtools/corpus-patches").takeIf { it.isDirectory })?.let { corpusPatchesDir.set(it) }
         erbccVersionSource.set(File(engineHome, "core-vm/src/main/kotlin/com/eratw/port/core/Version.kt"))
         // compilerSources 保守增量指纹 = `ErbcFreshness.COMPILER_SOURCE_ROOTS` 与 Rust
         // `compiler-digest` 同一三根：core-vm commonMain + jvmMain 两棵整树 + erbcc 驱动整树。
@@ -1259,7 +1264,10 @@ tasks.register<Exec>("rustccCompileErbc") {
     val outArgs = providers.gradleProperty("eratwErbcDir").orNull?.takeIf { it.isNotBlank() }
         ?.let { listOf("--out", File(it).absolutePath) } ?: emptyList()
     // 与 pack_one step_erbc 同型：恒走默认链，strict/compat 由入口按在册降级条数决定。
-    args = listOf("devtools/rustcc_entry.py") + corpusArgs + outArgs +
+    // 编译器与 rustcc_entry 都在引擎仓（Kotera），脚本按自身路径锚定引擎根（tools/erbcc-rs、specs/）。
+    val rustccScript = File(engineHome, "devtools/rustcc_entry.py").takeIf { it.isFile }
+        ?: rootProject.file("devtools/rustcc_entry.py")
+    args = listOf(rustccScript.absolutePath) + corpusArgs + outArgs +
         listOf("--native-plugins", nativePluginsRaw)
     workingDir = rootProject.projectDir
     doFirst {
@@ -1379,8 +1387,10 @@ tasks.register<Exec>("checkRustManifestFreshness") {
     val manifestFile = erbcDir?.let { File(it, "manifest.txt") }
     // 必须绝对路径：Exec 工作目录是 :app projectDir（eratw-android/app），相对路径会被
     // 解析成 app/devtools/... 而找不到脚本。
-    val gateScript = rootProject.file("devtools/rust_manifest_freshness.py")
-    val patchesDir = rootProject.file("devtools/corpus-patches")
+    val gateScript = File(engineHome, "devtools/rust_manifest_freshness.py").takeIf { it.isFile }
+        ?: rootProject.file("devtools/rust_manifest_freshness.py")
+    val patchesDir = File(engineHome, "devtools/corpus-patches").takeIf { it.isDirectory }
+        ?: rootProject.file("devtools/corpus-patches")
     val foreignCorpus = providers.gradleProperty("eratwForeignCorpus").orNull
         ?.trim()?.lowercase() in setOf("1", "true")
     args = buildList {
