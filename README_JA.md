@@ -14,9 +14,9 @@
 ![downloads](https://img.shields.io/github/downloads/Poboking/eratw-pocket/total)
 
 **EraTW Android 移植版。**
+
 <sub>エミュレータ不要。Android 上でネイティブに EraTW を動かし、スマホを開けばいつでも冒険を続けられます。</sub>
 
-<sup>本資料は学習および交流を目的としてのみ提供されています。ダウンロード後24時間以内に削除してください。営利目的での使用は禁止します。利用により生じたいかなる結果についても、利用者ご自身が責任を負うものとします。</sup>
 
 </div>
 
