@@ -1,0 +1,22 @@
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+  categories:
+    - title: 破坏性变更 / Breaking Changes
+      labels:
+        - breaking-change
+    - title: 新功能与改进 / Features & Improvements
+      labels:
+        - enhancement
+        - feature
+    - title: 问题修复 / Bug Fixes
+      labels:
+        - bug
+        - bugfix
+    - title: 文档与说明 / Documentation
+      labels:
+        - documentation
+    - title: 其他变更 / Other Changes
+      labels:
+        - "*"

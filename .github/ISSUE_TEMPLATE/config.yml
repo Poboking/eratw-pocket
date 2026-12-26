@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 游戏脚本、内建函数、变量或存档语义与原版不一致（Kotera 引擎）
+    url: https://github.com/Poboking/Kotera/issues/new/choose
+    about: PC 原版 Emuera 正常但引擎行为不一致的问题，请附最小 ERB 复现脚本到 Kotera 反馈
+  - name: 常见问题与排障文档（FAQ）
+    url: https://github.com/Poboking/eratw-pocket/blob/main/docs/faq.md
+    about: 安装、解包空间、PC 存档互通、素材与第三方口上包导入教程
+  - name: 隐私与安全漏洞私下报告
+    url: https://github.com/Poboking/eratw-pocket/blob/main/SECURITY.md
+    about: 安全漏洞报告方式与统计隐私说明

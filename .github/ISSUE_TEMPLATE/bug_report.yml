@@ -1,0 +1,88 @@
+name: Bug 报告
+description: 报告 EraTW Pocket 在安装、界面、资源、存档、Mod/口上导入或运行中的异常
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前可以先看一眼 [常见问题与排障](https://github.com/Poboking/eratw-pocket/blob/main/docs/faq.md)。
+        如果问题在 PC 原版（Emuera）上也完全一样，通常是游戏脚本或引擎语义问题，更适合直接报到 [Kotera Issues](https://github.com/Poboking/Kotera/issues)。
+  - type: input
+    id: app-version
+    attributes:
+      label: APK 版本号
+      description: 例如 v0.2.490；自编译包请写明提交哈希
+    validations:
+      required: true
+  - type: dropdown
+    id: install-source
+    attributes:
+      label: 安装包来源
+      options:
+        - GitHub Releases
+        - 官方镜像站
+        - 自行构建（无内置资源或自签名）
+      default: 0
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 设备型号与 Android 版本
+      placeholder: 例如 小米 13 / Android 14（API 34）
+    validations:
+      required: true
+  - type: dropdown
+    id: upgrade-type
+    attributes:
+      label: 本次安装方式
+      options:
+        - 全新安装
+        - 覆盖安装旧版（请写原版本号）
+      default: 0
+    validations:
+      required: true
+  - type: dropdown
+    id: pc-comparison
+    attributes:
+      label: PC 原版 Emuera 对照表现
+      description: 方便快速判断问题出在 Android 壳层还是游戏脚本/引擎
+      options:
+        - PC 原版正常，只有安卓版有问题
+        - PC 原版也有同样现象
+        - 未在 PC 版测试过
+        - 不涉及游戏逻辑（纯安装/界面/资源问题）
+      default: 0
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开应用……
+        2. 进入某功能或执行某操作……
+        3. 出现……
+    validations:
+      required: true
+  - type: textarea
+    id: expected-actual
+    attributes:
+      label: 期望表现 vs 实际表现
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 诊断信息或错误报告
+      description: 若还能进设置，可在「设置 → 关于」点「复制诊断」或「导出并分享诊断」后粘贴/上传；口上或 Mod 编译失败时请附上生成的错误报告文件列表与首条报错。
+    validations:
+      required: false
+  - type: input
+    id: extensions
+    attributes:
+      label: 已安装的第三方口上包 / Mod / 资源包
+      description: 无则填「无」
+      placeholder: 例如 xxx 口上整合包、自定义背景包
+    validations:
+      required: false

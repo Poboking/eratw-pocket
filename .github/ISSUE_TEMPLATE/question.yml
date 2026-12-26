@@ -1,0 +1,28 @@
+name: 安装、存档或使用咨询
+description: 存档互通、素材或口上包导入、资源解包、Mod 功能等使用问题（也可以提功能建议）
+title: "[咨询] "
+body:
+  - type: markdown
+    attributes:
+      value: 常见问题（覆盖安装、2 GB 解包空间、PC 存档导入导出、口上包编译失败、背景图/BGM 导入）已整理在 [FAQ 与排障](https://github.com/Poboking/eratw-pocket/blob/main/docs/faq.md)，可先查阅。
+  - type: dropdown
+    id: topic
+    attributes:
+      label: 问题类别
+      options:
+        - 安装或更新
+        - 存档导入/导出或 PC 互通
+        - 背景图片 / BGM 素材导入
+        - 第三方口上包或 Mod
+        - 功能建议
+        - 其他
+      default: 0
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: 具体描述
+      description: 请写明你当前的操作路径、遇到的提示或希望新增的功能；若是报错请附提示原文。
+    validations:
+      required: true

@@ -36,6 +36,7 @@ Current stable release: **v0.2.490**
 - Requires Android 5.0 (API 21) or later; supports `arm64-v8a` and `armeabi-v7a` devices.
 - First launch extracts bundled game assets; please keep about **2 GB** of free storage space available.
 - If you have an older version installed, simply install the new APK over it to upgrade. **Do not uninstall the old version first**, as doing so will erase your local saves and extracted assets.
+- Common questions (PC save compatibility, asset/kojo imports, crash diagnostics): see the [FAQ](docs/faq.md).
 
 ## Screenshots
 
