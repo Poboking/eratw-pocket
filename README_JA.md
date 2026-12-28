@@ -91,7 +91,7 @@ Debug 版をビルドします（`-PeratwSkipAssets` はゲームリソースを
 
 GitHub の「Download ZIP」にはサブモジュールの内容が含まれず、そのままではエンジンソースが見つからず失敗します。上記のクローン方法をご利用ください。
 
-不具合の報告は [Issue](https://github.com/Poboking/eratw-pocket/issues) へ、コードの貢献は [Pull Request](https://github.com/Poboking/eratw-pocket/pulls) へお寄せください。ゲーム内の挙動が原作と異なると思われる場合は、問題の特定を早めるため、PC 版（Emuera）での対照挙動もあわせてご記載ください。
+不具合の報告は [Issue](https://github.com/Poboking/eratw-pocket/issues) へ、コードの貢献は [Pull Request](https://github.com/Poboking/eratw-pocket/pulls) へお寄せください。ゲーム内の挙動が原作と異なると思われる場合は、問題の特定を早めるため、PC 版（Emuera）での対照挙動もあわせてご記載ください。開発上の約束事・ビルドとテスト・協力のガイドラインは [CONTRIBUTING.md](CONTRIBUTING.md)、セキュリティ上の問題は [SECURITY.md](SECURITY.md) の手順で非公開にご報告ください。
 
 ## プロジェクトの状態
 

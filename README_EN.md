@@ -91,7 +91,7 @@ Build a Debug APK (with `-PeratwSkipAssets`, which omits bundled game assets for
 
 GitHub's "Download ZIP" archive does not include submodule contents and will fail with missing engine sources — please use the clone command above.
 
-Feel free to open an [Issue](https://github.com/Poboking/eratw-pocket/issues) to report bugs or submit a [Pull Request](https://github.com/Poboking/eratw-pocket/pulls). If you are reporting gameplay behavior that differs from the original, please include the reference behavior from the PC version (Emuera) to help us pinpoint the cause faster.
+Feel free to open an [Issue](https://github.com/Poboking/eratw-pocket/issues) to report bugs or submit a [Pull Request](https://github.com/Poboking/eratw-pocket/pulls). If you are reporting gameplay behavior that differs from the original, please include the reference behavior from the PC version (Emuera) to help us pinpoint the cause faster. Development conventions, build/test commands, and help guidelines are in [CONTRIBUTING.md](CONTRIBUTING.md); report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 ## Project Status
 

@@ -91,7 +91,7 @@ git submodule update --init --recursive
 
 GitHub 的 “Download ZIP” 不包含子模块内容，直接构建会报找不到引擎源码，请使用上面的克隆方式。
 
-欢迎通过 [Issue](https://github.com/Poboking/eratw-pocket/issues) 反馈问题，也欢迎提交 [Pull Request](https://github.com/Poboking/eratw-pocket/pulls) 参与改进。如果反馈游戏行为与原版不一致的问题，建议同时提供 PC 版（Emuera）的对照表现，以便更快定位问题。
+欢迎通过 [Issue](https://github.com/Poboking/eratw-pocket/issues) 反馈问题，也欢迎提交 [Pull Request](https://github.com/Poboking/eratw-pocket/pulls) 参与改进。如果反馈游戏行为与原版不一致的问题，建议同时提供 PC 版（Emuera）的对照表现，以便更快定位问题。开发约定、构建测试与协助规范见 [CONTRIBUTING.md](CONTRIBUTING.md)；安全问题按 [SECURITY.md](SECURITY.md) 私下报告。
 
 ## 项目状态
 
