@@ -6,12 +6,12 @@
 **简体中文** | [English](README_EN.md) | [日本語](README_JA.md)
 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-263146?style=flat-square)](LICENSE)
-[![CI](https://github.com/Poboking/eratw-pocket/actions/workflows/ci.yml/badge.svg)](https://github.com/Poboking/eratw-pocket/actions/workflows/ci.yml)
-![Platform](https://img.shields.io/badge/platform-Android_5.0%2B_API_21-3DDC84?style=flat-square)
-![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen?style=flat-square)
-![players](https://img.shields.io/endpoint?url=https%3A%2F%2Feratw-android.asia%2Fplayers)
-![active today](https://img.shields.io/endpoint?url=https%3A%2F%2Feratw-android.asia%2Fplayers%3Fmetric%3Dactive)
-![downloads](https://img.shields.io/github/downloads/Poboking/eratw-pocket/total)
+[![CI](https://img.shields.io/github/actions/workflow/status/Poboking/eratw-pocket/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/Poboking/eratw-pocket/actions/workflows/ci.yml)
+[![Platform](https://img.shields.io/badge/platform-Android_7.0%2B_API_24-3DDC84?style=flat-square)](docs/faq.md)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen?style=flat-square)](https://github.com/Poboking/eratw-pocket/pulls)
+[![players](https://img.shields.io/endpoint?url=https%3A%2F%2Feratw-android.asia%2Fplayers&style=flat-square)](#统计说明与隐私)
+[![active today](https://img.shields.io/endpoint?url=https%3A%2F%2Feratw-android.asia%2Fplayers%3Fmetric%3Dactive&style=flat-square)](#统计说明与隐私)
+[![downloads](https://img.shields.io/github/downloads/Poboking/eratw-pocket/total?style=flat-square)](https://github.com/Poboking/eratw-pocket/releases)
 
 **EraTW 安卓移植版。**
 
@@ -33,7 +33,7 @@ EraTW Pocket 是一个面向 Android 平台的 EraTW 原生移植项目。我们
 
 **安装须知：**
 
-- 需要 Android 5.0（API 21）或更高版本，支持 `arm64-v8a` 与 `armeabi-v7a`。
+- 需要 Android 7.0（API 24）或更高版本，支持 `arm64-v8a` 与 `armeabi-v7a`。
 - 首次启动会解包内置游戏资源，请预留约 **2 GB** 可用存储空间。
 - 已安装旧版本时，直接安装新版 APK 覆盖即可升级。**请勿先卸载旧版本**，否则会导致本地存档和已解包资源丢失。
 - 存档互通、素材与口上包导入、崩溃反馈等常见问题见 [FAQ 与排障](docs/faq.md)。

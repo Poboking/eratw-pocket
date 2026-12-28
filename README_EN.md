@@ -6,12 +6,12 @@
 [简体中文](README.md) | **English** | [日本語](README_JA.md)
 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-263146?style=flat-square)](LICENSE)
-[![CI](https://github.com/Poboking/eratw-pocket/actions/workflows/ci.yml/badge.svg)](https://github.com/Poboking/eratw-pocket/actions/workflows/ci.yml)
-![Platform](https://img.shields.io/badge/platform-Android_5.0%2B_API_21-3DDC84?style=flat-square)
-![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen?style=flat-square)
-![players](https://img.shields.io/endpoint?url=https%3A%2F%2Feratw-android.asia%2Fplayers)
-![active today](https://img.shields.io/endpoint?url=https%3A%2F%2Feratw-android.asia%2Fplayers%3Fmetric%3Dactive)
-![downloads](https://img.shields.io/github/downloads/Poboking/eratw-pocket/total)
+[![CI](https://img.shields.io/github/actions/workflow/status/Poboking/eratw-pocket/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/Poboking/eratw-pocket/actions/workflows/ci.yml)
+[![Platform](https://img.shields.io/badge/platform-Android_7.0%2B_API_24-3DDC84?style=flat-square)](docs/faq.md)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen?style=flat-square)](https://github.com/Poboking/eratw-pocket/pulls)
+[![players](https://img.shields.io/endpoint?url=https%3A%2F%2Feratw-android.asia%2Fplayers&style=flat-square)](#statistics-and-privacy)
+[![active today](https://img.shields.io/endpoint?url=https%3A%2F%2Feratw-android.asia%2Fplayers%3Fmetric%3Dactive&style=flat-square)](#statistics-and-privacy)
+[![downloads](https://img.shields.io/github/downloads/Poboking/eratw-pocket/total?style=flat-square)](https://github.com/Poboking/eratw-pocket/releases)
 
 **Native Android Port of EraTW.**
 
@@ -33,7 +33,7 @@ Current stable release: **v0.2.490**
 
 **Before installing:**
 
-- Requires Android 5.0 (API 21) or later; supports `arm64-v8a` and `armeabi-v7a` devices.
+- Requires Android 7.0 (API 24) or later; supports `arm64-v8a` and `armeabi-v7a` devices.
 - First launch extracts bundled game assets; please keep about **2 GB** of free storage space available.
 - If you have an older version installed, simply install the new APK over it to upgrade. **Do not uninstall the old version first**, as doing so will erase your local saves and extracted assets.
 - Common questions (PC save compatibility, asset/kojo imports, crash diagnostics): see the [FAQ](docs/faq.md).

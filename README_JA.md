@@ -6,12 +6,12 @@
 [简体中文](README.md) | [English](README_EN.md) | **日本語**
 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-263146?style=flat-square)](LICENSE)
-[![CI](https://github.com/Poboking/eratw-pocket/actions/workflows/ci.yml/badge.svg)](https://github.com/Poboking/eratw-pocket/actions/workflows/ci.yml)
-![Platform](https://img.shields.io/badge/platform-Android_5.0%2B_API_21-3DDC84?style=flat-square)
-![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen?style=flat-square)
-![players](https://img.shields.io/endpoint?url=https%3A%2F%2Feratw-android.asia%2Fplayers)
-![active today](https://img.shields.io/endpoint?url=https%3A%2F%2Feratw-android.asia%2Fplayers%3Fmetric%3Dactive)
-![downloads](https://img.shields.io/github/downloads/Poboking/eratw-pocket/total)
+[![CI](https://img.shields.io/github/actions/workflow/status/Poboking/eratw-pocket/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/Poboking/eratw-pocket/actions/workflows/ci.yml)
+[![Platform](https://img.shields.io/badge/platform-Android_7.0%2B_API_24-3DDC84?style=flat-square)](docs/faq.md)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen?style=flat-square)](https://github.com/Poboking/eratw-pocket/pulls)
+[![players](https://img.shields.io/endpoint?url=https%3A%2F%2Feratw-android.asia%2Fplayers&style=flat-square)](#統計とプライバシー)
+[![active today](https://img.shields.io/endpoint?url=https%3A%2F%2Feratw-android.asia%2Fplayers%3Fmetric%3Dactive&style=flat-square)](#統計とプライバシー)
+[![downloads](https://img.shields.io/github/downloads/Poboking/eratw-pocket/total?style=flat-square)](https://github.com/Poboking/eratw-pocket/releases)
 
 **EraTW Android 移植版。**
 
@@ -33,7 +33,7 @@ EraTW Pocket は、Android 向けの EraTW ネイティブ移植プロジェク�
 
 **インストール前の注意：**
 
-- Android 5.0（API 21）以上が必要です。`arm64-v8a` および `armeabi-v7a` の端末に対応しています。
+- Android 7.0（API 24）以上が必要です。`arm64-v8a` および `armeabi-v7a` の端末に対応しています。
 - 初回起動時に内蔵ゲームリソースの展開が行われます。約 **2 GB** の空きストレージを確保してください。
 - 旧バージョンがインストールされている場合は、新しい APK をそのまま上書きインストールしてください。**先に旧バージョンをアンインストールしないでください**。アンインストールすると、ローカルのセーブデータと展開済みリソースが消去されます。
 - よくある質問（セーブの PC 互換、素材・口上パックのインポートなど）は [FAQ トラブルシューティング](docs/faq.md)（中国語）をご覧ください。
