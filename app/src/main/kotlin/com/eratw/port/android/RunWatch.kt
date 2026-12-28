@@ -9,6 +9,7 @@ import com.eratw.port.core.host.BusyIndicator
 import com.eratw.port.core.host.MemorySnapshot
 import com.eratw.port.core.host.MemorySnapshotLog
 import java.io.File
+import java.util.concurrent.Executors
 
 /**
  * 本进程运行轨迹采样器（Run Ledger 架构：只往本局目录写轨迹/阶段/快照，不写任何生命周期状态机）。
@@ -86,6 +87,19 @@ internal object RunWatch {
      * 等 VM 的磁盘 IO —— 观察性欠账不能换成新的 UI 卡顿，这是本仓明令的方向。
      */
     private val trailGate = TrailWriteGate { file, lines -> RunTrail.writeTrailFile(file, lines) }
+
+    /**
+     * 内存快照专用后台车道（单线程 daemon）。
+     *
+     * 为什么快照不能在 [forceSample] 的调用线程当场采：`snapshot` 里的 `PssSampler.sample` 走
+     * `Debug.getMemoryInfo` 的 binder/系统读 smaps，内存压力下可达秒级。0.2.490 真机报告
+     * `eratw-report-20261227-141522.txt`（OPPO PGJM10）的哨兵栈就是
+     * `MainActivity.onTrimMemory → RunWatch.forceSample → snapshot → PssSampler.sample →
+     * Debug.getMemoryInfo` 把主线程卡了 1894ms（判读 ui-stalled）。轨迹行（trail.txt）仍是
+     * **同步**落盘的死前取证（4 KB 覆盖写，见 onTrimMemory / onPause 的 StrictMode 豁免理由）；
+     * mem.txt 快照只是趋势观测（见 [snapshot] KDoc），不值得让 UI 线程或 VM 线程代它等 binder。
+     */
+    private val snapshotLane = SnapshotDispatchLane()
 
     /** 系统可用内存的缓存读数（MiB）与它的采样时刻；都只在 [lock] 内读写。 */
     private var sysAvailCacheMiB = -1L
@@ -175,7 +189,22 @@ internal object RunWatch {
     fun forceSample(context: Context, phase: String, heartbeat: Heartbeat? = null) {
         appendAndMaybeWrite(context, SystemClock.elapsedRealtime(), phaseWithHeartbeat(phase, heartbeat), true)
         // 系统压力 / 切前后台 / 崩溃前那一发，同时记一条带分项的内存快照（MEMBUDGET-1 W1-b）。
-        snapshot(context, phase, force = true)
+        // 轨迹行同步落盘（死前最后一发、4 KB 覆盖写）；快照里的 PSS binder 采样必须离开调用线程
+        // （onTrimMemory / onPause / pinSlowUi 都在 UI 线程），见 [snapshotLane]。
+        requestSnapshot(context, phase)
+    }
+
+    /**
+     * 把一次带分项的内存快照投递到 [snapshotLane]（后台单线程串行采 + 写 `mem.txt`）。
+     *
+     * context 先取 applicationContext：任务可能排在队列里，不能持有 Activity。投递失败只 Log ——
+     * 观察性欠账不许把内存压力回调（UI 线程）拖进第二场事故。
+     */
+    private fun requestSnapshot(context: Context, phase: String) {
+        val appContext = context.applicationContext ?: context
+        if (!snapshotLane.submit { snapshot(appContext, phase, force = true) }) {
+            Log.w(TAG, "内存快照投递失败（不影响游戏）")
+        }
     }
 
     /**
@@ -377,6 +406,27 @@ internal class TrailWriteGate(private val sink: (File, List<String>) -> Boolean)
             return ok
         }
     }
+}
+
+/**
+ * 内存快照的单线程后台车道（[RunWatch.forceSample] 的 PSS 采样与 `snapshot` 写盘都在这里跑）。
+ *
+ * 为什么是单线程：mem.txt 是「按时间排序的趋势账」（覆盖写 + 序号），多线程并发采样既会抢
+ * `Debug.getMemoryInfo` 的内部锁，也会让落盘先后与采样先后错位。
+ * 为什么吞任务异常：观察性欠账不许影响调用方（可能是 onTrimMemory / onPause 主线程），
+ * 也不许一次失败毒死车道（`ThreadPoolExecutor` 会换 worker，但这里先兜住更直接）。
+ */
+internal class SnapshotDispatchLane(
+    threadName: String = "eratw-mem-snapshot",
+) {
+    private val executor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, threadName).apply { isDaemon = true }
+    }
+
+    /** 投递一条任务；返回 false = 线程池拒收（进程收尾时），调用方只 Log。 */
+    fun submit(task: () -> Unit): Boolean = runCatching {
+        executor.execute { runCatching { task() } }
+    }.isSuccess
 }
 
 /**

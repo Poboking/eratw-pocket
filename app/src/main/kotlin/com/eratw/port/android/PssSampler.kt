@@ -23,7 +23,11 @@ import android.os.SystemClock
  *    这里 1 s 节流 + 复用同一个 [Debug.MemoryInfo] 实例（该对象内部有 native 数组，
  *    每次新建都是白花的分配）。
  *
- * 线程：任意线程可调；四列读数与时刻在同一把锁里取，取完即放。
+ * 线程：本对象自身跨线程安全（四列读数与时刻在同一把锁里取，取完即放），但**调用线程有约定**：
+ * 只许由 `RunWatch.snapshot`（走后台快照车道，见 `SnapshotDispatchLane`）或崩溃报告路径调用，
+ * **不许**在 UI 线程（`onTrimMemory` / `onPause` / `pinSlowUi`）同步调 —— 0.2.490 真机报告
+ * `eratw-report-20261227-141522.txt` 里 `onTrimMemory → forceSample → snapshot → sample` 把
+ * 主线程卡在 `Debug.getMemoryInfo` 达 1894ms（哨兵判 ui-stalled）。
  * 失败一律返回 `null`（不编读数）——调用方按「这一拍没采到」处理。
  */
 internal object PssSampler {
