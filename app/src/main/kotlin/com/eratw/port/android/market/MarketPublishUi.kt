@@ -2,13 +2,10 @@ package com.eratw.port.android.market
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -23,6 +20,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -629,20 +628,25 @@ internal fun PublishResultBlock(copy: MarketPublishCopy, state: MarketPublishSta
 @Composable
 private fun ResultPanel(rule: Color, content: @Composable ColumnScope.() -> Unit) {
     Spacer(Modifier.height(ShellSpace.CardGap))
+    // 左色带按面板实际高度自绘，不用 `height(IntrinsicSize.Min)`：结果面板位于 verticalScroll
+    // 的 Column 内，内在高度按 minWidth=0 量（每个字独占一行），失败文案一长就会顶穿 Compose
+    // 262143px 的约束上限（真机 0.2.486 崩溃 `ca3cc3bd` 同型，SettingsActivity/ModImportUi 已
+    // 按同法消除）。
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(IntrinsicSize.Min)
             .clip(ShellShape.Inset)
             .background(EratwInk.panelAlt())
-            .border(ShellSpace.Hairline, ShellTint.hairline(rule), ShellShape.Inset),
+            .border(ShellSpace.Hairline, ShellTint.hairline(rule), ShellShape.Inset)
+            .drawBehind {
+                drawRect(rule, size = Size(ShellSpace.AccentBar.toPx(), size.height))
+            },
     ) {
-        Box(Modifier.width(ShellSpace.AccentBar).fillMaxHeight().background(rule))
         Column(
             modifier = Modifier
                 .weight(1f)
                 .padding(
-                    start = ShellSpace.CardVertical,
+                    start = ShellSpace.AccentBar + ShellSpace.CardVertical,
                     end = ShellSpace.CardVertical,
                     top = ShellSpace.CardVertical,
                     bottom = ShellSpace.CardVertical,

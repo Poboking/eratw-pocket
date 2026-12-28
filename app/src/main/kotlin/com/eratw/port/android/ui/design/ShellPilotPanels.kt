@@ -8,12 +8,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -24,7 +21,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.text.style.TextOverflow
@@ -107,26 +107,28 @@ fun ShellPilotSection(
     accent: Color = currentShellTokens().colors.accent,
 ) {
     val tokens = currentShellTokens()
-    Row(
-        modifier = modifier.fillMaxWidth().height(IntrinsicSize.Min),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .width(tokens.space.accentBar)
-                .fillMaxHeight()
-                .clip(tokens.shape.bar)
-                .background(accent),
-        )
-        Spacer(modifier = Modifier.width(tokens.space.cardGap))
-        Text(
-            text = title,
-            color = accent,
-            style = tokens.type.section,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+    // 色带按标题实际高度自绘，不用 `height(IntrinsicSize.Min)`：小节标题同样会出现在
+    // verticalScroll 的 Column 里，内在高度在 minWidth=0 下按每字一行量，可能顶穿 Compose
+    // 约束上限（与 ca3cc3bd 同型；MarketPublishUi 结果面板同批收口）。
+    val barWidth = tokens.space.accentBar
+    val barRadius = tokens.shape.barRadius
+    Text(
+        text = title,
+        color = accent,
+        style = tokens.type.section,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+            .fillMaxWidth()
+            .drawBehind {
+                drawRoundRect(
+                    color = accent,
+                    size = Size(barWidth.toPx(), size.height),
+                    cornerRadius = CornerRadius(barRadius.toPx(), barRadius.toPx()),
+                )
+            }
+            .padding(start = barWidth + tokens.space.cardGap),
+    )
 }
 
 /**
