@@ -14,6 +14,10 @@ import android.widget.Toast
 import com.eratw.port.android.hybrid.NativeUiGate
 import com.eratw.port.android.hybrid.SpriteThumbCacheHolder
 import com.eratw.port.android.ui.EratwShellDialog
+import com.rusera.port.android.kernel.KernelSessionController
+import com.rusera.port.android.kernel.KernelSessionWire
+import com.rusera.port.android.kernel.KernelStartSpec
+import com.rusera.port.android.kernel.RustKernelException
 import com.kotera.port.core.audio.AUDIO_CHANNEL_SLOT
 import com.kotera.port.core.audio.SoundChannelTable
 import com.kotera.port.core.audio.TableSoundSink
@@ -508,6 +512,13 @@ class GameHost(
 
     @Volatile
     private var session: GameSession? = null
+
+    /** Rust 内核主链控制器（与 Kotlin 会话互斥；壳层只做装配与查询转发）。 */
+    private val kernel = KernelSessionController()
+
+    /** Rust 主链无 Kotlin GameSession，图形层所需的 aux 由壳层单独持有。 */
+    @Volatile
+    private var rustAux: RuntimeAux? = null
 
     @Volatile
     private var thread: Thread? = null
@@ -1515,8 +1526,15 @@ class GameHost(
             if (closed) return
 
             val dir = File(gameRoot, LoadPipeline.ARTIFACT_DIR)
-            val programFile = File(dir, LoadPipeline.PROGRAM_FILE).also(::requireArtifact)
-            val metaFile = File(dir, LoadPipeline.META_FILE).also(::requireArtifact)
+            val programFile = File(dir, LoadPipeline.PROGRAM_FILE)
+            val metaFile = File(dir, LoadPipeline.META_FILE)
+            // Rust 内核主链：默认走原生 Rusera VM 执行（不经 Kotlin GameSession 装载与解释器）；
+            // 原生库缺失 / 产物缺失 / 首次首帧前失败才回退下方 Kotlin 路径。
+            if (kernel.shouldStart(programFile, metaFile, view.context.filesDir)) {
+                if (tryStartRustKernel(gameRoot, programFile, trace, screen) || closed) return
+            }
+            requireArtifact(programFile)
+            requireArtifact(metaFile)
             trace.gcHint("preflight")
 
             val flatStatementsOn = flatStatementsOverride
@@ -2730,6 +2748,188 @@ class GameHost(
         return fresh
     }
 
+    /**
+     * Rusera 内核主链接管（本函数跑在 VM 线程）：装配参数与回调在这里定，句柄与生命周期
+     * 归 [KernelSessionController]。返回 false 表示首帧前可安全回退 Kotlin 主链。
+     */
+    private fun tryStartRustKernel(
+        gameRoot: File,
+        programFile: File,
+        trace: LoadTrace,
+        screen: ConsoleScreen,
+    ): Boolean {
+        var gfx: GraphicsWiring? = null
+        val run = kernel.start(
+            spec = KernelStartSpec(
+                programFile = programFile,
+                writeRoot = gameRoot,
+                columns = runCatching { view.windowColumns() }
+                    .getOrDefault(KernelSessionController.DEFAULT_COLUMNS),
+                fontWidth = view.fontDisplayWidth,
+                heapSoftLimitBytes = KernelSessionController.heapSoftLimitFor(
+                    Runtime.getRuntime().maxMemory(),
+                ),
+            ),
+            clockMs = { SystemClock.uptimeMillis() },
+            onVmTick = { heartbeat?.markVm(SystemClock.uptimeMillis(), "rust-vm") },
+            onBootstrapped = {
+                gfx = runCatching { installRustGraphics(gameRoot) }.onFailure {
+                    Log.w(TAG, "Rust 路径图形帧源装配失败（按纯文本继续）: ${it.message}")
+                }.getOrNull()
+            },
+            onReady = { sink, elapsedMs ->
+                trace.mark("ready")
+                graphicsWiring = gfx
+                bootTrace = trace
+                Log.i(TAG, "Rusera 内核主链接管成功：至首帧耗时=${elapsedMs}ms")
+                view.post {
+                    if (!closed) {
+                        attachRustConsoleFeed(sink, gfx, screen)
+                        runCatching { DevToolsHost.startOnce(this, view) }
+                        val cb = onConsoleReady
+                        onConsoleReady = null
+                        if (cb != null) cb()
+                    }
+                }
+            },
+        )
+        if (!run.booted) {
+            Log.w(TAG, "librusera_kernel_ffi 不可用，回退 Kotlin 主链")
+            return false
+        }
+        val fault = run.fault
+        if (fault != null) {
+            reportRustFault(fault, run.tookOver, trace)
+        } else if (!closed) {
+            runCatching { shutdownForExit() }
+        }
+        return run.tookOver
+    }
+
+    private fun reportRustFault(e: RustKernelException, pumpEnteredBeforeFault: Boolean, trace: LoadTrace) {
+        when (runtimeFaultAction(closed, pumpEnteredBeforeFault, e)) {
+            RuntimeFaultAction.SUPPRESS_BY_CLOSE ->
+                Log.i(TAG, "Rust 内核会话在宿主关闭后退出（${e.javaClass.simpleName}: ${e.message}）")
+            RuntimeFaultAction.LOAD_FAULT -> if (!closed) handleLoadOrRuntimeFault(e, trace)
+            RuntimeFaultAction.RUNTIME_FAULT -> if (!closed) handleRuntimeFault(e, trace)
+        }
+    }
+
+    private fun reattachRustView(newView: CanvasConsoleView): Boolean {
+        val rc = kernel.consoleSink
+        val screen = lastScreen
+        if (closed || rc == null || screen == null) return false
+        synchronized(pauseLock) { view = newView }
+        loadPhaseSink = null
+        attachRustConsoleFeed(rc, graphicsWiring, screen)
+        return true
+    }
+
+    private fun relaunchRustSession(): Boolean {
+        val screen = lastScreen ?: return false
+        if (closed || thread?.isAlive == true) return false
+        val gameRoot = storage.gameRoot()
+        failure = null
+        kernel.resetForRelaunch()
+        val programFile = File(File(gameRoot, LoadPipeline.ARTIFACT_DIR), LoadPipeline.PROGRAM_FILE)
+        val trace = LoadTrace(TAG, logEnabled = isDebuggable())
+        return launchVmWorker(
+            onStartFailure = { t ->
+                recordFailure(
+                    kind = FailureScreenKind.IN_GAME,
+                    text = failureCopy.fill(failureCopy.backToTitleFailedFormat, t.message ?: t.javaClass.simpleName),
+                )
+            },
+        ) {
+            if (!tryStartRustKernel(gameRoot, programFile, trace, screen)) {
+                recordFailure(
+                    kind = FailureScreenKind.IN_GAME,
+                    text = failureCopy.fill(
+                        failureCopy.backToTitleFailedFormat,
+                        "rust session relaunch failed",
+                    ),
+                )
+            }
+        }
+    }
+
+    /**
+     * Rust 主链的图形接线：不依赖 Kotlin GameSession，aux 由壳层自持（用于资源表/帧源）。
+     * 失败方向与 Kotlin 路径一致：可返回空帧源，由上层按纯文本继续。
+     */
+    private fun installRustGraphics(gameRoot: File): GraphicsWiring {
+        val aux = RuntimeAux()
+        rustAux = aux
+        val layer = GraphicsLayer { name ->
+            BackgroundAdmission.admissible(aux.peek<SpritePool>(SpriteBitmapSource.SLOT_SPRITE)?.find(name))
+        }
+        val decoder = aux.slot<ImageDecoderHost>(IMAGE_DECODER_SLOT) { BitmapImageDecoder() }
+        val spritePool = aux.slot<SpritePool>(SpriteBitmapSource.SLOT_SPRITE) { SpritePool() }
+        val assetOverlay = EraA3AssetOverlay.AssetMap.EMPTY
+        val contents = ResourceContents.load(spritePool, ResourceCsvHost(gameRoot, decoder), assetOverlay)
+        resourceCensusLine = ResourceContents.censusLine(contents)
+        Log.i(TAG, "CSV 资源表：文件=${contents.fileCount} sprite=${contents.spriteCount} 动画=${contents.animeCount}")
+        contents.warnings.forEach { Log.w(TAG, "CSV 资源：$it") }
+
+        val imageFiles = GameImageFiles(gameRoot, assetOverlay = assetOverlay)
+        sceneImageFiles = imageFiles
+        SpriteThumbCacheHolder.install(this) { newBitmapThumbCache(imageFiles) }
+        val frames = SpriteBitmapSource(aux, imageFiles, imageProvider = SceneAssets.imageProvider())
+        SceneAssets.setImageReadySink { resource -> frames.notifyProviderDecodeReady(resource) }
+        return GraphicsWiring(layer, frames)
+    }
+
+    private fun attachRustConsoleFeed(
+        sink: LineBufferConsoleSink,
+        gfx: GraphicsWiring?,
+        screen: ConsoleScreen,
+    ) {
+        renderBridgeGeneration.incrementAndGet()
+        bootTrace?.mark("boot.控制台挂载")
+        if (gfx == null) {
+            view.attachFeed(ConsoleFeed(sink, screen, null, view.cellMetrics()))
+            return
+        }
+        view.attachGraphics(gfx.layer, gfx.frames)
+        runCatching { gfx.frames.setDecodeReadyListener(view::onGraphicResourceReady) }
+        view.attachAnimeRepaint(gfx.frames::animeRepaintIntervalMs)
+
+        val metrics = view.cellMetrics()
+        val bandWidthPx = view.windowColumns().toFloat() * metrics.cellPixelWidth
+        val maxImageWidth = if (bandWidthPx.isFinite() && bandWidthPx >= 1f) {
+            bandWidthPx.toInt().coerceIn(1, view.width.coerceAtLeast(1))
+        } else {
+            1
+        }
+        val sinkColumns = sink.clientWidth
+        val feedScreen = if (
+            ViewportReflowChain.needsScreenAlignOnReattach(liveReflow, screen.clientWidth, sinkColumns)
+        ) {
+            Log.i(TAG, "重挂渲染桥：按核心折行宽换屏 ${screen.clientWidth} -> $sinkColumns")
+            ConsoleScreen(
+                sinkColumns,
+                screen.maxLog,
+                screen.viewport.heightLines.coerceAtLeast(1),
+                fontWidth = view.fontDisplayWidth,
+            ).also { lastScreen = it }
+        } else {
+            screen
+        }
+        view.attachFeed(
+            ConsoleFeed(
+                sink,
+                feedScreen,
+                gfx.layer,
+                metrics,
+                gfx.frames,
+                bandAvailWidthPx = maxImageWidth,
+                bandMaxHeightPx = view.bandMaxHeightPx(),
+                scriptFontPixelSize = sink.scriptFontSize.coerceAtLeast(1),
+                prefetch = gfx.frames::prefetchAsync,
+            ),
+        )
+    }
+
     private fun installGraphics(session: GameSession, gameRoot: File): GraphicsWiring {
         val layer = GraphicsLayer { name ->
             BackgroundAdmission.admissible(session.store.aux.peek<SpritePool>(SpriteBitmapSource.SLOT_SPRITE)?.find(name))
@@ -2956,7 +3156,7 @@ class GameHost(
     fun canRetryCompat(): Boolean = lastHeapFailureStage != HeapFailureStage.NONE
 
     fun canBackToTitle(): Boolean =
-        session != null && !closed && failure != null && thread?.isAlive != true
+        (session != null || kernel.hasOwnerSession) && !closed && failure != null && thread?.isAlive != true
 
     /**
      * 活会话三要件 + 未关闭的合并判定（let 链保住智能转换，免去调用点的非空断言）。
@@ -2992,6 +3192,7 @@ class GameHost(
      * @return false = 宿主已关 / 会话或图形接线不在（调用方按无会话处理，走重开路径）
      */
     fun reattachView(newView: CanvasConsoleView): Boolean {
+        if (kernel.isAttached) return reattachRustView(newView)
         val target = reattachTarget()
         if (target == null) {
             // 四种拒因（会话未装配 / 图形接线不在 / 最后一屏不在 / 宿主已关）合并一行：
@@ -3025,6 +3226,7 @@ class GameHost(
     val isClosedForTakeover: Boolean get() = synchronized(pauseLock) { closed }
 
     fun backToTitle(): Boolean {
+        if (session == null && kernel.hasOwnerSession) return relaunchRustSession()
         val active = session ?: return false
         val gfx = graphicsWiring ?: return false
         val screen = lastScreen ?: return false
@@ -3115,6 +3317,12 @@ class GameHost(
     }
 
     fun fireVirtualKeyEdge(virtualKey: Int) {
+        if (kernel.isDriving) {
+            if (virtualKey == AndroidKeyCodes.VK_ESCAPE || virtualKey == AndroidKeyCodes.VK_RETURN) {
+                kernel.input.postInput("")
+            }
+            return
+        }
         keyInput.onKeyDown(virtualKey)
         keyInput.onKeyUp(virtualKey)
     }
@@ -3122,6 +3330,14 @@ class GameHost(
     fun submit(text: String) = submitInternal(text, mesSkip = false)
 
     fun submitButton(text: String) {
+        if (kernel.input.postInput(text)) {
+            inputReceived.incrementAndGet()
+            modRuntimeSession?.hostSeams?.interactionWire?.notePlayerInput(
+                ModInteractionWire.SOURCE_COMMAND,
+                text,
+            )
+            return
+        }
         // 按钮点击 = 一次鼠标事件（MainWindow.cs:834/847 口径）：画布触摸链在 ACTION_DOWN
         // 已写鼠标现场（updatePointer），右栏芯片等没有事件流的调用点不写——脚本侧弹窗锚在
         // MOUSEX()/MOUSEY() 上（QOL_USERCOM.ERB:260-261 的 X_POS=MOUSEX()+20），不补写就
@@ -3142,13 +3358,20 @@ class GameHost(
      * 循环不作让出地紧转、画面锁死（玩家反馈的「开锁机制卡死」）。这里补上 Esc 键沿。
      */
     fun submitSkip(text: String) {
+        // 内核主链：空文本提交推进 WAIT / AnyKey 或取默认值。
+        if (kernel.input.postInput("")) {
+            inputReceived.incrementAndGet()
+            return
+        }
         fireVirtualKeyEdge(AndroidKeyCodes.VK_ESCAPE)
         submitInternal(text, mesSkip = true)
     }
 
     fun submitMappedColor(color: Long) {
         synchronized(pendingLock) {
-            session?.inputSink?.submitMappedColor(color)
+            if (!kernel.input.submitMappedColor(color)) {
+                session?.inputSink?.submitMappedColor(color)
+            }
         }
         // 鼠标点色字 = 玩家真实点击（不进 deliver 漏斗，单独采集）。
         modRuntimeSession?.hostSeams?.interactionWire?.notePlayerInput(
@@ -3162,9 +3385,25 @@ class GameHost(
         clientX: Int = 0,
         clientYFromTop: Int = 0,
         clientHeightPx: Int = 0,
+        mouseButtonBits: Long = KernelSessionWire.INPUT_MOUSE_BUTTON_LEFT_BITS,
     ) {
         synchronized(pendingLock) {
-            session?.inputSink?.submitCbgButtonValue(value, clientX, clientYFromTop, clientHeightPx)
+            val deliveredToRust = kernel.input.submitCbgButtonValue(
+                value,
+                clientX,
+                clientYFromTop,
+                clientHeightPx,
+                mouseButtonBits,
+            )
+            if (!deliveredToRust) {
+                session?.inputSink?.submitCbgButtonValue(
+                    value,
+                    clientX,
+                    clientYFromTop,
+                    clientHeightPx,
+                    mouseButtonBits,
+                )
+            }
         }
         // Cbg 按钮点击同属玩家真实点击。
         modRuntimeSession?.hostSeams?.interactionWire?.notePlayerInput(
@@ -3190,6 +3429,11 @@ class GameHost(
                 "len" to text.length.toString(),
             ),
         )
+        if (kernel.isDriving) {
+            inputReceived.incrementAndGet()
+            kernel.input.postInput(text)
+            return
+        }
         keyInput.clearClickIntent()
         if (mouseButton == null) fireVirtualKeyEdge(AndroidKeyCodes.VK_RETURN)
         synchronized(pendingLock) {
@@ -3428,13 +3672,16 @@ class GameHost(
      * 没会话时给 -1，与「第 0 代」区分开：覆盖层据此判定有没有新帧要重算。UI 线程调用。
      */
     fun consoleFrameRevision(): Long {
+        kernel.query.revision()?.let { return it }
         val live = session ?: return -1L
         return live.console.revision
     }
 
-    fun pendingRequest(): InputRequest? = session?.inputSink?.awaiting
+    fun pendingRequest(): InputRequest? =
+        kernel.query.pendingRequest() ?: session?.inputSink?.awaiting
 
     fun currentOptions(): List<ConsoleOption> {
+        kernel.query.options()?.let { return it }
         val s = session ?: return emptyList()
         return if (s.inputSink.isAwaiting) s.console.currentOptions() else s.console.publishedOptions()
     }
@@ -3455,7 +3702,8 @@ class GameHost(
      * 线程：UI 线程调用（HUD 250ms 轮询与 `GameHost.close()` 都在主线程）；快照本身在
      * `lines()` 的 `displayLines` 锁内完成，元素不可变，不在本口上额外承诺跨线程读。
      */
-    fun consoleTail(limit: Int): List<Pair<Long, String>> = consoleTailOf(session?.console, limit)
+    fun consoleTail(limit: Int): List<Pair<Long, String>> =
+        consoleTailOf(kernel.consoleSink ?: session?.console, limit)
 
     /**
      * 画面按钮命中的世代闸：判据归控制台所有（[LineBufferConsoleSink.isCurrentGeneration]），
@@ -3467,26 +3715,31 @@ class GameHost(
      * 会话未装配时没有可点的按钮 ⇒ 不放行（原先返回 true 的 fail-open 一并无条件收回）。
      */
     fun isCurrentGeneration(value: String): Boolean =
-        session?.console?.isCurrentGeneration(value) ?: false
+        kernel.query.isCurrentGeneration(value)
+            ?: (session?.console?.isCurrentGeneration(value) ?: false)
 
-    fun awaitingAnyKey(): Boolean = session?.inputSink?.awaitingAnyKey == true
+    fun awaitingAnyKey(): Boolean =
+        kernel.query.awaitingAnyKey() ?: (session?.inputSink?.awaitingAnyKey == true)
 
     /** 当前任意键等待是否禁止跳过（`FORCEWAIT` 的 `stopMesSkip`）；取值等待/无等待 = false。 */
     fun awaitingAnyKeyStopsSkip(): Boolean =
-        session?.inputSink?.awaitingAnyKeyStopSkip == true
+        kernel.query.awaitingAnyKeyStopsSkip()
+            ?: (session?.inputSink?.awaitingAnyKeyStopSkip == true)
 
     /** 等待点序号（单调）：跳过开关用它给「同一等待只补一次 skip」去重。 */
-    fun inputWaitGeneration(): Long = session?.inputSink?.waitGeneration ?: 0L
+    fun inputWaitGeneration(): Long =
+        kernel.query.inputWaitGeneration() ?: (session?.inputSink?.waitGeneration ?: 0L)
 
-    fun textBoxHost(): TextBoxHost? = session?.builtinHost?.textBox
+    fun textBoxHost(): TextBoxHost? =
+        kernel.input.textBoxHost() ?: session?.builtinHost?.textBox
 
     fun acceptance(): ButtonAcceptance {
-        val sink = session?.inputSink ?: return ButtonAcceptance.ANY
-        if (sink.awaitingAnyKey) return ButtonAcceptance.ANY
-        return when (sink.awaiting?.type) {
-            InputRequest.InputType.INT -> ButtonAcceptance.INT
-            InputRequest.InputType.STR -> ButtonAcceptance.STR
-            null -> ButtonAcceptance.ANY
+        val req = pendingRequest()
+        return when {
+            awaitingAnyKey() -> ButtonAcceptance.ANY
+            req?.type == InputRequest.InputType.INT -> ButtonAcceptance.INT
+            req?.type == InputRequest.InputType.STR -> ButtonAcceptance.STR
+            else -> ButtonAcceptance.ANY
         }
     }
 
@@ -3497,6 +3750,7 @@ class GameHost(
      * Error 分支由移植侧弹窗层承担，不并入本闸）。
      */
     fun awaitingInput(): Boolean {
+        kernel.query.awaitingInput()?.let { return it }
         val sink = session?.inputSink ?: return false
         return sink.awaitingAnyKey || sink.isAwaiting
     }
@@ -3830,6 +4084,7 @@ class GameHost(
             if (closed) return
             backgroundPauseIntent = paused
             session?.setBackgroundPaused(paused)
+            kernel.setBackgroundPaused(paused)
         }
         noteLoopClockState(SystemClock.elapsedRealtime())
     }
@@ -3880,6 +4135,7 @@ class GameHost(
             closed = true
             backgroundPauseIntent = false
         }
+        kernel.requestStop()
         ProcessForeground.removeListener(processForegroundListener)
         mainHandler.removeCallbacks(backgroundFreezeRunnable)
         // 宿主 UI 闸先于 interrupt 收口：VM 若正停在 ANDROID_UI 上，唤醒成 CLOSED 比被
@@ -4009,6 +4265,7 @@ class GameHost(
         runCatching { graphicsWiring?.frames?.close() }
             .onFailure { Log.w(TAG, "退出清场：位图缓存关闭失败（继续收后面的）", it) }
         graphicsWiring = null
+        rustAux = null
 
         runCatching {
             (currentAux()?.peek<PngPayloadStore>(PNG_PAYLOAD_SLOT) as? AutoCloseable)?.close()
@@ -4125,9 +4382,10 @@ class GameHost(
 
     fun debugLastPageFlow(): String = lastPageTrailText
 
-    fun debugConsoleLines(n: Int): List<String> = session?.console?.tailText(n).orEmpty()
+    fun debugConsoleLines(n: Int): List<String> =
+        (kernel.query.tailText(n) ?: session?.console?.tailText(n)).orEmpty()
 
-    fun debugRevision(): Long = session?.console?.revision ?: -1L
+    fun debugRevision(): Long = consoleFrameRevision()
 
     fun debugSession(): GameSession? = session
 
@@ -4375,7 +4633,7 @@ class GameHost(
         }
     }
 
-    private fun currentAux(): RuntimeAux? = session?.store?.aux
+    private fun currentAux(): RuntimeAux? = session?.store?.aux ?: rustAux
 
     private fun currentGfxPool(): GraphicsPool? = currentAux()?.peek(GRAPHICS_SLOT)
 

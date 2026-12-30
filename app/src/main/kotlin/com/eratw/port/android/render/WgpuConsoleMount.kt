@@ -167,7 +167,7 @@ class WgpuConsoleMount(
     }
 
     private fun mountNow(console: CanvasConsoleView, parent: FrameLayout) {
-        val r = WgpuRenderer(console.width, console.height)
+        val r = WgpuRenderer(console.width, console.height, RuseraWgpuPort())
         val surface = WgpuSurfaceView(context).apply {
             // 覆盖层只负责出图：不吃触摸、不抢焦点，命中/滚动仍归控制台。
             isClickable = false
