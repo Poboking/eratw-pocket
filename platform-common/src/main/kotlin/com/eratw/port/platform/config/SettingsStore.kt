@@ -1,9 +1,9 @@
 package com.eratw.port.platform.config
 
-import com.eratw.port.core.config.ConfigFile
-import com.eratw.port.core.config.ConfigWarning
-import com.eratw.port.core.config.EmueraConfigParser
-import com.eratw.port.core.config.SettingsModel
+import com.kotera.port.core.config.ConfigFile
+import com.kotera.port.core.config.ConfigWarning
+import com.kotera.port.core.config.EmueraConfigParser
+import com.kotera.port.core.config.SettingsModel
 import java.io.File
 import java.io.IOException
 
@@ -43,7 +43,7 @@ data class SettingsLoadResult(
  * 只有装配与错误转达，没有任何新语义：
  *   * 读：BOM 剥离与解码归 [ConfigFileStore]（原版据 BOM 选编码，spec: `EncodingHandler.cs:15-41`），
  *     逐行解析归 [EmueraConfigParser.loadGameFile]（spec: `ConfigData.cs:512-592`）；
- *   * 写：保留式合并归 [SettingsModel.buildMerge]（内部是 [com.eratw.port.core.config.EmueraConfigWriter.mergeInto]），
+ *   * 写：保留式合并归 [SettingsModel.buildMerge]（内部是 [com.kotera.port.core.config.EmueraConfigWriter.mergeInto]），
  *     UTF-8 BOM + 同目录临时文件 + `rename` 原子写回归 [ConfigFileStore.save]（原版 `SaveConfig`
  *     用 `EncodingHandler.UTF8BOMEncoding` 整份重写，spec: `ConfigData.cs:429`）。
  *

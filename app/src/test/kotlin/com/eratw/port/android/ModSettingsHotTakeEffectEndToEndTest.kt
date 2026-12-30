@@ -1,13 +1,13 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.fn.NativeMethodRegistry
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.EntityId
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modfamily.FamilyDeclarations
-import com.eratw.port.modfamily.FamilyMod
-import com.eratw.port.modfamily.generated.FamilyFacade
-import com.eratw.port.modfamily.generated.FamilyView
+import com.kotera.port.core.fn.NativeMethodRegistry
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.EntityId
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modfamily.FamilyDeclarations
+import com.kotera.port.modfamily.FamilyMod
+import com.kotera.port.modfamily.generated.FamilyFacade
+import com.kotera.port.modfamily.generated.FamilyView
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path

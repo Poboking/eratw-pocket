@@ -91,7 +91,7 @@ object GlyphMaskMath {
 
     /**
      * 码位 → 单字形串。非法码位（非正、超 U+10FFFF、落在代理区 D800..DFFF 的码元）返回 null，
-     * 由宿主整体回 null（无此字形），**不抛** —— 对齐 [com.eratw.port.render.glyph.GlyphRaster]
+     * 由宿主整体回 null（无此字形），**不抛** —— 对齐 [com.kotera.port.render.glyph.GlyphRaster]
      * 契约 1「字体不可用、码位缺字、内部异常一律返回 null」（spec: FontFactory.cs:52-54）。
      *
      * 增补面口径：本仓字符串按 UTF-16 码元计（GDRAWTEXT 逐码位取用

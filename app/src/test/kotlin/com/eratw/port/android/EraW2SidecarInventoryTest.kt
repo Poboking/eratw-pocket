@@ -1,6 +1,6 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.mod.ModDx3AssetMap
+import com.kotera.port.core.mod.ModDx3AssetMap
 import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertArrayEquals

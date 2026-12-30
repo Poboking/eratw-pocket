@@ -1,7 +1,7 @@
 package com.eratw.port.android.hybrid
 
-import com.eratw.port.core.host.NativeUiRequest
-import com.eratw.port.core.host.NativeUiResult
+import com.kotera.port.core.host.NativeUiRequest
+import com.kotera.port.core.host.NativeUiResult
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

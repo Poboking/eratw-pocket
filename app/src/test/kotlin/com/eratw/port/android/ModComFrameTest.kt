@@ -1,16 +1,16 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.diag.RuntimeDiagnostics
-import com.eratw.port.core.mod.InteractionApiAdapter
-import com.eratw.port.core.mod.InteractionPipeline
-import com.eratw.port.core.mod.ModDeclarationAdapter
-import com.eratw.port.core.patch.DeclarationRegistry
-import com.eratw.port.modapi.InteractionContext
-import com.eratw.port.modapi.InteractionHookContext
-import com.eratw.port.modapi.InteractionHookDecl
-import com.eratw.port.modapi.InteractionPhase
-import com.eratw.port.modapi.InteractionResult
-import com.eratw.port.modapi.ModManifest
+import com.kotera.port.core.diag.RuntimeDiagnostics
+import com.kotera.port.core.mod.InteractionApiAdapter
+import com.kotera.port.core.mod.InteractionPipeline
+import com.kotera.port.core.mod.ModDeclarationAdapter
+import com.kotera.port.core.patch.DeclarationRegistry
+import com.kotera.port.modapi.InteractionContext
+import com.kotera.port.modapi.InteractionHookContext
+import com.kotera.port.modapi.InteractionHookDecl
+import com.kotera.port.modapi.InteractionPhase
+import com.kotera.port.modapi.InteractionResult
+import com.kotera.port.modapi.ModManifest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -59,7 +59,7 @@ class ModComFrameTest {
         providerCalls += 1
         return InteractionContext(
             interactionId = ModInteractionWire.COM_INTERACTION_ID,
-            actor = com.eratw.port.modapi.EntityId.NULL,
+            actor = com.kotera.port.modapi.EntityId.NULL,
             targets = emptyList(),
             primaryTarget = null,
             metadata = mapOf(

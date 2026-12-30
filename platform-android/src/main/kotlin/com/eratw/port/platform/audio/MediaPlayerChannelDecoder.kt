@@ -4,10 +4,10 @@ import android.annotation.TargetApi
 import android.media.MediaPlayer
 import android.media.PlaybackParams
 import android.os.Build
-import com.eratw.port.core.audio.ChannelDecoder
-import com.eratw.port.core.audio.LoopMode
-import com.eratw.port.core.audio.LoopPlan
-import com.eratw.port.core.audio.SoundChannel
+import com.kotera.port.core.audio.ChannelDecoder
+import com.kotera.port.core.audio.LoopMode
+import com.kotera.port.core.audio.LoopPlan
+import com.kotera.port.core.audio.SoundChannel
 import java.io.File
 
 /**

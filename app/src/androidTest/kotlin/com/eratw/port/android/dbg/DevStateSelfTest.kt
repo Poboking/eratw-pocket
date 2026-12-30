@@ -4,8 +4,8 @@ import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import com.eratw.port.android.DevLogSlot
 import com.eratw.port.android.DevState
-import com.eratw.port.core.proc.GameSession
-import com.eratw.port.core.rand.Sfmt19937
+import com.kotera.port.core.proc.GameSession
+import com.kotera.port.core.rand.Sfmt19937
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File

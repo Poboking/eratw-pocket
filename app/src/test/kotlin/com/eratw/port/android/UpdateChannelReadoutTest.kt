@@ -1,9 +1,9 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.update.Artifact
-import com.eratw.port.core.update.ApkChannel
-import com.eratw.port.core.update.AssetsChannel
-import com.eratw.port.core.update.UpdateInfo
+import com.kotera.port.core.update.Artifact
+import com.kotera.port.core.update.ApkChannel
+import com.kotera.port.core.update.AssetsChannel
+import com.kotera.port.core.update.UpdateInfo
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

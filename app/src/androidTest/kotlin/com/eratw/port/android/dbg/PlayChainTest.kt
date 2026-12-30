@@ -2,11 +2,11 @@ package com.eratw.port.android.dbg
 
 import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
-import com.eratw.port.core.err.CodeEE
-import com.eratw.port.core.proc.BeginType
-import com.eratw.port.core.proc.GameSession
-import com.eratw.port.core.proc.ProcessRuntime
-import com.eratw.port.core.proc.VmIntrospection
+import com.kotera.port.core.err.CodeEE
+import com.kotera.port.core.proc.BeginType
+import com.kotera.port.core.proc.GameSession
+import com.kotera.port.core.proc.ProcessRuntime
+import com.kotera.port.core.proc.VmIntrospection
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -17,7 +17,7 @@ import java.nio.file.Path
  * DBG3 真机**剧本推进装置**（androidTest）：真实产物 + `BEGIN TITLE` → 按剧本逐条提交输入
  * → 每步记 JSONL（新增行数/末行/期望比对/步数/耗时）——「agent 写一串输入，设备自动走完
  * 并留痕」，替代真人点屏验收。与清扫（[DeviceSweepTest]）的本质区别：**不直调函数**，
- * 走 `GameSession.begin(TITLE)` 正规入口，游戏输入经内建 [com.eratw.port.core.proc.QueueInputSink]
+ * 走 `GameSession.begin(TITLE)` 正规入口，游戏输入经内建 [com.kotera.port.core.proc.QueueInputSink]
  * （[DbgAssembly.assemble] 的 `overrideSink = null`），玩家线程按 BootPlayChain 的
  * 「只在等待且队列空时投递」口径驱动（core-vm/src/test/.../boot/BootPlayChain.kt:38-48）。
  *
@@ -186,7 +186,7 @@ object PlayDriver {
                 try {
                     session.begin(BeginType.TITLE)
                     "begin-return"
-                } catch (e: com.eratw.port.core.proc.InputSinkClosedException) {
+                } catch (e: com.kotera.port.core.proc.InputSinkClosedException) {
                     "closed"
                 } catch (e: CodeEE) {
                     "CodeEE: ${e.funcName ?: "?"}:${e.line} ${e.message?.take(200)}"
@@ -271,7 +271,7 @@ object PlayDriver {
 
     /** 等到「正在等待且队列空」或 VM 结束；false = 超时（VM 仍活着）。 */
     private fun awaitWaitPoint(
-        sink: com.eratw.port.core.proc.QueueInputSink,
+        sink: com.kotera.port.core.proc.QueueInputSink,
         vmThread: Thread,
         timeoutNs: Long,
     ): Boolean {
@@ -343,7 +343,7 @@ object PlaySelfTest {
     }
 
     private fun checkJsonlOrder(): Check {
-        val meta = com.eratw.port.core.proc.FuncMeta(index = 1, key = "K", name = "N")
+        val meta = com.kotera.port.core.proc.FuncMeta(index = 1, key = "K", name = "N")
         val row = SweepJson.row(meta, "PASS", "-", -1, -1, "", 0L, 0L)
         val keys = listOf("fn", "key", "status", "cls", "line", "pc", "msg", "steps", "elapsedMs")
         val positions = keys.map { row.indexOf("\"$it\":") }

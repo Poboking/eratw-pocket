@@ -61,17 +61,17 @@ tasks.named("preBuild").configure { dependsOn(syncRenderFonts) }
 
 dependencies {
     // 对外暴露 ConsoleScreen / DisplayList 类型，app 不必再单独依赖 :render
-    api("com.eratw.port:render")
+    api("com.kotera.port:render")
     // `:render` 对 `:core-vm` 是 implementation，但它的**公共 API** 里出现了 core 类型
     // （`GraphicsLayer.cbgLayers: List<CbgLayerSnapshot>`、`ScreenScene.cbgLayers` —— CBG 图层的
     // 契约 DTO 就是 core 那一份，render 不复制字段以免两处漂移）。所以本模块绘制 CBG 图层时
     // 必须能解析该类型 ⇒ 直接依赖 :core-vm（方向仍是单向 canvas → render/core，无反向依赖）。
     // 2026-11-06 实测：缺这一行 `:render-canvas:compileDebugKotlin` 报
     // `Cannot access class 'com.eratw.port.core.host.CbgLayerSnapshot'`。
-    implementation("com.eratw.port:core-vm")
+    implementation("com.kotera.port:core-vm")
     // WGPU-S1：帧出口 `FrameIrBridge`（纯 JVM，只吃 DrawCmd + GlyphEntry）。方向仍单向 canvas → render-ir，
     // render-ir 不认识 Android/Surface；视图只装一次 sink，不攒线程、不算图集。
-    implementation("com.eratw.port:render-ir")
+    implementation("com.kotera.port:render-ir")
     // W6-mappingcolor：取色几何单元（MappingColorGeometry / MappingColorScan）是纯 JVM 的，
     // 同坐标对拍用例走 JUnit5（口径与 :render 的测试面一致，不需要 Robolectric/真机）。
     // W3 补：本模块已不 apply KGP（AGP 9 内置 Kotlin），`kotlin("test")` 的框架变体选择不再生效，

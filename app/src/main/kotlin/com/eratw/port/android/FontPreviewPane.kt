@@ -31,8 +31,8 @@ import com.eratw.port.android.ui.design.ShellShape
 import com.eratw.port.android.ui.design.ShellSpace
 import com.eratw.port.android.ui.design.ShellTint
 import com.eratw.port.android.ui.design.ShellType
-import com.eratw.port.render.canvas.BundledTypefaces
-import com.eratw.port.render.font.BundledFontFamily
+import com.kotera.port.render.canvas.BundledTypefaces
+import com.kotera.port.render.font.BundledFontFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.sqrt

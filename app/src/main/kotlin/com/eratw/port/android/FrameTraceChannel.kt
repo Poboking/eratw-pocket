@@ -1,8 +1,8 @@
 package com.eratw.port.android
 
 import android.content.Context
-import com.eratw.port.render.canvas.CanvasConsoleView
-import com.eratw.port.render.canvas.FrameTrace
+import com.kotera.port.render.canvas.CanvasConsoleView
+import com.kotera.port.render.canvas.FrameTrace
 
 /**
  * 逐帧诊断的**玩家可用取证通道**（2026-11-23「地图疯狂跳动」专项）。

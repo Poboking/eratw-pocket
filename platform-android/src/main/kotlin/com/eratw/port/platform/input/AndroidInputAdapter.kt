@@ -2,14 +2,14 @@ package com.eratw.port.platform.input
 
 import android.view.KeyEvent
 import android.view.MotionEvent
-import com.eratw.port.render.input.MacroKeys
+import com.kotera.port.render.input.MacroKeys
 import kotlin.math.floor
 
 /**
  * Android 事件适配器（INPUT-BIND）—— 只做事件搬运与坐标换算，规则全在两个纯控制器里。
  *
  * - `MotionEvent` 的 DOWN/UP 时间、纵坐标 → [TouchGestureController]；横坐标按 [cellWidthPx]
- *   折成半角格列号（与 [com.eratw.port.render.button.ButtonLayer] 的命中列同一空间）。
+ *   折成半角格列号（与 [com.kotera.port.render.button.ButtonLayer] 的命中列同一空间）。
  * - `KeyEvent` 的功能键/数字键 → WinForms 虚拟键码，修饰键 → [MacroKeys.Modifier]
  *   → [KeyMacroController]。
  *
@@ -20,7 +20,7 @@ import kotlin.math.floor
  * 半角格宽取 [cellWidthPx]，真机应与绘制侧同源：`CanvasConsoleView` 的 `halfCellPx`
  * 就是 `CellMetrics.cellPixelWidth`（`render-canvas` 的 `CanvasConsoleView.kt:51`，口径说明
  * 同文件 `:24`）。列号用 `floor((x - columnOriginPx) / cellWidthPx)`，**不夹到 0**：
- * [com.eratw.port.render.button.ButtonLayer] 的 KDoc 已说明居中/右对齐行的 `colStart` 可以为负，
+ * [com.kotera.port.render.button.ButtonLayer] 的 KDoc 已说明居中/右对齐行的 `colStart` 可以为负，
  * 夹取反而会把视口左沿外的命中区折回可见列。`columnOriginPx` 用于减掉 View 的左内边距。
  *
  * 纵向不做换算：滑动行数由 [TouchGestureController.pixelsPerLine] 决定，构造

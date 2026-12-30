@@ -25,9 +25,9 @@ class InputHintTest {
         hasHost = hasHost,
         running = running,
         pending = if (pendingInt) {
-            com.eratw.port.core.host.InputRequest(
-                form = com.eratw.port.core.host.InputRequest.RequestForm.VALUE,
-                type = com.eratw.port.core.host.InputRequest.InputType.INT,
+            com.kotera.port.core.host.InputRequest(
+                form = com.kotera.port.core.host.InputRequest.RequestForm.VALUE,
+                type = com.kotera.port.core.host.InputRequest.InputType.INT,
             )
         } else {
             null

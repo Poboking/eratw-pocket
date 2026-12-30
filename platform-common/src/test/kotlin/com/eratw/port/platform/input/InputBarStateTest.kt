@@ -1,6 +1,6 @@
 package com.eratw.port.platform.input
 
-import com.eratw.port.core.host.InputRequest
+import com.kotera.port.core.host.InputRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

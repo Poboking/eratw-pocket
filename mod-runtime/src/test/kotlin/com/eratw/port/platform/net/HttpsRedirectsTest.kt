@@ -1,6 +1,7 @@
 package com.eratw.port.platform.net
 
 import com.eratw.port.android.market.TinyHttpServer
+import com.kotera.port.platform.net.HttpsRedirects
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

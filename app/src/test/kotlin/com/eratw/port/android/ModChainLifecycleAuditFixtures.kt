@@ -1,26 +1,26 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.code.CodeBuilder
-import com.eratw.port.core.code.Opcode
-import com.eratw.port.core.code.Program
-import com.eratw.port.core.code.SlotAddr
-import com.eratw.port.core.code.SymbolCatalog
-import com.eratw.port.core.fn.NativeMethodRegistry
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.core.mod.CompiledModule
-import com.eratw.port.core.mod.ErbModuleContainer
-import com.eratw.port.core.mod.ModChainRuntimePlan
-import com.eratw.port.core.patch.BaseSignatureCatalog
-import com.eratw.port.core.patch.LinkOrder
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.patch.ModuleDescriptor
-import com.eratw.port.core.proc.FuncMeta
-import com.eratw.port.core.proc.GameSession
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.EventBucket
-import com.eratw.port.modapi.EventResult
-import com.eratw.port.modapi.ModContext
+import com.kotera.port.core.code.CodeBuilder
+import com.kotera.port.core.code.Opcode
+import com.kotera.port.core.code.Program
+import com.kotera.port.core.code.SlotAddr
+import com.kotera.port.core.code.SymbolCatalog
+import com.kotera.port.core.fn.NativeMethodRegistry
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.core.mod.CompiledModule
+import com.kotera.port.core.mod.ErbModuleContainer
+import com.kotera.port.core.mod.ModChainRuntimePlan
+import com.kotera.port.core.patch.BaseSignatureCatalog
+import com.kotera.port.core.patch.LinkOrder
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.patch.ModuleDescriptor
+import com.kotera.port.core.proc.FuncMeta
+import com.kotera.port.core.proc.GameSession
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.EventBucket
+import com.kotera.port.modapi.EventResult
+import com.kotera.port.modapi.ModContext
 import java.io.File
 
 /**
@@ -156,7 +156,7 @@ internal fun probeMod(eventKey: String, log: MutableList<String>): EraMod = obje
  * 无其它调用点）。方法名在字节码里带 internal 名字改写，故按「trigger 前缀 + 双参」定位。
  */
 internal fun rawTrigger(store: VariableStore, eventKey: String): Boolean {
-    val wiringClass = Class.forName("com.eratw.port.core.mod.ModEventTriggerWiring")
+    val wiringClass = Class.forName("com.kotera.port.core.mod.ModEventTriggerWiring")
     val instance = wiringClass.getDeclaredField("INSTANCE").apply { isAccessible = true }.get(null)
     val method = wiringClass.declaredMethods.first {
         it.name.startsWith("trigger") && it.parameterCount == 2

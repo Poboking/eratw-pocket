@@ -32,7 +32,7 @@ import com.eratw.port.android.ui.design.ShellDisclosureSection
 import com.eratw.port.android.ui.design.ShellRuleLabel
 import com.eratw.port.android.ui.design.ShellShape
 import com.eratw.port.android.ui.design.ShellSpace
-import com.eratw.port.core.loader.ModPatchLoader
+import com.kotera.port.core.loader.ModPatchLoader
 import java.io.File
 
 /**
@@ -70,7 +70,7 @@ data class ModPatchReportSnapshot(
 ) {
     companion object {
         /**
-         * 从 I7 读数口取快照（[com.eratw.port.core.proc.GameSession] 的四个公开读数的
+         * 从 I7 读数口取快照（[com.kotera.port.core.proc.GameSession] 的四个公开读数的
          * 原始类型直入，不收 GameSession：单测不需要先造会话）。
          */
         fun of(
@@ -486,7 +486,7 @@ internal fun ModImportUiState.withoutRetryPayloads(): ModImportUiState =
 // ---------------------------------------------------------------------------
 
 /**
- * 会话侧 I7 四读数（[com.eratw.port.core.proc.GameSession] 的 loadedPatches /
+ * 会话侧 I7 四读数（[com.kotera.port.core.proc.GameSession] 的 loadedPatches /
  * patchLoadFailures / patchLoadWarnings / patchRolledBack）的进程级提供者。
  *
  * 为什么需要一个口：报告页的「已装载 / 装载失败 / 告警 / 回退」行来自运行中会话，
@@ -504,7 +504,7 @@ object ModImportSessionChannel {
      * 与 [HotConfigChannel.liveStore] 同口径标 `@Volatile`。
      */
     @Volatile
-    private var liveSession: (() -> com.eratw.port.core.proc.GameSession?)? = null
+    private var liveSession: (() -> com.kotera.port.core.proc.GameSession?)? = null
 
     /**
      * 当前接线归属（2026-11-13 认主）：与 [HotConfigChannel.uninstall] 同一防撅语义。
@@ -519,7 +519,7 @@ object ModImportSessionChannel {
      * 壳接线：装上 [provider] 并记 [owner]（通常为本 Activity）。幂等：重开一局会再次装，
      * 重复 install 无害（后装者覆盖，owner 同步换）。
      */
-    fun install(owner: Any?, provider: (() -> com.eratw.port.core.proc.GameSession?)?) {
+    fun install(owner: Any?, provider: (() -> com.kotera.port.core.proc.GameSession?)?) {
         this.owner = owner
         liveSession = provider
     }
@@ -533,7 +533,7 @@ object ModImportSessionChannel {
     }
 
     /** 现取现用：未接线或会话未装配时为 null（调用方按「无会话」呈现）。 */
-    fun read(): com.eratw.port.core.proc.GameSession? = liveSession?.invoke()
+    fun read(): com.kotera.port.core.proc.GameSession? = liveSession?.invoke()
 }
 
 // ---------------------------------------------------------------------------

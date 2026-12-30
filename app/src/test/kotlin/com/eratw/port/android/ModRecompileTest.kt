@@ -1,10 +1,10 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.compile.PatchCompiler
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.core.mod.ErbModuleContainer
-import com.eratw.port.core.proc.FuncMeta
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.core.compile.PatchCompiler
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.core.mod.ErbModuleContainer
+import com.kotera.port.core.proc.FuncMeta
+import com.kotera.port.platform.storage.ModStore
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

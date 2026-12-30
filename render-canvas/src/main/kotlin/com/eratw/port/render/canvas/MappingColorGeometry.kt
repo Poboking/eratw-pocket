@@ -1,10 +1,10 @@
-package com.eratw.port.render.canvas
+package com.kotera.port.render.canvas
 
-import com.eratw.port.render.displaylist.DrawCmd
-import com.eratw.port.render.displaylist.InlineGraphic
-import com.eratw.port.render.view.GraphicGeometry
-import com.eratw.port.render.view.ImageFrame
-import com.eratw.port.render.view.ShapePositionShift
+import com.kotera.port.render.displaylist.DrawCmd
+import com.kotera.port.render.displaylist.InlineGraphic
+import com.kotera.port.render.view.GraphicGeometry
+import com.kotera.port.render.view.ImageFrame
+import com.kotera.port.render.view.ShapePositionShift
 
 /**
  * `Config.DrawingParam_ShapePositionShift` 的**唯一算式**：`ShapePositionShift.of(fontPixelSize)`
@@ -53,7 +53,7 @@ object MappingColorGeometry {
     fun localX(x: Float, graphicOriginLeftPx: Float, xFix0: Int): Int =
         (x - (graphicOriginLeftPx + xFix0)).toInt()
 
-    /** 屏幕 y → 图内本地 y（[rowTopPx] 必须是 [com.eratw.port.render.view.RowLayout] 行顶表读数）。 */
+    /** 屏幕 y → 图内本地 y（[rowTopPx] 必须是 [com.kotera.port.render.view.RowLayout] 行顶表读数）。 */
     fun localY(y: Float, rowTopPx: Float, yFix0: Int): Int =
         (y - (rowTopPx + yFix0)).toInt()
 }

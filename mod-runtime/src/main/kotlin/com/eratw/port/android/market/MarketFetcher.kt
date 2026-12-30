@@ -1,8 +1,8 @@
 /** C 档：java.io/java.net/java.nio/java.util.concurrent 网络与文件 IO，依赖 HttpsRedirects/AtomicFiles。 */
 package com.eratw.port.android.market
 
-import com.eratw.port.platform.net.HttpsRedirects
-import com.eratw.port.platform.storage.AtomicFiles
+import com.kotera.port.platform.net.HttpsRedirects
+import com.kotera.port.platform.storage.AtomicFiles
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream

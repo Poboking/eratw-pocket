@@ -1,7 +1,7 @@
 /** C 档：java.io/java.nio 文件落盘 + java.security 摘要，且依赖未上移的 core-vm save.SaveDiagnostics，JVM 专属。 */
 package com.eratw.port.android
 
-import com.eratw.port.core.save.SaveDiagnostics
+import com.kotera.port.core.save.SaveDiagnostics
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files

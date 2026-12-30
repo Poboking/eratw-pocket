@@ -1,6 +1,6 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.diag.ErrorReport
+import com.kotera.port.core.diag.ErrorReport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

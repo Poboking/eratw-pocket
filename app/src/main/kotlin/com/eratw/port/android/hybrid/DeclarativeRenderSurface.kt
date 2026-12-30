@@ -1,23 +1,23 @@
 package com.eratw.port.android.hybrid
 
-import com.eratw.port.core.screen.ScreenKey
-import com.eratw.port.render.api.FragmentClaimDecl
-import com.eratw.port.render.api.PackageScreenManifest
-import com.eratw.port.render.api.RenderContent
-import com.eratw.port.render.api.RenderContext
-import com.eratw.port.render.api.RenderDecl
-import com.eratw.port.render.api.RenderNode
-import com.eratw.port.render.api.RenderNodeValidator
-import com.eratw.port.render.api.RenderTokenSet
-import com.eratw.port.render.api.ScreenDeclValidator
-import com.eratw.port.render.api.ScreenMatch
-import com.eratw.port.render.api.ScreenStateSnapshot
-import com.eratw.port.render.frame.FragmentFrame
-import com.eratw.port.render.frame.FragmentId
-import com.eratw.port.render.frame.FragmentSnapshot
-import com.eratw.port.render.frame.HitPolicy
-import com.eratw.port.render.frame.LayerClaim
-import com.eratw.port.render.frame.LayerKind
+import com.kotera.port.core.screen.ScreenKey
+import com.kotera.port.render.api.FragmentClaimDecl
+import com.kotera.port.render.api.PackageScreenManifest
+import com.kotera.port.render.api.RenderContent
+import com.kotera.port.render.api.RenderContext
+import com.kotera.port.render.api.RenderDecl
+import com.kotera.port.render.api.RenderNode
+import com.kotera.port.render.api.RenderNodeValidator
+import com.kotera.port.render.api.RenderTokenSet
+import com.kotera.port.render.api.ScreenDeclValidator
+import com.kotera.port.render.api.ScreenMatch
+import com.kotera.port.render.api.ScreenStateSnapshot
+import com.kotera.port.render.frame.FragmentFrame
+import com.kotera.port.render.frame.FragmentId
+import com.kotera.port.render.frame.FragmentSnapshot
+import com.kotera.port.render.frame.HitPolicy
+import com.kotera.port.render.frame.LayerClaim
+import com.kotera.port.render.frame.LayerKind
 
 /**
  * 声明式接管面（HYBRID-OPEN-W4A）：把一个包的屏声明落成既有混合槽位。

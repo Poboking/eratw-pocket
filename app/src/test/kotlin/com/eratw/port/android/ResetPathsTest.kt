@@ -1,12 +1,12 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.config.ConfigFile
-import com.eratw.port.core.config.ConfigGroup
-import com.eratw.port.core.config.ConfigKey
-import com.eratw.port.core.config.ConfigSpecTable
-import com.eratw.port.core.config.ConfigValue
-import com.eratw.port.core.config.EmueraConfigParser
-import com.eratw.port.core.config.SettingsModel
+import com.kotera.port.core.config.ConfigFile
+import com.kotera.port.core.config.ConfigGroup
+import com.kotera.port.core.config.ConfigKey
+import com.kotera.port.core.config.ConfigSpecTable
+import com.kotera.port.core.config.ConfigValue
+import com.kotera.port.core.config.EmueraConfigParser
+import com.kotera.port.core.config.SettingsModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

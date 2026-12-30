@@ -13,7 +13,7 @@ import java.io.File
  *
  * 三条硬约束（ADR-013 D1/D4）：
  * 1. parent 必须是 `context.classLoader`（AppClassLoader）；置空会让 ModApi 类型身份分裂，
- *    包内实现 [com.eratw.port.modapi.EraMod] 在宿主侧 cast 必失败。
+ *    包内实现 [com.kotera.port.modapi.EraMod] 在宿主侧 cast 必失败。
  * 2. optimizedDirectory 必须是 `context.codeCacheDir`：Android 14+ 要求 DCL 的 dex 输出落在
  *    可写目录；content-addressed 产物目录只读只增，绝不能用作优化产物落点。
  * 3. 每次 [create] 新开一个 loader；DZ 重装不复用旧实例（ADR-013 D4，原子卸载不承诺）。

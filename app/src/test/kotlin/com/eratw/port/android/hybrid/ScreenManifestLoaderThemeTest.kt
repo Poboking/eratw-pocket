@@ -1,8 +1,8 @@
 package com.eratw.port.android.hybrid
 
-import com.eratw.port.core.patch.ScreenManifestRef
-import com.eratw.port.render.api.PackageScreenManifest
-import com.eratw.port.render.api.ScreenManifestCodec
+import com.kotera.port.core.patch.ScreenManifestRef
+import com.kotera.port.render.api.PackageScreenManifest
+import com.kotera.port.render.api.ScreenManifestCodec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -13,7 +13,7 @@ import java.io.File
 
 /**
  * 根级 theme 过装载器的口径（与 takeover 同一条裁决）：codec 认根属性并归一，装载器解码后
- * **逐屏盖章**成 [com.eratw.port.render.api.RenderDecl.theme]，老侧车一个字段都不变。
+ * **逐屏盖章**成 [com.kotera.port.render.api.RenderDecl.theme]，老侧车一个字段都不变。
  *
  * 为什么盖章而不是让渲染面自己回头读根属性：装配行
  * `manifest.screens.forEach { sink.declare(packageId, it) }` 只往上送屏声明，根级意图在装载器

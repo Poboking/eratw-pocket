@@ -1,7 +1,7 @@
 package com.eratw.port.platform.image
 
 import android.graphics.Bitmap
-import com.eratw.port.core.host.RuntimeAux
+import com.kotera.port.core.host.RuntimeAux
 import com.eratw.port.platform.async.assets.SceneImageProvider
 import org.junit.After
 import org.junit.Assert.assertEquals

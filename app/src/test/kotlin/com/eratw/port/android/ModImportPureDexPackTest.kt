@@ -1,10 +1,10 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.compile.PatchCompiler
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.patch.ModuleDescriptor
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.core.compile.PatchCompiler
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.patch.ModuleDescriptor
+import com.kotera.port.platform.storage.ModStore
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files

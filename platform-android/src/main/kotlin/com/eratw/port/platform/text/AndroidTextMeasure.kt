@@ -3,8 +3,8 @@ package com.eratw.port.platform.text
 import android.content.Context
 import android.graphics.Paint
 import android.graphics.Typeface
-import com.eratw.port.render.font.BundledFontFamilies
-import com.eratw.port.render.glyph.CellMetrics
+import com.kotera.port.render.font.BundledFontFamilies
+import com.kotera.port.render.glyph.CellMetrics
 
 /**
  * FN-04 platform：Android 侧**分段**文本量宽（CONTRACT-Q2 §2.4、CONTRACT-W3 w3-l09）。

@@ -1,10 +1,10 @@
 package com.eratw.port.platform.save
 
-import com.eratw.port.core.data.save.SaveData
-import com.eratw.port.core.data.save.SaveFormat
-import com.eratw.port.core.fn.SaveFileKind
-import com.eratw.port.core.save.SaveConfig
-import com.eratw.port.core.save.SidecarSaveBundle
+import com.kotera.port.core.data.save.SaveData
+import com.kotera.port.core.data.save.SaveFormat
+import com.kotera.port.core.fn.SaveFileKind
+import com.kotera.port.core.save.SaveConfig
+import com.kotera.port.core.save.SidecarSaveBundle
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -31,7 +31,7 @@ class SaveSidecarImportExportTest {
     @get:Rule
     val temp = TemporaryFolder()
 
-    private val config = SaveConfig.ERATW
+    private val config = SaveConfig.KOTERA
 
     private fun root(): File = temp.newFolder("game")
 
@@ -43,17 +43,17 @@ class SaveSidecarImportExportTest {
     }
 
     private fun rt2Bytes(slot: Int): ByteArray = SidecarSaveBundle(
-        binding = com.eratw.port.core.save.SidecarBinding(1L, 2L, slot),
+        binding = com.kotera.port.core.save.SidecarBinding(1L, 2L, slot),
         registrySnapshot = ByteArray(0),
         entityGraphPayload = ByteArray(0),
         chunks = listOf(
-            com.eratw.port.core.save.PackageChunk(
+            com.kotera.port.core.save.PackageChunk(
                 "school.mod",
-                com.eratw.port.core.mod.ModStorageSectionCodec.encode(
+                com.kotera.port.core.mod.ModStorageSectionCodec.encode(
                     listOf(
-                        com.eratw.port.core.mod.ModStorageSection(
+                        com.kotera.port.core.mod.ModStorageSection(
                             "school.mod",
-                            mapOf("gold" to com.eratw.port.modapi.ModValue.StrValue("100")),
+                            mapOf("gold" to com.kotera.port.modapi.ModValue.StrValue("100")),
                         ),
                     ),
                 ),
@@ -336,6 +336,6 @@ class SaveSidecarImportExportTest {
     /** 复用既有 MES 常量的取值（导入侧文案与游戏内 CHKDATA 同源）。 */
     private object SaveDataProbeExpect {
         val mesCorrupted: String =
-            com.eratw.port.core.save.SaveDataProbe.MES_CORRUPTED
+            com.kotera.port.core.save.SaveDataProbe.MES_CORRUPTED
     }
 }

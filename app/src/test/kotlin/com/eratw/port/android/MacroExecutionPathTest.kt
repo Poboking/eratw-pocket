@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.host.InputRequest
-import com.eratw.port.core.proc.QueueInputSink
+import com.kotera.port.core.host.InputRequest
+import com.kotera.port.core.proc.QueueInputSink
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

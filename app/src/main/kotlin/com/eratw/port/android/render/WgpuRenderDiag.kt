@@ -1,8 +1,8 @@
 package com.eratw.port.android.render
 
-import com.eratw.port.render.wgpu.TextRunBounds
-import com.eratw.port.render.wgpu.WgpuRenderer
-import com.eratw.port.render.wgpu.WgpuStats
+import com.kotera.port.render.wgpu.TextRunBounds
+import com.kotera.port.render.wgpu.WgpuRenderer
+import com.kotera.port.render.wgpu.WgpuStats
 import java.io.File
 import java.lang.ref.WeakReference
 

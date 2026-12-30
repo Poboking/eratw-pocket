@@ -1,6 +1,6 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.host.HostEventCodec
+import com.kotera.port.core.host.HostEventCodec
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

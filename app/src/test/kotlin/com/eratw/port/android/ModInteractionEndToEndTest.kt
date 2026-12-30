@@ -1,12 +1,12 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.InteractionHookDecl
-import com.eratw.port.modapi.InteractionPhase
-import com.eratw.port.modapi.InteractionResult
-import com.eratw.port.modapi.ModContext
-import com.eratw.port.modapi.ModManifest
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.InteractionHookDecl
+import com.kotera.port.modapi.InteractionPhase
+import com.kotera.port.modapi.InteractionResult
+import com.kotera.port.modapi.ModContext
+import com.kotera.port.modapi.ModManifest
 import java.nio.file.Files
 import java.nio.file.Path
 import org.junit.Assert.assertEquals
@@ -35,8 +35,8 @@ class ModInteractionEndToEndTest {
     }
 
     private fun writeManifest(root: Path, fileName: String, manifest: ModManifest) {
-        val bytes = com.eratw.port.core.patch.ManifestCodec.encode(
-            com.eratw.port.core.mod.ModDeclarationAdapter.toDescriptor(manifest),
+        val bytes = com.kotera.port.core.patch.ManifestCodec.encode(
+            com.kotera.port.core.mod.ModDeclarationAdapter.toDescriptor(manifest),
         )
         Files.write(root.resolve("mods").resolve("rt2").resolve(fileName), bytes)
     }
@@ -48,7 +48,7 @@ class ModInteractionEndToEndTest {
     ): ModRuntimeSession? = ModRuntimeAssembly.attach(
         gameRoot = root.toFile(),
         store = store,
-        nativeRegistry = com.eratw.port.core.fn.NativeMethodRegistry(),
+        nativeRegistry = com.kotera.port.core.fn.NativeMethodRegistry(),
         onVmThread = { true },
         enabled = true,
         logSink = { line -> logs += line },

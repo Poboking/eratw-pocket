@@ -1,9 +1,9 @@
 package com.eratw.port.android
 
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.SuccessionBridge
-import com.eratw.port.modapi.SuccessionCapable
-import com.eratw.port.modapi.OuterRoundDomainProvider
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.SuccessionBridge
+import com.kotera.port.modapi.SuccessionCapable
+import com.kotera.port.modapi.OuterRoundDomainProvider
 
 /**
  * 宿主侧能力探测（ADR-015 S3 / 铁律 11 的壳层唯一解耦点）。

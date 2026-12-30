@@ -1,8 +1,8 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.code.ResolverPolicy
-import com.eratw.port.core.patch.LinkFingerprint
-import com.eratw.port.core.patch.ManifestCodec
+import com.kotera.port.core.code.ResolverPolicy
+import com.kotera.port.core.patch.LinkFingerprint
+import com.kotera.port.core.patch.ManifestCodec
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Test

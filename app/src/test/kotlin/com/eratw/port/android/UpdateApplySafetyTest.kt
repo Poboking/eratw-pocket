@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
 import android.content.SharedPreferences
-import com.eratw.port.core.update.DataArtifactKind
+import com.kotera.port.core.update.DataArtifactKind
 import java.io.File
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry

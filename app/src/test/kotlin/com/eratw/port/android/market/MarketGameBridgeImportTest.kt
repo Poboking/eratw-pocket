@@ -9,10 +9,10 @@ import com.eratw.port.android.ModPackageInventory
 import com.eratw.port.android.ModRuntimeAssembly
 import com.eratw.port.android.installedManifestOf
 import com.eratw.port.android.installedPackageIds
-import com.eratw.port.core.compile.PatchCompiler
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.core.save.sha256Hex
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.core.compile.PatchCompiler
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.core.save.sha256Hex
+import com.kotera.port.platform.storage.ModStore
 import java.io.File
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals

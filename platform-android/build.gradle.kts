@@ -55,15 +55,15 @@ dependencies {
     // 的调用点（GameHost / 设置页 / 导入链）继续无感。模块间单向。
     api(project(":platform-common"))
     // M5-A INPUT-BIND：手势/宏控制器的 Android 搬运面复用 render/input 的预填-提交模型。
-    implementation("com.eratw.port:render")
+    implementation("com.kotera.port:render")
     // 平台侧实现 core 的音频/图像/设置接口；core-vm 是纯 JVM 库，不反向依赖本模块，无环。
-    implementation("com.eratw.port:core-vm")
+    implementation("com.kotera.port:core-vm")
     // ASYNC-C2：AndroidAssetSource / AndroidBitmapAssetDecoder 实现 core-async 资源四端口。
-    implementation("com.eratw.port:core-async")
+    implementation("com.kotera.port:core-async")
     // SQLite 迁移 W1：Android 侧真实 bundled 驱动。低版本 Android 的 system SQLite 不支持
     // ON CONFLICT DO UPDATE 等语料用法，故只认 bundled（SQLite 3.46.0），不做 framework 回退；
     // 连接串/沙箱路径的解析与 core 端口转换在 :sqlite-adapter。
-    implementation("com.eratw.port:sqlite-adapter")
+    implementation("com.kotera.port:sqlite-adapter")
     implementation(libs.androidx.sqlite.bundled)
     // 纯 JVM 单测（M5-A：手势/宏控制器不碰 Android API）；Android 单测默认跑 JUnit4
     testImplementation(libs.junit4)

@@ -422,7 +422,7 @@ class StallSentinelTest {
         assertFalse("不许 join 别人的线程", sentinelCode.contains(".join("))
         val interrupts = sentinelCode.lines().filter { it.contains("interrupt()") }
         assertTrue("interrupt 只许打在自己那条线程上：$interrupts", interrupts.all { it.contains("t?.interrupt()") || it.contains("InterruptedException") })
-        assertFalse("不许读 core（.erbc 映射页那一路禁止复发）", sentinelCode.contains("com.eratw.port.core"))
+        assertFalse("不许读 core（.erbc 映射页那一路禁止复发）", sentinelCode.contains("com.kotera.port.core"))
         assertFalse("不许碰 erbc", sentinelCode.contains("erbc"))
     }
 

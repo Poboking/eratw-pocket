@@ -1,8 +1,8 @@
 package com.eratw.port.platform.image
 
-import com.eratw.port.core.host.RuntimeAux
-import com.eratw.port.core.host.SPRITE_SLOT
-import com.eratw.port.core.host.SpritePool
+import com.kotera.port.core.host.RuntimeAux
+import com.kotera.port.core.host.SPRITE_SLOT
+import com.kotera.port.core.host.SpritePool
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

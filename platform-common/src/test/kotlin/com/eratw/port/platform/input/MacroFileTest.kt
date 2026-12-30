@@ -13,7 +13,7 @@ import java.nio.charset.Charset
  * [MacroFile] 的判据：文件缺失/吞异常（`KeyMacro.cs:92-95`、`:135-137`）、
  * 编码优先级与 CP932 口径（`EncodingHandler.cs:15-41`、`:67-71`）、「解不动 = 打不开文件」
  * （`EraStreamReader.cs:50-59`）、行拆分（`File.ReadAllLines`）、
- * 以及行内容交给 [com.eratw.port.render.input.KeyMacroTable.loadLines] 后的槽位落点
+ * 以及行内容交给 [com.kotera.port.render.input.KeyMacroTable.loadLines] 后的槽位落点
  * （`KeyMacro.cs:99-133`；行格式见 `docs/golden-runbook.md:106`）。
  */
 class MacroFileTest {

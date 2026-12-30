@@ -1,6 +1,6 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.err.CodeEE
+import com.kotera.port.core.err.CodeEE
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -97,7 +97,7 @@ class ErrorReportThrottleTest {
      * 签名三段带上异常类与最深函数行号（行号 **1 基**，与屏上/报告正文同一口径）。
      *
      * 夹具给的是 0 基下标 69 ⇒ 三段的位置段必须是「行70」：这里同时钉住
-     * 「换算只在 [com.eratw.port.core.err.CodeEE.displayLine] 一处」——签名这一路只是
+     * 「换算只在 [com.kotera.port.core.err.CodeEE.displayLine] 一处」——签名这一路只是
      * 搬运，绝不在打印点再补一个 `+1`（否则会变成 行71）。
      */
     @Test

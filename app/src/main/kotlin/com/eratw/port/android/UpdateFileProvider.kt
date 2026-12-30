@@ -7,7 +7,7 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
-import com.eratw.port.core.update.UpdatePolicy
+import com.kotera.port.core.update.UpdatePolicy
 import java.io.File
 import java.io.IOException
 
@@ -88,7 +88,7 @@ class UpdateFileProvider : ContentProvider() {
         val ctx = context ?: throw IllegalStateException("Provider 尚未附加")
         val dir = UpdateManager.downloadDir(ctx)
         val name = uri.lastPathSegment ?: throw IOException("空路径：$uri")
-        if (!com.eratw.port.core.update.UpdatePolicy.isArtifactFileName(name)) {
+        if (!com.kotera.port.core.update.UpdatePolicy.isArtifactFileName(name)) {
             throw SecurityException("更新包名不合法：$name")
         }
         if (!name.startsWith(APK_PREFIX) || !name.endsWith(".apk")) {

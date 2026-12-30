@@ -1,14 +1,14 @@
 package com.eratw.port.android.hybrid
 
-import com.eratw.port.core.patch.ScreenManifestRef
-import com.eratw.port.render.api.FragmentClaimDecl
-import com.eratw.port.render.api.FragmentRole
-import com.eratw.port.render.api.PackageScreenManifest
-import com.eratw.port.render.api.RenderContent
-import com.eratw.port.render.api.RenderDecl
-import com.eratw.port.render.api.RenderTemplate
-import com.eratw.port.render.api.ScreenManifestCodec
-import com.eratw.port.render.api.ScreenMatch
+import com.kotera.port.core.patch.ScreenManifestRef
+import com.kotera.port.render.api.FragmentClaimDecl
+import com.kotera.port.render.api.FragmentRole
+import com.kotera.port.render.api.PackageScreenManifest
+import com.kotera.port.render.api.RenderContent
+import com.kotera.port.render.api.RenderDecl
+import com.kotera.port.render.api.RenderTemplate
+import com.kotera.port.render.api.ScreenManifestCodec
+import com.kotera.port.render.api.ScreenMatch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule

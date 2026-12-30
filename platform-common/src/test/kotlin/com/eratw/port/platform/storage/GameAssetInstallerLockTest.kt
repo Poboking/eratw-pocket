@@ -1,6 +1,6 @@
 package com.eratw.port.platform.storage
 
-import com.eratw.port.core.loader.BootMetadata
+import com.kotera.port.core.loader.BootMetadata
 import java.io.Closeable
 import java.io.File
 import java.io.InputStream

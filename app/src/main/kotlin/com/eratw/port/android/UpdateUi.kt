@@ -12,8 +12,8 @@ import android.util.Log
 import android.widget.Toast
 import com.eratw.port.android.BuildConfig
 import com.eratw.port.android.ui.EratwShellDialog
-import com.eratw.port.core.update.UpdatePolicy
-import com.eratw.port.core.update.UpdateTelemetry
+import com.kotera.port.core.update.UpdatePolicy
+import com.kotera.port.core.update.UpdateTelemetry
 import java.io.File
 import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
@@ -50,7 +50,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * 弹窗与通知的**文字判读**全部收在 [UpdateUiText] 与 [UpdateProgressText]（纯函数、有定向单测），
  * 设置页那条通道现状收在 [UpdateChannelReadout]；本对象只做 Android 侧的取数与编排。全程
  * `runCatching`：更新面把游戏搞崩是本末倒置，任何通知/服务异常只落 logcat
- * （与 [com.eratw.port.core.update.UpdatePolicy] 的「判错代价」表同源纪律）。
+ * （与 [com.kotera.port.core.update.UpdatePolicy] 的「判错代价」表同源纪律）。
  */
 object UpdateUi {
 

@@ -1,7 +1,7 @@
 package com.eratw.port.platform.image
 
-import com.eratw.port.core.host.ImageDecoderHost
-import com.eratw.port.core.image.PngImage
+import com.kotera.port.core.host.ImageDecoderHost
+import com.kotera.port.core.image.PngImage
 import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertEquals

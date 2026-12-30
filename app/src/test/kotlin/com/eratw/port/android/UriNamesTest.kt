@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
 import com.eratw.port.platform.save.SaveImport
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.platform.storage.ModStore
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

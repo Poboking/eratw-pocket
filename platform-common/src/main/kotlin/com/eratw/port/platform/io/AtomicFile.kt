@@ -1,6 +1,6 @@
 package com.eratw.port.platform.io
 
-import com.eratw.port.platform.storage.AtomicFiles
+import com.kotera.port.platform.storage.AtomicFiles
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -22,7 +22,7 @@ import java.io.IOException
  *   与既有 `SaveFileIo` 口径一致（本组件只负责「写一半不毁档」）。
  *
  * 纯 `java.io` 实现（API 21 可用，不依赖 `java.nio.file`）；换名腿统一委托
- * `com.eratw.port.platform.storage.AtomicFiles`（唯一实现的三级退让，见 [renameOverwrite]）。
+ * `com.kotera.port.platform.storage.AtomicFiles`（唯一实现的三级退让，见 [renameOverwrite]）。
  */
 object AtomicFile {
 

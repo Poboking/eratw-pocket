@@ -5,7 +5,7 @@ import android.widget.FrameLayout
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
-import com.eratw.port.render.canvas.CanvasConsoleView
+import com.kotera.port.render.canvas.CanvasConsoleView
 
 /**
  * 控制台画面槽：`CanvasConsoleView` 在壳层里的**唯一嵌入点**（横屏 `EratwShell` 与竖屏

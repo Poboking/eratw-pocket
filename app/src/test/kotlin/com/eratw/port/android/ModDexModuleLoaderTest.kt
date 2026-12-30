@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.ModContext
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.ModContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame

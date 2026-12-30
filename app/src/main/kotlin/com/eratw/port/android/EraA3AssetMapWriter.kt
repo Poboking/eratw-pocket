@@ -5,7 +5,7 @@ import com.eratw.port.android.market.JsonNull
 import com.eratw.port.android.market.JsonObject
 import com.eratw.port.android.market.JsonString
 import com.eratw.port.android.market.MarketJson
-import com.eratw.port.core.mod.ModDx3AssetMap
+import com.kotera.port.core.mod.ModDx3AssetMap
 
 /**
  * 作者包 `eratw-pack.json` 里的资源覆盖声明 → [ModDx3AssetMap] 侧车字节（ERA-A3 方案 B / 二期 A）。

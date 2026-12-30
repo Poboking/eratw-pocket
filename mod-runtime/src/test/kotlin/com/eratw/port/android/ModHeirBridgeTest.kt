@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
-import com.eratw.port.modapi.EntityId
-import com.eratw.port.modapi.SuccessionBridge
+import com.kotera.port.modapi.EntityId
+import com.kotera.port.modapi.SuccessionBridge
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,7 +17,7 @@ import org.junit.Test
  * ③ 非法包名 / 空实体（`EntityId.NULL`）静默拒绝；④ 快照槽发布 / 读取 / 收口清空，以及
  * 「没有活 FamilyApi 时 apply 必须清空快照」的兜底（设置页据此整块不渲染）。
  *
- * 作者面真兑现（真 [com.eratw.port.modfamily.FamilyApi] 与会话）在 `ModHeirWireTest`；
+ * 作者面真兑现（真 [com.kotera.port.modfamily.FamilyApi] 与会话）在 `ModHeirWireTest`；
  * 本文件不装会话、不碰 Android，纯 JVM。
  */
 class ModHeirBridgeTest {

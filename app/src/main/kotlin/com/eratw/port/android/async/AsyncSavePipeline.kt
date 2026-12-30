@@ -1,8 +1,8 @@
 package com.eratw.port.android.async
 
-import com.eratw.port.core.async.EngineAsyncRuntime
-import com.eratw.port.core.async.JobHandle
-import com.eratw.port.core.host.async.VmCommand
+import com.kotera.port.core.async.EngineAsyncRuntime
+import com.kotera.port.core.async.JobHandle
+import com.kotera.port.core.host.async.VmCommand
 import com.eratw.port.platform.io.AtomicFile
 import java.io.File
 

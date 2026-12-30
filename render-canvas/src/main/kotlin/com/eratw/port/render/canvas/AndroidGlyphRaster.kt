@@ -1,16 +1,16 @@
-package com.eratw.port.render.canvas
+package com.kotera.port.render.canvas
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
-import com.eratw.port.render.font.BundledFontFamilies
-import com.eratw.port.render.font.GlyphFallback
-import com.eratw.port.render.glyph.CellMetrics
-import com.eratw.port.render.glyph.FallbackWidthClass
-import com.eratw.port.render.glyph.FontCoverage
-import com.eratw.port.render.glyph.GlyphRaster
-import com.eratw.port.render.glyph.RasterizedGlyph
+import com.kotera.port.render.font.BundledFontFamilies
+import com.kotera.port.render.font.GlyphFallback
+import com.kotera.port.render.glyph.CellMetrics
+import com.kotera.port.render.glyph.FallbackWidthClass
+import com.kotera.port.render.glyph.FontCoverage
+import com.kotera.port.render.glyph.GlyphRaster
+import com.kotera.port.render.glyph.RasterizedGlyph
 
 /**
  * GlyphRaster 的 Android 实现（CONTRACT-MODERN-R11-T4B S3）：Typeface.create 加 Paint 逐字形出图。

@@ -1,7 +1,7 @@
 /** C 档：依赖未上移的 core-vm patch.ModuleDescriptor（core-vm 仅 jvmMain）。 */
 package com.eratw.port.android.market
 
-import com.eratw.port.core.patch.ModuleDescriptor
+import com.kotera.port.core.patch.ModuleDescriptor
 
 /**
  * `pack.json` 的 `requires` 形状闸（C2 依赖声明；本应用扩展，市场契约无此字段）。

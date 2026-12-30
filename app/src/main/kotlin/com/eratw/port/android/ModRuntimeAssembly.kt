@@ -3,80 +3,80 @@ package com.eratw.port.android
 import com.eratw.port.android.hybrid.RenderSinkBinding
 import com.eratw.port.android.hybrid.ScreenManifestLoader
 import com.eratw.port.android.hybrid.ScreenManifestSource
-import com.eratw.port.core.code.SymbolCatalog
-import com.eratw.port.core.diag.DiagnosticOutcome
-import com.eratw.port.core.diag.RuntimeDiagnostics
-import com.eratw.port.core.entity.EntityKernel
-import com.eratw.port.core.entity.ICharaSlotProjector
-import com.eratw.port.core.entity.IEntityKernel
-import com.eratw.port.core.entity.NativeCharaField
-import com.eratw.port.core.entity.PackageShortIdRegistry
-import com.eratw.port.core.entity.RealCharaSlotProjector
-import com.eratw.port.core.entity.RelationProjectionSynchronizer
-import com.eratw.port.core.entity.VirtualCharaIndexResolver
-import com.eratw.port.core.entity.VirtualCharaNoRegistry
-import com.eratw.port.core.fn.ENTITY_RUNTIME_SLOT
-import com.eratw.port.core.fn.EntityRuntime
-import com.eratw.port.core.fn.NativeMethodRegistry
-import com.eratw.port.core.host.ConsoleSink
-import com.eratw.port.core.host.InputSink
-import com.eratw.port.core.data.csv.GameDataLoader
-import com.eratw.port.core.mod.DEFAULT_MOD_LANGUAGE
-import com.eratw.port.core.mod.DecisionPipeline
-import com.eratw.port.core.mod.DecisionSeed
-import com.eratw.port.core.mod.DurableInteractionHost
-import com.eratw.port.core.mod.FunctionHookWiring
-import com.eratw.port.core.mod.ModEventWiring
-import com.eratw.port.core.mod.ModHandlerBudget
-import com.eratw.port.core.mod.ModHostWiring
-import com.eratw.port.core.mod.ModRenderSink
-import com.eratw.port.core.mod.GameTickDriver
-import com.eratw.port.core.mod.ModAudioWiring
-import com.eratw.port.core.mod.ModContextImpl
-import com.eratw.port.core.mod.ModDx4WriteApplier
-import com.eratw.port.core.mod.ModScopedWriteApplier
-import com.eratw.port.core.mod.ModScopedWriteGate
-import com.eratw.port.core.mod.ModDx4WriteGate
-import com.eratw.port.core.mod.ModRuntimeHost
-import com.eratw.port.core.mod.ModRuntimeState
-import com.eratw.port.core.mod.ModResourceStore
-import com.eratw.port.core.mod.ModStorageStore
-import com.eratw.port.core.mod.loadGlobal
-import com.eratw.port.core.mod.ModTimingLedger
-import com.eratw.port.core.mod.ProcessRuntimeEraCall
-import com.eratw.port.core.mod.StoreCharacterReadApi
-import com.eratw.port.core.mod.TimePhaseKey
-import com.eratw.port.core.mod.TurnPhaseClock
-import com.eratw.port.core.mod.canonicalScopedKey
-import com.eratw.port.core.mod.defForAuthorFace
-import com.eratw.port.core.proc.ProcessRuntime
-import com.eratw.port.core.proc.ProcessRuntimeSceneSignal
-import com.eratw.port.core.proc.SCENE_SIGNAL_RUNTIME_SLOT
-import com.eratw.port.core.save.GlobalSidecarSaveWiring
-import com.eratw.port.core.save.SaveFolderMigration
-import com.eratw.port.core.save.SaveService
-import com.eratw.port.core.save.SidecarSaveBundle
-import com.eratw.port.core.save.SidecarSaveWiring
-import com.eratw.port.core.patch.DeclarationConflictException
-import com.eratw.port.core.patch.DeclarationSnapshot
-import com.eratw.port.core.patch.DeclaredArchetype
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.patch.ManifestFormatException
-import com.eratw.port.core.patch.ManifestLoader
-import com.eratw.port.core.patch.ManifestSource
-import com.eratw.port.core.patch.NamePolicy
-import com.eratw.port.core.vars.ModCsvCapacityLimitException
-import com.eratw.port.core.vars.ModCsvLoadContext
-import com.eratw.port.core.vars.ModCsvPlanLoader
-import com.eratw.port.core.vars.ModCsvValueRestorer
-import com.eratw.port.core.vars.SystemLayout
-import com.eratw.port.core.vars.VarDef
-import com.eratw.port.core.vars.VarType
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.GameTime
-import com.eratw.port.modapi.RuntimeScheduler
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.core.code.SymbolCatalog
+import com.kotera.port.core.diag.DiagnosticOutcome
+import com.kotera.port.core.diag.RuntimeDiagnostics
+import com.kotera.port.core.entity.EntityKernel
+import com.kotera.port.core.entity.ICharaSlotProjector
+import com.kotera.port.core.entity.IEntityKernel
+import com.kotera.port.core.entity.NativeCharaField
+import com.kotera.port.core.entity.PackageShortIdRegistry
+import com.kotera.port.core.entity.RealCharaSlotProjector
+import com.kotera.port.core.entity.RelationProjectionSynchronizer
+import com.kotera.port.core.entity.VirtualCharaIndexResolver
+import com.kotera.port.core.entity.VirtualCharaNoRegistry
+import com.kotera.port.core.fn.ENTITY_RUNTIME_SLOT
+import com.kotera.port.core.fn.EntityRuntime
+import com.kotera.port.core.fn.NativeMethodRegistry
+import com.kotera.port.core.host.ConsoleSink
+import com.kotera.port.core.host.InputSink
+import com.kotera.port.core.data.csv.GameDataLoader
+import com.kotera.port.core.mod.DEFAULT_MOD_LANGUAGE
+import com.kotera.port.core.mod.DecisionPipeline
+import com.kotera.port.core.mod.DecisionSeed
+import com.kotera.port.core.mod.DurableInteractionHost
+import com.kotera.port.core.mod.FunctionHookWiring
+import com.kotera.port.core.mod.ModEventWiring
+import com.kotera.port.core.mod.ModHandlerBudget
+import com.kotera.port.core.mod.ModHostWiring
+import com.kotera.port.core.mod.ModRenderSink
+import com.kotera.port.core.mod.GameTickDriver
+import com.kotera.port.core.mod.ModAudioWiring
+import com.kotera.port.core.mod.ModContextImpl
+import com.kotera.port.core.mod.ModDx4WriteApplier
+import com.kotera.port.core.mod.ModScopedWriteApplier
+import com.kotera.port.core.mod.ModScopedWriteGate
+import com.kotera.port.core.mod.ModDx4WriteGate
+import com.kotera.port.core.mod.ModRuntimeHost
+import com.kotera.port.core.mod.ModRuntimeState
+import com.kotera.port.core.mod.ModResourceStore
+import com.kotera.port.core.mod.ModStorageStore
+import com.kotera.port.core.mod.loadGlobal
+import com.kotera.port.core.mod.ModTimingLedger
+import com.kotera.port.core.mod.ProcessRuntimeEraCall
+import com.kotera.port.core.mod.StoreCharacterReadApi
+import com.kotera.port.core.mod.TimePhaseKey
+import com.kotera.port.core.mod.TurnPhaseClock
+import com.kotera.port.core.mod.canonicalScopedKey
+import com.kotera.port.core.mod.defForAuthorFace
+import com.kotera.port.core.proc.ProcessRuntime
+import com.kotera.port.core.proc.ProcessRuntimeSceneSignal
+import com.kotera.port.core.proc.SCENE_SIGNAL_RUNTIME_SLOT
+import com.kotera.port.core.save.GlobalSidecarSaveWiring
+import com.kotera.port.core.save.SaveFolderMigration
+import com.kotera.port.core.save.SaveService
+import com.kotera.port.core.save.SidecarSaveBundle
+import com.kotera.port.core.save.SidecarSaveWiring
+import com.kotera.port.core.patch.DeclarationConflictException
+import com.kotera.port.core.patch.DeclarationSnapshot
+import com.kotera.port.core.patch.DeclaredArchetype
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.patch.ManifestFormatException
+import com.kotera.port.core.patch.ManifestLoader
+import com.kotera.port.core.patch.ManifestSource
+import com.kotera.port.core.patch.NamePolicy
+import com.kotera.port.core.vars.ModCsvCapacityLimitException
+import com.kotera.port.core.vars.ModCsvLoadContext
+import com.kotera.port.core.vars.ModCsvPlanLoader
+import com.kotera.port.core.vars.ModCsvValueRestorer
+import com.kotera.port.core.vars.SystemLayout
+import com.kotera.port.core.vars.VarDef
+import com.kotera.port.core.vars.VarType
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.GameTime
+import com.kotera.port.modapi.RuntimeScheduler
+import com.kotera.port.platform.storage.ModStore
 import java.io.File
 import java.io.IOException
 /**
@@ -91,8 +91,8 @@ import java.io.IOException
  * 开关由 GameHost 构造参数 `modRuntime` 承载（**构造参数缺省 false = 测试哨兵**，生产值由
  * MainActivity 单路传入 `UiPrefs.modRuntime(this)`，而偏好缺省为 true = 开箱装配），本文件在
  * [attach] 入口先查闸：关 = 一个对象都不建、磁盘都不碰，返回 null——与未接线前逐字节等价。
- * **不做成「探测到异常就静默跳过」**：开态下任一 manifest 坏档（[com.eratw.port.core.patch.ManifestFormatException]）
- * 或声明冲突（[com.eratw.port.core.patch.DeclarationConflictException]）都从 [attach] 原样抛出，
+ * **不做成「探测到异常就静默跳过」**：开态下任一 manifest 坏档（[com.kotera.port.core.patch.ManifestFormatException]）
+ * 或声明冲突（[com.kotera.port.core.patch.DeclarationConflictException]）都从 [attach] 原样抛出，
  * 由 GameHost 装载段的既有 catch 收进失败屏——整包拒绝、不返回半装状态（ManifestLoader 的事务语义）。
  *
  * ## 装载链（开态）
@@ -322,7 +322,7 @@ object ModRuntimeAssembly {
      * 先灌 `knownEventKeys` / `knownFunctionKeys`（链接产物目录），再取 `host.hookPipeline`
      * （耗时账本接线点 = 本函数内唯一首取），最后才 `host.install(...)`。
      * 首取偏早 ⇒ universe 为空集 ⇒ 含 selector 的包按 S9 抛
-     * [com.eratw.port.core.mod.HookDeclarationException]，该异常不在 install 的逐 mod 隔离内
+     * [com.kotera.port.core.mod.HookDeclarationException]，该异常不在 install 的逐 mod 隔离内
      * ⇒ 整局装配中断。精确键声明不消费 universe，所以这条约束在 selector 引入前是隐性的；
      * 回归护栏 = `ModRuntimeAssemblySelectorTest`（真装配端到端）。
      *
@@ -913,7 +913,7 @@ object ModRuntimeAssembly {
      * 引擎内置变量名总集（[ManifestLoader.load] 的撞名拒绝闸）。
      *
      * 来源 = [SystemLayout] 各公开清单并集——它的类头自证是「本层唯一的系统变量总表」，
-     * [com.eratw.port.core.vars.VariableRegistry] 的全部构建趟都从它取名字。
+     * [com.kotera.port.core.vars.VariableRegistry] 的全部构建趟都从它取名字。
      * 本函数每次返回新集合（无缓存、无静态可变全局）。
      */
     internal fun builtinVariableNames(): Set<String> = buildSet {
@@ -1140,7 +1140,7 @@ object ModRuntimeAssembly {
  * - 逐字段语义见 EntityRuntime 接口 KDoc（EntityMethods.kt:36-54）。catalog 注入 =
  *   attach inputs 供给（SUPCAT-W 判据 3，乙形裁定）：HAS_SUPER 判据源是 mod 链装配产物
  *   SymbolCatalog，单源 = ModChainAssembler.assemble 五步链的链接产物——它随
- *   [com.eratw.port.core.mod.ModChainRuntimePlan.catalog] 保留（判据 1：派生处不再弃），
+ *   [com.kotera.port.core.mod.ModChainRuntimePlan.catalog] 保留（判据 1：派生处不再弃），
  *   GameHost 在 attach 调用点传 `plan.catalog`（判据 2），经 [EntitySeamInputs.linkCatalog]
  *   流到 [AttachedEntityRuntime]（注入点零返工）。只共享引用：不复制、不二次装配、
  *   不改写链接语义；W2-SUPCAT 的槽写路对 entityRuntime 退役（[MOD_LINK_CATALOG_SLOT]

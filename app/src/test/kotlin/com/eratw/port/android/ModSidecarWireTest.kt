@@ -1,16 +1,16 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.mod.ModDeclarationAdapter
-import com.eratw.port.core.mod.ModStorageStore
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.save.SaveService
-import com.eratw.port.core.save.SidecarSaveBundle
-import com.eratw.port.core.save.SidecarSaveWiring
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.ArchetypeDecl
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.ModContext
-import com.eratw.port.modapi.ModManifest
+import com.kotera.port.core.mod.ModDeclarationAdapter
+import com.kotera.port.core.mod.ModStorageStore
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.save.SaveService
+import com.kotera.port.core.save.SidecarSaveBundle
+import com.kotera.port.core.save.SidecarSaveWiring
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.ArchetypeDecl
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.ModContext
+import com.kotera.port.modapi.ModManifest
 import java.nio.file.Files
 import java.nio.file.Path
 import org.junit.Assert.assertEquals
@@ -62,7 +62,7 @@ class ModSidecarWireTest {
         ModRuntimeAssembly.attach(
             gameRoot = root.toFile(),
             store = store,
-            nativeRegistry = com.eratw.port.core.fn.NativeMethodRegistry(),
+            nativeRegistry = com.kotera.port.core.fn.NativeMethodRegistry(),
             onVmThread = { true },
             enabled = true,
             logSink = { line -> logs += line },
@@ -76,7 +76,7 @@ class ModSidecarWireTest {
         val session = ModRuntimeAssembly.attach(
             gameRoot = root.toFile(),
             store = store,
-            nativeRegistry = com.eratw.port.core.fn.NativeMethodRegistry(),
+            nativeRegistry = com.kotera.port.core.fn.NativeMethodRegistry(),
             onVmThread = { true },
             enabled = false,
             logSink = { line -> logs += line },
@@ -106,7 +106,7 @@ class ModSidecarWireTest {
         val session = attach(root, store, listOf("mod.a" to MarkerMod()))!!
 
         val wiring = SidecarSaveWiring.of(store)!!
-        val binding = com.eratw.port.core.save.SidecarBinding(11L, 22L, 33)
+        val binding = com.kotera.port.core.save.SidecarBinding(11L, 22L, 33)
         val groups = wiring.port.captureChunks()
         val bytes = wiring.port.captureRt2Bytes(binding, groups.activeChunks, groups.orphanChunks)
 
@@ -131,7 +131,7 @@ class ModSidecarWireTest {
         val store = freshStore()
         val session = attach(root, store)!!
         val wiring = SidecarSaveWiring.of(store)!!
-        val binding = com.eratw.port.core.save.SidecarBinding(11L, 22L, 33)
+        val binding = com.kotera.port.core.save.SidecarBinding(11L, 22L, 33)
         val groups = wiring.port.captureChunks()
         val bytes = wiring.port.captureRt2Bytes(binding, groups.activeChunks, groups.orphanChunks)
 
@@ -140,7 +140,7 @@ class ModSidecarWireTest {
         val otherWiring = SidecarSaveWiring.of(otherStore)!!
         val applied = otherWiring.port.restoreRt2(
             bytes,
-            com.eratw.port.core.save.SidecarBinding(11L, 22L, 34), // saveTextHash 差一位
+            com.kotera.port.core.save.SidecarBinding(11L, 22L, 34), // saveTextHash 差一位
         ).applied
         assertEquals("绑定失配返回 false（不抛、宿主上警告）", false, applied)
         assertTrue(
@@ -159,7 +159,7 @@ class ModSidecarWireTest {
         val store = freshStore()
         val session = attach(root, store)!!
         val wiring = SidecarSaveWiring.of(store)!!
-        val binding = com.eratw.port.core.save.SidecarBinding(0L, 0L, 0)
+        val binding = com.kotera.port.core.save.SidecarBinding(0L, 0L, 0)
         val groups = wiring.port.captureChunks()
         val bytes = wiring.port.captureRt2Bytes(binding, groups.activeChunks, groups.orphanChunks)
         val bundle = SidecarSaveBundle.decode(bytes)

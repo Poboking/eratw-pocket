@@ -23,7 +23,7 @@ import org.junit.Test
  *   [ModDexGate.verdict] 的闸 2，未登记不构成拒绝依据、也不构成放行依据）。
  * - **缺失降级**：资产缺失 / 读失败 ⇒ 查表退化为 Unregistered、不抛（不许把 dex 装载链带死）。
  *
- * 生成器只认一个真源（`himera-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt` 的 `const val VERSION`
+ * 生成器只认一个真源（`himera-api/src/main/kotlin/com/kotera/port/modapi/ModApi.kt` 的 `const val VERSION`
  * 与其对象 KDoc 版本表），脚本里不抄任何版本号 —— 所以本类不需要（也不许）自己维护一份版本清单。
  */
 class ModCompatTableGeneratedTest {
@@ -133,8 +133,8 @@ class ModCompatTableGeneratedTest {
         var dir: File? = File("").absoluteFile
         while (dir != null) {
             val modApi = listOf(
-                File(dir, "himera-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt"),
-                File(dir, "Kotera/himera-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt"),
+                File(dir, "himera-api/src/main/kotlin/com/kotera/port/modapi/ModApi.kt"),
+                File(dir, "Kotera/himera-api/src/main/kotlin/com/kotera/port/modapi/ModApi.kt"),
             )
             if (File(dir, "devtools/gen_abi_compat.py").isFile && modApi.any { it.isFile }) {
                 return dir

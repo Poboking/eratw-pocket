@@ -1,6 +1,6 @@
 package com.eratw.port.platform.audio
 
-import com.eratw.port.core.audio.AudioFocusEvent
+import com.kotera.port.core.audio.AudioFocusEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

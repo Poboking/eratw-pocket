@@ -115,23 +115,23 @@ class ErrorReportVmStackTest {
     fun 采集器反射要读的core字段名仍在原地() {
         // 崩溃路径全靠反射取这三个字段；改名在桌面上不会炸（采集降级成一行说明），
         // 只会让报告永远读不到调用栈 —— 所以把名字钉在这里。
-        val table = com.eratw.port.core.proc.ProcessRuntime::class.java.getDeclaredField("table")
-        assertEquals(com.eratw.port.core.proc.FunctionTable::class.java, table.type)
-        com.eratw.port.core.proc.ProcessRuntime::class.java.getDeclaredField("vm")
-        val vm = com.eratw.port.core.code.VirtualMachine::class.java
+        val table = com.kotera.port.core.proc.ProcessRuntime::class.java.getDeclaredField("table")
+        assertEquals(com.kotera.port.core.proc.FunctionTable::class.java, table.type)
+        com.kotera.port.core.proc.ProcessRuntime::class.java.getDeclaredField("vm")
+        val vm = com.kotera.port.core.code.VirtualMachine::class.java
         assertEquals(IntArray::class.java, vm.getDeclaredField("funcStack").type)
         assertEquals(Int::class.javaPrimitiveType, vm.getDeclaredField("depth").type)
         // 取面用的 public 读口：崩溃线程只许走这条不碰映射页的路。
         assertEquals(
-            com.eratw.port.core.proc.FuncMeta::class.java,
-            com.eratw.port.core.proc.FunctionTable::class.java
+            com.kotera.port.core.proc.FuncMeta::class.java,
+            com.kotera.port.core.proc.FunctionTable::class.java
                 .getMethod("byFunctionIndex", Int::class.javaPrimitiveType)
                 .returnType,
         )
         // 抛点镜像的读口（2026-11-01）：实时帧表空了以后就靠它，改名同样只会在设备上静默降级。
         assertEquals(
             IntArray::class.java,
-            com.eratw.port.core.code.VirtualMachine::class.java
+            com.kotera.port.core.code.VirtualMachine::class.java
                 .getMethod("funcStackAtThrow").returnType,
         )
     }
@@ -157,7 +157,7 @@ class ErrorReportVmStackTest {
         // 上限仍走 ErrorReport.STACK_MAX_LINES —— 报告在堆将尽时生成，这一节的形状不许变宽。
         val mirror = intArrayOf(10, 20, 30)
         val names = mapOf(10 to "OUTER", 20 to "MIDDLE", 30 to "INNER")
-        val lines = VmStack.frameLines(mirror, mirror.size - 1, com.eratw.port.core.diag.ErrorReport.STACK_MAX_LINES, resolver(names))
+        val lines = VmStack.frameLines(mirror, mirror.size - 1, com.kotera.port.core.diag.ErrorReport.STACK_MAX_LINES, resolver(names))
         assertEquals(listOf("#0 INNER", "#1 MIDDLE", "#2 OUTER"), lines)
     }
 }

@@ -1,10 +1,10 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.compile.PatchCompiler
-import com.eratw.port.core.frontend.RenameDictionary
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.core.loader.ProgramLoader
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.core.compile.PatchCompiler
+import com.kotera.port.core.frontend.RenameDictionary
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.core.loader.ProgramLoader
+import com.kotera.port.platform.storage.ModStore
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule

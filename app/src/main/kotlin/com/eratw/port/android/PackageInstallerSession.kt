@@ -14,8 +14,8 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.widget.Toast
-import com.eratw.port.core.update.UpdatePolicy
-import com.eratw.port.core.update.UpdateTelemetry
+import com.kotera.port.core.update.UpdatePolicy
+import com.kotera.port.core.update.UpdateTelemetry
 import java.io.File
 
 /**

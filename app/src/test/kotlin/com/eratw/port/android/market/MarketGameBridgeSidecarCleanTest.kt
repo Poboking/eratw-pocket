@@ -5,9 +5,9 @@ import com.eratw.port.android.ModImportController
 import com.eratw.port.android.ModPackageInventory
 import com.eratw.port.android.ModRuntimeAssembly
 import com.eratw.port.android.ModSettingsStore
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.core.proc.FuncMeta
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.core.proc.FuncMeta
+import com.kotera.port.platform.storage.ModStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -74,8 +74,8 @@ class MarketGameBridgeSidecarCleanTest {
     }
 
     /** 合成 base 基线计数（六个读数自洽即可）。 */
-    private fun miniBaseCounts(): com.eratw.port.core.compile.PatchCompiler.BaseCounts =
-        com.eratw.port.core.compile.PatchCompiler.BaseCounts(
+    private fun miniBaseCounts(): com.kotera.port.core.compile.PatchCompiler.BaseCounts =
+        com.kotera.port.core.compile.PatchCompiler.BaseCounts(
             instructionCount = 4000,
             functionCount = 4,
             statementCount = 100,

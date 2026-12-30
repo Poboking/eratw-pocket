@@ -21,7 +21,7 @@ import kotlin.math.roundToInt
  *   * **入参和读数都是「手指口径」，中间不换手**：[fingerDeltaPx] 是手指的纵向位移
  *     （安卓坐标，向下为正），读数是同号的整行数，**原样**交给
  *     `CanvasConsoleView.scrollRows` 就是「内容跟着手指走」
- *     （那一路 `rows > 0` = [com.eratw.port.render.scroll.Viewport.scrollUp] = 回看更早的行）。
+ *     （那一路 `rows > 0` = [com.kotera.port.render.scroll.Viewport.scrollUp] = 回看更早的行）。
  *     调用方**不要再取负**：一次取负是历史包袱，两次取负叠起来会把整条方向翻反 ——
  *     2026-11-02 把接线从 `GestureDetector.onScroll` 收回裸 MOVE 时，喂进来的量从
  *     `distanceY`（AOSP 算的是 `lastPosY - posY`，与手指位移反号）换成了裸位移，

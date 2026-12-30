@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.compile.PatchCompiler
-import com.eratw.port.core.loader.BootMetadata
+import com.kotera.port.core.compile.PatchCompiler
+import com.kotera.port.core.loader.BootMetadata
 import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
@@ -47,8 +47,8 @@ class ModBatchCompileCacheTest {
     )
 
     private fun derivedOf(tag: String): ModBatchCompileCache.Derived = ModBatchCompileCache.Derived(
-        effective = com.eratw.port.core.config.EffectiveConfig.of(com.eratw.port.core.config.ConfigStore()),
-        symbol = SymbolTableBuild(com.eratw.port.core.stmt.SymbolTable(), emptyList()),
+        effective = com.kotera.port.core.config.EffectiveConfig.of(com.kotera.port.core.config.ConfigStore()),
+        symbol = SymbolTableBuild(com.kotera.port.core.stmt.SymbolTable(), emptyList()),
         rename = mapOf(tag to tag),
         renameWarning = null,
     )

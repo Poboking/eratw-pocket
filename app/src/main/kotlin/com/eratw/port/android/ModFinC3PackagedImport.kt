@@ -2,8 +2,8 @@ package com.eratw.port.android
 
 import com.eratw.port.android.market.MarketContract
 import com.eratw.port.android.market.MarketVerifier
-import com.eratw.port.core.mod.ErbModuleContainer
-import com.eratw.port.core.patch.ManifestCodec
+import com.kotera.port.core.mod.ErbModuleContainer
+import com.kotera.port.core.patch.ManifestCodec
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException

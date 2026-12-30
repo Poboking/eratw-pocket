@@ -1,26 +1,26 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.code.CodeBuilder
-import com.eratw.port.core.code.Opcode
-import com.eratw.port.core.code.Program
-import com.eratw.port.core.fn.NativeMethodRegistry
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.core.mod.ModDeclarationAdapter
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.proc.FuncMeta
-import com.eratw.port.core.proc.GameSession
-import com.eratw.port.core.save.FileSystemOps
-import com.eratw.port.core.save.PackageChunk
-import com.eratw.port.core.save.RootedSaveFileIo
-import com.eratw.port.core.save.SaveConfig
-import com.eratw.port.core.save.SaveDiagnostics
-import com.eratw.port.core.save.SidecarBinding
-import com.eratw.port.core.save.SidecarSaveBundle
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.ArchetypeDecl
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.ModContext
-import com.eratw.port.modapi.ModManifest
+import com.kotera.port.core.code.CodeBuilder
+import com.kotera.port.core.code.Opcode
+import com.kotera.port.core.code.Program
+import com.kotera.port.core.fn.NativeMethodRegistry
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.core.mod.ModDeclarationAdapter
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.proc.FuncMeta
+import com.kotera.port.core.proc.GameSession
+import com.kotera.port.core.save.FileSystemOps
+import com.kotera.port.core.save.PackageChunk
+import com.kotera.port.core.save.RootedSaveFileIo
+import com.kotera.port.core.save.SaveConfig
+import com.kotera.port.core.save.SaveDiagnostics
+import com.kotera.port.core.save.SidecarBinding
+import com.kotera.port.core.save.SidecarSaveBundle
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.ArchetypeDecl
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.ModContext
+import com.kotera.port.modapi.ModManifest
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -118,9 +118,9 @@ class BackwardCompatibilityMatrixE2ETest {
     private fun tail(offset: Int): ByteArray = ByteArray(TAIL_BYTES) { (it + offset).toByte() }
 
     private fun opsOf(store: VariableStore, root: Path): FileSystemOps =
-        FileSystemOps(store, RootedSaveFileIo(root), SaveConfig.ERATW)
+        FileSystemOps(store, RootedSaveFileIo(root), SaveConfig.KOTERA)
 
-    private fun globalSavOf(root: Path): Path = root.resolve(SaveConfig.ERATW.globalPath())
+    private fun globalSavOf(root: Path): Path = root.resolve(SaveConfig.KOTERA.globalPath())
 
     private fun globalRt2Of(root: Path): Path = Path.of(globalSavOf(root).toString() + ".rt2")
 

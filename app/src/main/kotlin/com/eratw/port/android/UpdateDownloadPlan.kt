@@ -1,9 +1,9 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.update.Artifact
-import com.eratw.port.core.update.DataArtifactKind
-import com.eratw.port.core.update.UpdateInfo
-import com.eratw.port.core.update.UpdatePolicy
+import com.kotera.port.core.update.Artifact
+import com.kotera.port.core.update.DataArtifactKind
+import com.kotera.port.core.update.UpdateInfo
+import com.kotera.port.core.update.UpdatePolicy
 import java.security.MessageDigest
 
 /**

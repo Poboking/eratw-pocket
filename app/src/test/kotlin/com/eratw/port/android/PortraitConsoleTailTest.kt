@@ -1,6 +1,6 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.host.LineBufferConsoleSink
+import com.kotera.port.core.host.LineBufferConsoleSink
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

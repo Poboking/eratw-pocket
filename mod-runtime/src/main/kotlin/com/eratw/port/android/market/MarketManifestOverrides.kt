@@ -8,7 +8,7 @@ package com.eratw.port.android.market
  * 而 `MarketVerifierImpl` 的函数数已到 detekt `TooManyFunctions` 阈值边缘——把这块挂在那里
  * 只会让「加一个清单字段就要挪一个方法」变成常态。语义闸也不在这里：声明是否与实际可覆盖集
  * 一致，要等补丁编译出模块函数表才知道，落在导入期
- * [com.eratw.port.core.mod.PatchImportTranscoder]（见 `OverrideInputs.allowList`）。
+ * [com.kotera.port.core.mod.PatchImportTranscoder]（见 `OverrideInputs.allowList`）。
  *
  * 返回 (声明, 问题)：首个问题即拒，两选一永远非空。
  *

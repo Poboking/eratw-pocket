@@ -7,25 +7,25 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.util.LruCache
-import com.eratw.port.core.host.DecodeGate
-import com.eratw.port.core.host.GRAPHICS_SLOT
-import com.eratw.port.core.host.GraphicsBuffer
-import com.eratw.port.core.host.GraphicsPool
-import com.eratw.port.core.host.ImageLoadFailure
-import com.eratw.port.core.host.MemoryBudget
-import com.eratw.port.core.host.MemoryGovernor
-import com.eratw.port.core.host.MemoryTier
-import com.eratw.port.core.host.RuntimeAux
-import com.eratw.port.core.host.SPRITE_SLOT
-import com.eratw.port.core.host.SpritePool
+import com.kotera.port.core.host.DecodeGate
+import com.kotera.port.core.host.GRAPHICS_SLOT
+import com.kotera.port.core.host.GraphicsBuffer
+import com.kotera.port.core.host.GraphicsPool
+import com.kotera.port.core.host.ImageLoadFailure
+import com.kotera.port.core.host.MemoryBudget
+import com.kotera.port.core.host.MemoryGovernor
+import com.kotera.port.core.host.MemoryTier
+import com.kotera.port.core.host.RuntimeAux
+import com.kotera.port.core.host.SPRITE_SLOT
+import com.kotera.port.core.host.SpritePool
 import com.eratw.port.platform.async.assets.SceneImageProvider
-import com.eratw.port.render.adapter.HtmlRunFlatten
-import com.eratw.port.render.sprite.SpriteAnimeClock
-import com.eratw.port.render.sprite.SpriteAnimeTimeline
-import com.eratw.port.render.view.ImageFrame
-import com.eratw.port.render.view.ImageFrameSource
-import com.eratw.port.render.view.Ktx2FrameSource
-import com.eratw.port.render.view.Ktx2Texture
+import com.kotera.port.render.adapter.HtmlRunFlatten
+import com.kotera.port.render.sprite.SpriteAnimeClock
+import com.kotera.port.render.sprite.SpriteAnimeTimeline
+import com.kotera.port.render.view.ImageFrame
+import com.kotera.port.render.view.ImageFrameSource
+import com.kotera.port.render.view.Ktx2FrameSource
+import com.kotera.port.render.view.Ktx2Texture
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 import java.util.concurrent.TimeUnit
@@ -233,7 +233,7 @@ class SpriteBitmapSource(
      * 那条 Long 溢出教训由常数定义方式直接根除（两档之间只做**选取**，仍不做任何运行期除法）。
      *
      * 别误读成「额度跟着堆走」：堆上限只在 [defaultSheetCacheBytes] 里当**档位信号**用
-     * （[com.eratw.port.core.host.MemoryTier] 的第二条线，判的是「这台机是不是大内存机」），
+     * （[com.kotera.port.core.host.MemoryTier] 的第二条线，判的是「这台机是不是大内存机」），
      * 选出来的是那两个常数之一，不是任何除法结果。
      */
     private val sheetBytes: Int = defaultSheetCacheBytes()
@@ -1755,7 +1755,7 @@ class SpriteBitmapSource(
          * 两个常数两份算式就是下一次「账面与实际不一致」的源头）；本模块的单测仍直读那两个
          * internal 常数。
          *
-         * `maxMemoryBytes` 只用来**判档**（[com.eratw.port.core.host.MemoryTier] 的第二条线），
+         * `maxMemoryBytes` 只用来**判档**（[com.kotera.port.core.host.MemoryTier] 的第二条线），
          * 不参与预算算术 —— 本函数仍在两个文档化常数之间做**选取**，不做任何运行期除法。
          * 缺省 = 本进程现取；显式传它只为定向单测在不自控测试 JVM 挡位的前提下复刻两档、
          * 并钉住「本函数确实查了档位」这条接线，生产不传。

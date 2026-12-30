@@ -7,20 +7,20 @@ import android.os.Debug
 import android.os.SystemClock
 import android.util.Log
 import com.eratw.port.android.hybrid.SpriteThumbCacheHolder
-import com.eratw.port.core.host.CBG_SLOT
-import com.eratw.port.core.host.CbgPool
-import com.eratw.port.core.host.GRAPHICS_SLOT
-import com.eratw.port.core.host.GraphicsPool
-import com.eratw.port.core.host.ImageLoadFailure
-import com.eratw.port.core.host.MemoryBudget
-import com.eratw.port.core.host.MemoryGovernor as CoreMemoryGovernor
-import com.eratw.port.core.host.RuntimeAux
-import com.eratw.port.core.host.SPRITE_SLOT
-import com.eratw.port.core.host.SpriteEvictScratch
-import com.eratw.port.core.host.SpritePool
+import com.kotera.port.core.host.CBG_SLOT
+import com.kotera.port.core.host.CbgPool
+import com.kotera.port.core.host.GRAPHICS_SLOT
+import com.kotera.port.core.host.GraphicsPool
+import com.kotera.port.core.host.ImageLoadFailure
+import com.kotera.port.core.host.MemoryBudget
+import com.kotera.port.core.host.MemoryGovernor as CoreMemoryGovernor
+import com.kotera.port.core.host.RuntimeAux
+import com.kotera.port.core.host.SPRITE_SLOT
+import com.kotera.port.core.host.SpriteEvictScratch
+import com.kotera.port.core.host.SpritePool
 import com.eratw.port.platform.image.SpriteBitmapSource
 import com.eratw.port.platform.image.SpriteThumbCache
-import com.eratw.port.render.canvas.CanvasConsoleView
+import com.kotera.port.render.canvas.CanvasConsoleView
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt

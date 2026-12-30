@@ -1,6 +1,6 @@
 package com.eratw.port.platform.update
 
-import com.eratw.port.core.update.UpdateCheckDecision
+import com.kotera.port.core.update.UpdateCheckDecision
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
@@ -132,7 +132,7 @@ class UpdateCheckTransport(
          */
         const val DEFAULT_MAX_BYTES: Int = 4_096
 
-        /** 标识：与 [com.eratw.port.core.update.UpdatePolicy] 的镜像下载链不共用，那条在 app 侧。 */
+        /** 标识：与 [com.kotera.port.core.update.UpdatePolicy] 的镜像下载链不共用，那条在 app 侧。 */
         const val USER_AGENT: String = "eratw-android-port/update-check"
 
         fun isHttpScheme(url: String): Boolean =

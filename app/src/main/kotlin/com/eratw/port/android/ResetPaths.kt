@@ -1,8 +1,8 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.config.ConfigKey
-import com.eratw.port.core.config.ConfigValue
-import com.eratw.port.core.config.SettingsModel
+import com.kotera.port.core.config.ConfigKey
+import com.kotera.port.core.config.ConfigValue
+import com.kotera.port.core.config.SettingsModel
 
 /**
  * 设置页两处重置的**唯一编排** —— 纯 Kotlin、零 Android 依赖，JVM 单测直测。

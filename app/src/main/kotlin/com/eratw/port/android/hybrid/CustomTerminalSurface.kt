@@ -1,10 +1,10 @@
 package com.eratw.port.android.hybrid
 
-import com.eratw.port.render.frame.FragmentId
-import com.eratw.port.render.frame.FragmentKind
-import com.eratw.port.render.frame.FragmentSnapshot
-import com.eratw.port.render.frame.HitPolicy
-import com.eratw.port.render.frame.LayerKind
+import com.kotera.port.render.frame.FragmentId
+import com.kotera.port.render.frame.FragmentKind
+import com.kotera.port.render.frame.FragmentSnapshot
+import com.kotera.port.render.frame.HitPolicy
+import com.kotera.port.render.frame.LayerKind
 
 /** 语料里本屏的函数名（引擎侧归一化为大写键）。 */
 private const val FUNCTION_NAME = "CUSTOM_TERMINAL"

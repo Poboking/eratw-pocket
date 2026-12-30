@@ -87,11 +87,11 @@ class CommandEndWaitWiringTest {
         assertTrue("宿主构造参数缺省开", host.contains("private val commandEndWait: Boolean = true,"))
         assertTrue("传给 GameSession", host.contains("waitAfterCommand = commandEndWait,"))
 
-        val session = moduleSourceOf("core-vm/src/main/kotlin/com/eratw/port/core/proc/GameSession.kt")
+        val session = moduleSourceOf("core-vm/src/main/kotlin/com/kotera/port/core/proc/GameSession.kt")
         assertTrue("会话参数缺省开", session.contains("val waitAfterCommand: Boolean = true,"))
         assertTrue("传给生产宿主", session.contains("waitAfterCommand = waitAfterCommand,"))
 
-        val beginHost = moduleSourceOf("core-vm/src/main/kotlin/com/eratw/port/core/proc/ConsoleBeginHost.kt")
+        val beginHost = moduleSourceOf("core-vm/src/main/kotlin/com/kotera/port/core/proc/ConsoleBeginHost.kt")
         assertTrue("宿主总闸缺省开", beginHost.contains("private val waitAfterCommand: Boolean = true,"))
         val gateLine = "override fun shouldWaitAfterCommand(comCode: Int, result: Long): Boolean = " +
             "waitAfterCommand"

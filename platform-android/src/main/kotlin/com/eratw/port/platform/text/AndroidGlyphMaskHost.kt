@@ -6,11 +6,11 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.Build
-import com.eratw.port.core.host.GlyphMask
-import com.eratw.port.core.host.GlyphMaskHost
-import com.eratw.port.core.host.GlyphRequest
-import com.eratw.port.render.font.BundledFontFamilies
-import com.eratw.port.render.font.BundledFontFamily
+import com.kotera.port.core.host.GlyphMask
+import com.kotera.port.core.host.GlyphMaskHost
+import com.kotera.port.core.host.GlyphRequest
+import com.kotera.port.render.font.BundledFontFamilies
+import com.kotera.port.render.font.BundledFontFamily
 
 /**
  * Android 字形掩码宿主（CONTRACT-M11-E §2「m11e-glyph-platform」路、§4 钉死接口、§5 判据①-⑤）。

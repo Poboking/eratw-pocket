@@ -1,7 +1,7 @@
 /** C 档："%.1f MB/KB".format(Locale.US, …) 固定小数位无 common 等价（locale/舍入/尾零边界），且依赖 HttpsRedirects（java.net，jvmMain）；待格式化与网络端口化。 */
 package com.eratw.port.android.market
 
-import com.eratw.port.platform.net.HttpsRedirects
+import com.kotera.port.platform.net.HttpsRedirects
 
 /**
  * 口上市场/Mod市场（MKM 系列）共享骨架 —— 波次契约 CONTRACT-MKM-W1 §0.5 由组长入册。
@@ -423,7 +423,7 @@ object MarketContract {
     /**
      * 下载重定向跳数上限。
      *
-     * 真源在 [com.eratw.port.platform.net.HttpsRedirects.MAX_HOPS]（更新链与市场取数共用
+     * 真源在 [com.kotera.port.platform.net.HttpsRedirects.MAX_HOPS]（更新链与市场取数共用
      * 同一条跟跳循环）；这里留一个市场域别名，只为既有契约文档与用例的读法不变。
      */
     const val MAX_REDIRECTS = HttpsRedirects.MAX_HOPS

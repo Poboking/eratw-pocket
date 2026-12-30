@@ -3,8 +3,8 @@ package com.eratw.port.android
 import android.content.Context
 import android.os.Looper
 import android.util.Log
-import com.eratw.port.core.update.DataArtifactKind
-import com.eratw.port.core.update.UpdateTelemetry
+import com.kotera.port.core.update.DataArtifactKind
+import com.kotera.port.core.update.UpdateTelemetry
 import java.io.File
 
 /**
@@ -426,7 +426,7 @@ object UpdateTelemetryWiring {
      * 冲刷点：**只能在后台线程调**（主线程禁网，闸在 [telemetrySendPort] 与 [bridgeOf] 两处，
      * 误调只会得到「这批留下次」）。
      *
-     * 它是同步的，最坏 = [com.eratw.port.core.diag.ErrorReportUpload.TIMEOUT_MS] 连接 + 同量读
+     * 它是同步的，最坏 = [com.kotera.port.core.diag.ErrorReportUpload.TIMEOUT_MS] 连接 + 同量读
      * （端点慢的时候十秒级），所以**只能挂在不等它的线程上**：检查线程里那一发排在
      * `mainHandler.post` 之后（单飞闸的释放不因为它延后），装载前那一拍走 [flushPendingAsync]。
      */

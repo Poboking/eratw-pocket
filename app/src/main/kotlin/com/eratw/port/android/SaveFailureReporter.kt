@@ -2,7 +2,7 @@ package com.eratw.port.android
 
 import android.content.Context
 import android.util.Log
-import com.eratw.port.core.save.SaveDiagnostics
+import com.kotera.port.core.save.SaveDiagnostics
 
 /**
  * 「存档失败」的可上报化接线（2026-11-20，可上报化波）。
@@ -11,7 +11,7 @@ import com.eratw.port.core.save.SaveDiagnostics
  *
  * 玩家报的「SAVEDATA命令在存档时发生了意料之外的错误」只是
  * `StatementExecutor` 在 `ops(ctx).saveData(...)` 返回 false 时打的一句屏上文案
- * （`core-vm/src/main/kotlin/com/eratw/port/core/sem/StatementExecutor.kt:1240-1242`）：
+ * （`core-vm/src/main/kotlin/com/kotera/port/core/sem/StatementExecutor.kt:1240-1242`）：
  * 失败不抛异常、不触发任何报告采集，`SaveDiagnostics` 的环形缓冲又只随「下一次别的报告」
  * 才出网。于是 release 包玩家存档失败时，端点一条现场都收不到 —— 这就是要补的盲区。
  *

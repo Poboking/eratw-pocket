@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.mod.DeclaredPermissions
-import com.eratw.port.core.mod.ModPermission
+import com.kotera.port.core.mod.DeclaredPermissions
+import com.kotera.port.core.mod.ModPermission
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals

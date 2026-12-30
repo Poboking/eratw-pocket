@@ -22,7 +22,7 @@ import com.eratw.port.android.UiPrefs
 import com.eratw.port.android.hybrid.HybridOverlaySlot
 import com.eratw.port.android.hybrid.HybridOverlayState
 import com.eratw.port.android.ui.ConsolePane
-import com.eratw.port.render.canvas.CanvasConsoleView
+import com.kotera.port.render.canvas.CanvasConsoleView
 import kotlinx.coroutines.delay
 
 /**

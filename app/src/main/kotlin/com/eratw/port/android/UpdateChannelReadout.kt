@@ -1,6 +1,6 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.update.DataArtifactKind
+import com.kotera.port.core.update.DataArtifactKind
 
 /**
  * 下载进度的**进程内只读读数**（U5 P2-12）：已下 / 总量 / 百分比 / 是否在跑。

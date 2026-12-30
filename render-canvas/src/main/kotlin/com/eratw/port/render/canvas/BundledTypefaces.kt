@@ -1,8 +1,8 @@
-package com.eratw.port.render.canvas
+package com.kotera.port.render.canvas
 
 import android.content.res.AssetManager
 import android.graphics.Typeface
-import com.eratw.port.render.font.BundledFontFamily
+import com.kotera.port.render.font.BundledFontFamily
 
 /**
  * 随包字体族 → [Typeface] 的**进程级**加载口。

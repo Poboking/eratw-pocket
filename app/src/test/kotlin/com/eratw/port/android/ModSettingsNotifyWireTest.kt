@@ -1,15 +1,15 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.fn.NativeMethodRegistry
-import com.eratw.port.core.mod.ModDeclarationAdapter
-import com.eratw.port.core.mod.ModRuntimeHost
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.BoolSettingDecl
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.IntSettingDecl
-import com.eratw.port.modapi.ModContext
-import com.eratw.port.modapi.ModManifest
+import com.kotera.port.core.fn.NativeMethodRegistry
+import com.kotera.port.core.mod.ModDeclarationAdapter
+import com.kotera.port.core.mod.ModRuntimeHost
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.BoolSettingDecl
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.IntSettingDecl
+import com.kotera.port.modapi.ModContext
+import com.kotera.port.modapi.ModManifest
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path

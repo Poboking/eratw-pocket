@@ -1,10 +1,10 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.compile.PatchCompiler
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.proc.FuncMeta
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.core.compile.PatchCompiler
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.proc.FuncMeta
+import com.kotera.port.platform.storage.ModStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -212,7 +212,7 @@ class ModDx3ResourcePackTest {
         // 反向：普通「有 manifest 无 erbm 且非空 provenance」的残留仍被当半成品清掉（原判据不回退）。
         val stale = "kojo-deadbeef"
         File(dir, "$stale.manifest").writeBytes(ManifestCodec.encode(
-            com.eratw.port.core.patch.ModuleDescriptor(packageId = stale, version = "1"),
+            com.kotera.port.core.patch.ModuleDescriptor(packageId = stale, version = "1"),
         ))
         File(dir, "$stale.sources").writeText("GONE.ERB\n")
         ModPackageInventory.gcOrphans(dir, File(tmp, "mods"))

@@ -1,8 +1,8 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.compile.PatchCompiler
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.core.compile.PatchCompiler
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.platform.storage.ModStore
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
@@ -34,7 +34,7 @@ class ModImportBatchD2Test {
         val names = listOf("A_ONE", "A_TWO", "A_SUM", "A_DEF")
         return BootMetadata(
             functions = names.mapIndexed { i, name ->
-                com.eratw.port.core.proc.FuncMeta(
+                com.kotera.port.core.proc.FuncMeta(
                     index = i,
                     key = name,
                     name = name,

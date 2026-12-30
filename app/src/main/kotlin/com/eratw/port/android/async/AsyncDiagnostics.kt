@@ -1,7 +1,7 @@
 package com.eratw.port.android.async
 
-import com.eratw.port.core.async.EngineAsyncRuntime
-import com.eratw.port.core.async.JobHandle
+import com.kotera.port.core.async.EngineAsyncRuntime
+import com.kotera.port.core.async.JobHandle
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 

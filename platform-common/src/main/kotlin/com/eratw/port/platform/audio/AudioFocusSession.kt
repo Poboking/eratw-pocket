@@ -1,6 +1,6 @@
 package com.eratw.port.platform.audio
 
-import com.eratw.port.core.audio.AudioFocusEvent
+import com.kotera.port.core.audio.AudioFocusEvent
 
 /**
  * 平台原始焦点变化 —— `AudioManager.OnAudioFocusChangeListener` 的入参四值。
@@ -125,7 +125,7 @@ interface AudioFocusRequester {
 }
 
 /**
- * 焦点事件的消费端 —— 生产接线是 [com.eratw.port.core.audio.AudioMixer.onFocusEvent]。
+ * 焦点事件的消费端 —— 生产接线是 [com.kotera.port.core.audio.AudioMixer.onFocusEvent]。
  *
  * 返回「本次真正改变传输状态的声道数」，只用于日志与测试；0 = 幂等空转。
  */
@@ -196,7 +196,7 @@ internal fun gainPolicyOnGain(phase: FocusPhase, hostInBackground: Boolean = fal
  *   （HOST_SUSPENDED）时丢弃；前台被永久抢走（DEFEATED）时**重申请**（见下）。
  *
  * 去重规则：[lastEvent] 相同即丢弃。合成事件与平台事件重复时只投递一次；`AudioMixer`
- * 侧还有第二道闸（[com.eratw.port.core.audio.AudioMixer.focusScope]），两道都不依赖调用顺序。
+ * 侧还有第二道闸（[com.kotera.port.core.audio.AudioMixer.focusScope]），两道都不依赖调用顺序。
  *
  * ## 为什么平台永久 LOSS 也要 abandon，却不报废会话
  *
@@ -205,7 +205,7 @@ internal fun gainPolicyOnGain(phase: FocusPhase, hostInBackground: Boolean = fal
  * acquire 覆盖掉旧 `AudioFocusRequest` / listener 的引用，而它们在 `AudioManager` 侧的
  * 登记还在，等于永久泄漏一份申请（B2）。因此在 LOSS 分支投递事件后补一次
  * [requester.abandon]（幂等，且不改任何声道状态 —— 挂在混音器上的声道已由
- * [com.eratw.port.core.audio.AudioFocusScope.PERMANENT] 收尾）。
+ * [com.kotera.port.core.audio.AudioFocusScope.PERMANENT] 收尾）。
  *
  * 但 abandon 只是撤回平台注册，**会话状态机不报废**：阶段停在 [FocusPhase.DEFEATED]，
  * 保留「可重申请」状态。恢复点有两个：
@@ -252,7 +252,7 @@ internal fun gainPolicyOnGain(phase: FocusPhase, hostInBackground: Boolean = fal
  *
  * ## 线程
  *
- * 焦点回调在主 looper 送达，而 [com.eratw.port.core.audio.AudioMixer] 的集合操作是加锁的、
+ * 焦点回调在主 looper 送达，而 [com.kotera.port.core.audio.AudioMixer] 的集合操作是加锁的、
  * `SoundChannel.focusSuspended` 是普通字段 —— 因此本类所有公开方法都 `@Synchronized`，
  * 把「主线程回调」与「VM 线程 PLAYSOUND」串行化到同一把锁上（原版没有这一层，
  * 见 [AudioFocusEvent] 的平台约束说明）。

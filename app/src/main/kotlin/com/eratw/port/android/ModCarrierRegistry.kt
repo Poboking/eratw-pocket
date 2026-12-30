@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.registry.ModRegistry
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.registry.ModRegistry
 import java.io.File
 
 /**

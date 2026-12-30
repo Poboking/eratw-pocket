@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.compat.NativePluginData
-import com.eratw.port.core.policy.NativePluginAssembly
+import com.kotera.port.core.compat.NativePluginData
+import com.kotera.port.core.policy.NativePluginAssembly
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -16,7 +16,7 @@ import org.junit.Test
  *    `:54` 的 9 参变体被 SKIPSTART 包住不编译，ErbLoader.cs:163-166）对齐；
  * 2. [GameHost.wireCorpusNativeMethods] 按装配结果登记适配器，且在装载趟裁决
  *    （prefillSharpLinks）**之前**——三段严格序不动；
- * 3. 设置页插件卡的 id→三语文案键全档齐备（漏映射 = [PluginPolicyCatalog.displayName]
+ * 3. 设置页插件卡的 id→三语文案键全档齐备（漏映射 = [PluginConfigPanels.displayName]
  *    直接炸，本钉先在 JVM 面抓住）；
  * 4. app 的 [PluginPolicyCatalog] 只是清单 + 装配结果的只读视图，不许再造第二份目录。
  *
@@ -36,12 +36,17 @@ class PluginPolicyCatalogTest {
     }
 
     @Test
-    fun `清单与 4_981 语料可达 CALLSHARP 名对齐`() {
+    fun `清单与 261220 插件 18 个原生方法对齐`() {
         assertEquals("清单 id", listOf("ai-chat"), NativePluginData.PLUGINS.map { it.id })
         assertEquals(
-            "AI对话补丁可达名 = 对话调用.erb:35-36 两处（:54 变体不编译）",
-            setOf("ModelSet", "Chat"),
-            NativePluginData.PLUGINS.flatMap { it.nativeMethods }.toSet(),
+            "AI 对话补丁 261220 适配的 18 个原生方法（core 的 AiChatNativeMethods 全量）",
+            listOf(
+                "ModelSet", "Chat", "LastStatus", "LastError",
+                "RegexGet", "Replace", "JsonEncode", "JsonGet", "JsonCount",
+                "HttpHeader", "HttpGet", "HttpStatus", "HttpError", "HttpPostDownload",
+                "AiKeySeal", "AiKeyUnprotect", "AiKeySelfTest", "AiDefaultConfig",
+            ),
+            NativePluginData.PLUGINS.flatMap { it.nativeMethods },
         )
     }
 
@@ -122,7 +127,7 @@ class PluginPolicyCatalogTest {
         for (lang in SettingsLanguage.entries) {
             val copy = PluginPolicyCopy.of(lang)
             NativePluginData.PLUGINS.forEach { plugin ->
-                val name = PluginPolicyCatalog.displayName(plugin.id, copy)
+                val name = PluginConfigPanels.displayName(plugin.id, lang)
                 assertTrue("$lang 档 ${plugin.id} 展示名为空", name.isNotBlank())
                 assertTrue("$lang 档 ${plugin.id} 展示名不得回退裸 id", name != plugin.id)
             }

@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.audio.ChannelDecoder
-import com.eratw.port.core.audio.SoundChannel
+import com.kotera.port.core.audio.ChannelDecoder
+import com.kotera.port.core.audio.SoundChannel
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch

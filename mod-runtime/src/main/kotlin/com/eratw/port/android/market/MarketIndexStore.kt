@@ -1,8 +1,8 @@
 /** 盘上索引镜像读写：读走 FileSystemPort，原子写走 writeBytes(atomic=true)；java.io.File 仅留过渡构造重载。 */
 package com.eratw.port.android.market
 
-import com.eratw.port.core.proc.defaultFileSystemPort
-import com.eratw.port.spi.PortIoException
+import com.kotera.port.core.proc.defaultFileSystemPort
+import com.kotera.port.spi.PortIoException
 
 /**
  * 盘上索引镜像的读写（`<filesDir>/market/index.json`；mkm-pipe 路复用本类）。

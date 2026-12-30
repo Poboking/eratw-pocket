@@ -1,7 +1,7 @@
 package com.eratw.port.platform.config
 
-import com.eratw.port.core.config.ConfigKey
-import com.eratw.port.core.config.SettingsSetResult
+import com.kotera.port.core.config.ConfigKey
+import com.kotera.port.core.config.SettingsSetResult
 import java.io.File
 import java.security.MessageDigest
 import org.junit.Assert.assertArrayEquals

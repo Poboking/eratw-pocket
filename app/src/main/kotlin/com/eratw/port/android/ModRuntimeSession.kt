@@ -1,36 +1,36 @@
 package com.eratw.port.android
 
 import com.eratw.port.android.hybrid.RenderSinkBinding
-import com.eratw.port.core.diag.DiagnosticDomain
-import com.eratw.port.core.diag.DiagnosticOutcome
-import com.eratw.port.core.diag.RuntimeDiagnostics
-import com.eratw.port.core.entity.ICharaSlotProjector
-import com.eratw.port.core.entity.PackageShortIdRegistry
-import com.eratw.port.core.entity.RealCharaSlotProjector
-import com.eratw.port.core.entity.RelationProjectionSynchronizer
-import com.eratw.port.core.entity.VirtualCharaIndexResolver
-import com.eratw.port.core.entity.VirtualCharaNoRegistry
-import com.eratw.port.core.mod.FunctionHookWiring
-import com.eratw.port.core.mod.ModEventWiring
-import com.eratw.port.core.mod.ModSettingsSnapshot
-import com.eratw.port.core.mod.GameTickDriver
-import com.eratw.port.core.mod.ModAudioWiring
-import com.eratw.port.core.mod.MOD_STORAGE_PACKAGE_VERSION_KEY
-import com.eratw.port.core.mod.ModContextImpl
-import com.eratw.port.core.mod.ModRuntimeHost
-import com.eratw.port.core.mod.ModStorageStore
-import com.eratw.port.core.mod.clearDurableInteractions
-import com.eratw.port.core.mod.release
-import com.eratw.port.core.mod.putReservedKey
-import com.eratw.port.core.mod.TimePhaseKey
-import com.eratw.port.core.mod.TurnPhaseClock
-import com.eratw.port.core.save.SaveService
-import com.eratw.port.core.vars.SystemLayout
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.GameTime
-import com.eratw.port.modapi.Registration
-import com.eratw.port.modapi.RuntimeScheduler
+import com.kotera.port.core.diag.DiagnosticDomain
+import com.kotera.port.core.diag.DiagnosticOutcome
+import com.kotera.port.core.diag.RuntimeDiagnostics
+import com.kotera.port.core.entity.ICharaSlotProjector
+import com.kotera.port.core.entity.PackageShortIdRegistry
+import com.kotera.port.core.entity.RealCharaSlotProjector
+import com.kotera.port.core.entity.RelationProjectionSynchronizer
+import com.kotera.port.core.entity.VirtualCharaIndexResolver
+import com.kotera.port.core.entity.VirtualCharaNoRegistry
+import com.kotera.port.core.mod.FunctionHookWiring
+import com.kotera.port.core.mod.ModEventWiring
+import com.kotera.port.core.mod.ModSettingsSnapshot
+import com.kotera.port.core.mod.GameTickDriver
+import com.kotera.port.core.mod.ModAudioWiring
+import com.kotera.port.core.mod.MOD_STORAGE_PACKAGE_VERSION_KEY
+import com.kotera.port.core.mod.ModContextImpl
+import com.kotera.port.core.mod.ModRuntimeHost
+import com.kotera.port.core.mod.ModStorageStore
+import com.kotera.port.core.mod.clearDurableInteractions
+import com.kotera.port.core.mod.release
+import com.kotera.port.core.mod.putReservedKey
+import com.kotera.port.core.mod.TimePhaseKey
+import com.kotera.port.core.mod.TurnPhaseClock
+import com.kotera.port.core.save.SaveService
+import com.kotera.port.core.vars.SystemLayout
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.GameTime
+import com.kotera.port.modapi.Registration
+import com.kotera.port.modapi.RuntimeScheduler
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
@@ -183,7 +183,7 @@ class ModRuntimeSession internal constructor(
 
     /**
      * 逐包当前 manifest 版本（ModDX2-A 版本对账的「当前侧」读数；键 = packageId，值 = 包
-     * `mods/rt2/<pkg>.manifest` 的 version 原文，缺失/坏档 = 空串——与 [com.eratw.port.core.patch.ModuleDescriptor.version]
+     * `mods/rt2/<pkg>.manifest` 的 version 原文，缺失/坏档 = 空串——与 [com.kotera.port.core.patch.ModuleDescriptor.version]
      * 的缺省口径一致，不发明版本排序）。
      *
      * 后期装配而非构造参数：构造签名被 detekt baseline 的 LongParameterList 条目按参数文本
@@ -366,10 +366,10 @@ class ModRuntimeSession internal constructor(
 
     /**
      * COM 派发触发器（FAMILY-READY M4 批次 3）：由 [bindHostSeams] 在 attach 之后建、
-     * 挂进 [com.eratw.port.core.mod.FunctionHookWiring] 的 aux 槽；会话收口按实例同一性
+     * 挂进 [com.kotera.port.core.mod.FunctionHookWiring] 的 aux 槽；会话收口按实例同一性
      * 摘除（与 hook 接线同一条纪律）。缺省 null = 未装配 = 派发路径零接触。
      */
-    internal var comDispatchTrigger: com.eratw.port.core.mod.ComDispatchTrigger? = null
+    internal var comDispatchTrigger: com.kotera.port.core.mod.ComDispatchTrigger? = null
 
     /** 实体里程碑日变节拍（FAMILY-READY M5）：[bindHostSeams] 建；缺省 null = 未装配全旁路。 */
     internal var milestoneWire: MilestoneDayWire? = null
@@ -392,7 +392,7 @@ class ModRuntimeSession internal constructor(
     }
 
     /**
-     * 新开一局的通知（[com.eratw.port.modapi.EraMod.onNewGame]）。
+     * 新开一局的通知（[com.kotera.port.modapi.EraMod.onNewGame]）。
      *
      * 触发点是 BEGIN 状态机的 `stepFirst`（`core-vm/.../proc/BeginFlow.kt`）经
      * `ConsoleBeginHost.onNewGameStartedHook` 回调过来。只在本会话确实装着 mod 时才有意义；
@@ -409,10 +409,10 @@ class ModRuntimeSession internal constructor(
     }
 
     /**
-     * 读档走到末尾的通知（[com.eratw.port.modapi.EraMod.onSaveLoaded]）。
+     * 读档走到末尾的通知（[com.kotera.port.modapi.EraMod.onSaveLoaded]）。
      *
      * 触发点是 `BeginFlow.stepEventLoad`（`EVENTLOAD` 已跑完、`endAutoSave` 之前）。
-     * 隔离与不抛口径在 [com.eratw.port.core.mod.ModRuntimeHost.notifySaveLoaded] 里。
+     * 隔离与不抛口径在 [com.kotera.port.core.mod.ModRuntimeHost.notifySaveLoaded] 里。
      * 末尾追加 ModDX2-A 的包版本对账（[reconcilePackageUpgrades]）：回调序由此保证
      * 「onPackageUpgrade 严格在 onSaveLoaded 之后」（契约判据）。
      */
@@ -427,7 +427,7 @@ class ModRuntimeSession internal constructor(
     }
 
     /**
-     * 设置变更的热通知（[com.eratw.port.modapi.EraMod.onSettingsChanged]，ModDX DX-A2）。
+     * 设置变更的热通知（[com.kotera.port.modapi.EraMod.onSettingsChanged]，ModDX DX-A2）。
      *
      * 触发点是设置页写入成功后投进 [ModSettingsNotifyChannel] 的积压在 VM 线程页边界被
      * `GameHost.onTurnBoundary` drain 到这里（UI 线程只入队，绝不在设置页线程直接调 mod
@@ -477,7 +477,7 @@ class ModRuntimeSession internal constructor(
      * 引擎不引入时段语义），TIME 读数不可用则本拍无 time 相位（fail-open）。旧「空相位是裁定」
      * 用例已按同一裁决改为「Fired 与 Skipped 可分」断言。
      *
-     * 宿主对 [com.eratw.port.modapi.InteractionRunResult.failures] 同款义务在相位/任务报告上
+     * 宿主对 [com.kotera.port.modapi.InteractionRunResult.failures] 同款义务在相位/任务报告上
      * 就地兑现：`hasFailures` 的报告逐条记诊断（JOB / PHASE 域 FAILED）并上日志面——
      * 不静默（P2-1 的消费判据）。交互管线生产触发点现有两条：输入驱动（RT2 P0-LAST，
      * ⑤ `consumeOnBoundary`）与回合级（ModDX-4 M4，⑤′ `runTurnFrame`，witness frame 随拍
@@ -742,7 +742,7 @@ class ModRuntimeSession internal constructor(
          * 每个包，把当前 manifest 版本**无条件**写进 per-package 记账键（[MOD_STORAGE_PACKAGE_VERSION_KEY]）。
          * 已有记账也覆写——新局 = 新时间线，上一局/上一份档的记账不承接到本局，避免「旧记账 + 新结构数据」
          * 在下一张档上被误判成一次升级。不派发任何回调：新局不是「装载既有存档」，没有可迁移的旧数据
-         * （[com.eratw.port.modapi.EraMod.onPackageUpgrade] 的触发时机口径）。
+         * （[com.kotera.port.modapi.EraMod.onPackageUpgrade] 的触发时机口径）。
          *
          * 前置 = [ModStorageStore.isActive]：install 成功的包必激活；读档对账里被拒载的包已退激活
          * （数据整段留下、本会话不启用），跳过不碰——记账键也是「不删数据」纪律的一部分。跳过的包

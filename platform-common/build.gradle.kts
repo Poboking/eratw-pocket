@@ -18,11 +18,11 @@ kotlin {
 
 dependencies {
     // 手势/宏控制器直接复用 render/input 的预填-提交模型（纯 JVM）。
-    implementation("com.eratw.port:render")
+    implementation("com.kotera.port:render")
     // 平台侧实现 core 的音频/图像/存档/更新接口；方向单向，core-vm 不认识本模块。
-    implementation("com.eratw.port:core-vm")
+    implementation("com.kotera.port:core-vm")
     // ASYNC-C2：平台侧实现 core-async 资源四端口（AssetSource/Decoder/Staging/MountPort）。
-    implementation("com.eratw.port:core-async")
+    implementation("com.kotera.port:core-async")
     // 素材包解包：官方 BGM 资源包以 .7z（LZMA2 solid）分发，JDK 的 ZipFile 读不了；
     // commons-compress 是纯 JVM 实现，xz 供 LZMA2 解码，两者都不碰 Android API。
     implementation(libs.commons.compress)

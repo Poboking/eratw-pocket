@@ -6,12 +6,12 @@ import android.graphics.BitmapRegionDecoder
 import android.graphics.Rect
 import android.util.Log
 import android.util.LruCache
-import com.eratw.port.core.host.ImageDecoderHost
-import com.eratw.port.core.host.ResourceFileHost
-import com.eratw.port.core.host.isSafeResourceRelativePath
-import com.eratw.port.core.mod.resolveSafePackageAsset
-import com.eratw.port.core.image.PngImage
-import com.eratw.port.render.memory.PixelPreflight
+import com.kotera.port.core.host.ImageDecoderHost
+import com.kotera.port.core.host.ResourceFileHost
+import com.kotera.port.core.host.isSafeResourceRelativePath
+import com.kotera.port.core.mod.resolveSafePackageAsset
+import com.kotera.port.core.image.PngImage
+import com.kotera.port.render.memory.PixelPreflight
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 

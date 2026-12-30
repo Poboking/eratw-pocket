@@ -1,7 +1,7 @@
 package com.eratw.port.platform.update
 
-import com.eratw.port.core.update.UpdateCheckDecision
-import com.eratw.port.core.update.UpdateCheckHost
+import com.kotera.port.core.update.UpdateCheckDecision
+import com.kotera.port.core.update.UpdateCheckHost
 
 /**
  * 问玩家那一步的宿主缝（`UPDATECHECK` 专用）。

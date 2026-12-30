@@ -1,6 +1,6 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.patch.ModuleDescriptor
+import com.kotera.port.core.patch.ModuleDescriptor
 import com.eratw.port.modhost.ModHostLog
 import java.io.IOException
 import java.security.MessageDigest
@@ -59,7 +59,7 @@ internal fun packagedSha256Hex(bytes: ByteArray): String =
  */
 internal class PackagedValidatedIdentity(
     val descriptor: ModuleDescriptor,
-    val module: com.eratw.port.core.mod.ErbModuleContainer.ErbModule,
+    val module: com.kotera.port.core.mod.ErbModuleContainer.ErbModule,
 ) {
     val packageId: String get() = descriptor.packageId
 }

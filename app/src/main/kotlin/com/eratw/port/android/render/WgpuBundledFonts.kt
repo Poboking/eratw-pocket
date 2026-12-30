@@ -3,7 +3,7 @@ package com.eratw.port.android.render
 import android.content.Context
 import android.content.res.AssetManager
 import android.util.Log
-import com.eratw.port.render.wgpu.WgpuRenderer
+import com.kotera.port.render.wgpu.WgpuRenderer
 import java.io.IOException
 
 /**
@@ -44,7 +44,7 @@ object WgpuBundledFonts {
     internal const val MIN_PLAUSIBLE_BYTES: Int = 64 * 1024
 
     /**
-     * 登记表（顺序即注册顺序，与旧渲染层 [com.eratw.port.render.font.BundledFontFamilies] 九族对齐）：
+     * 登记表（顺序即注册顺序，与旧渲染层 [com.kotera.port.render.font.BundledFontFamilies] 九族对齐）：
      * `Sarasa Mono SC` 在首位是因为 Rust 把第一个成功注册的族当 `default_font`，旧渲染层缺省族也是
      * Sarasa；`Unifont` 紧随其后，让 cosmic-text 缺字回退先落到全码位兜底再问其它展示族，
      * 等价于旧 `GlyphFallback.chainFor` 的「请求族 → Sarasa → Unifont」。

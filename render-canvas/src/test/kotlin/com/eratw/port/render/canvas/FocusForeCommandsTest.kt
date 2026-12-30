@@ -1,8 +1,8 @@
-package com.eratw.port.render.canvas
+package com.kotera.port.render.canvas
 
-import com.eratw.port.render.HitTarget
-import com.eratw.port.render.RunKind
-import com.eratw.port.render.displaylist.DrawCmd
+import com.kotera.port.render.HitTarget
+import com.kotera.port.render.RunKind
+import com.kotera.port.render.displaylist.DrawCmd
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame

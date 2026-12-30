@@ -1,8 +1,8 @@
 package com.eratw.port.buildlogic
 
-import com.eratw.port.freshness.FreshExpectation
-import com.eratw.port.freshness.FreshJudgment
-import com.eratw.port.freshness.judge
+import com.kotera.port.freshness.FreshExpectation
+import com.kotera.port.freshness.FreshJudgment
+import com.kotera.port.freshness.judge
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -24,7 +24,7 @@ const val ERATW_MANIFEST_FORMAT = 2
  * 当前 erbcc 版本的单源 = `Version.kt` 的 `const val VERSION`。
  *
  * 为什么读源码而不是复用某个常量：buildSrc（与 app 的 buildscript classpath）上没有
- * core-vm 的编译产物（配置期也拿不到 `com.eratw.port.core.Version` 这个对象），
+ * core-vm 的编译产物（配置期也拿不到 `com.kotera.port.core.Version` 这个对象），
  * 而再手写一遍版本串必然漂移。这个文件是 `Version` 的唯一落点
  * （`Version.NAME` 在下一行，正则只认 `VERSION`）。
  *
@@ -32,9 +32,9 @@ const val ERATW_MANIFEST_FORMAT = 2
  * `ErbcCompilerDigest`、Rust `types.rs` 同源）。
  */
 private val VERSION_CANDIDATES: List<String> = listOf(
-    "core-vm/src/commonMain/kotlin/com/eratw/port/core/Version.kt",
-    "core-vm/src/jvmMain/kotlin/com/eratw/port/core/Version.kt",
-    "core-vm/src/main/kotlin/com/eratw/port/core/Version.kt",
+    "core-vm/src/commonMain/kotlin/com/kotera/port/core/Version.kt",
+    "core-vm/src/jvmMain/kotlin/com/kotera/port/core/Version.kt",
+    "core-vm/src/main/kotlin/com/kotera/port/core/Version.kt",
 )
 
 fun expectedErbccVersion(repoRoot: File): String {
@@ -167,7 +167,7 @@ fun compilerDigestOf(repoRoot: File): Pair<String, Int> {
  * 2. **翻译结论**：kernel 的 [FreshJudgment] → GradleException（hard）/ warn（soft），
  *    reject 文案 = [ERBC_FRESHNESS_REJECT_PREFIX] + 首条 detail（判据面，一字不许漂；
  *    mirror 套件以该等式钉死）；
- * 3. **分流告警**：note 按 [com.eratw.port.freshness.FreshNote.lifecycle] 分流
+ * 3. **分流告警**：note 按 [com.kotera.port.freshness.FreshNote.lifecycle] 分流
  *    lifecycle（补丁留痕放行）/ warn（旧格式、语料根缺席），统一带 stageGameAssets 前缀。
  *
  * 五重验判据本身（version/build-mode/manifest-format、compiler-digest、corpus-patches-digest、

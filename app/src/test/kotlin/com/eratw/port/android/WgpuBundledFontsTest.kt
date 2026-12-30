@@ -1,9 +1,9 @@
 package com.eratw.port.android
 
 import com.eratw.port.android.render.WgpuBundledFonts
-import com.eratw.port.render.wgpu.WgpuNativePort
-import com.eratw.port.render.wgpu.WgpuRenderer
-import com.eratw.port.render.wgpu.WgpuSurface
+import com.kotera.port.render.wgpu.WgpuNativePort
+import com.kotera.port.render.wgpu.WgpuRenderer
+import com.kotera.port.render.wgpu.WgpuSurface
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

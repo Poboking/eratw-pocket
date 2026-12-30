@@ -16,7 +16,7 @@ import com.eratw.port.platform.image.SpriteThumbCache
  *   谁安装、谁关停、换主时旧实例怎么办，是**壳层装配职责**（会话生命周期归 GameHost）。
  *   本对象只做「谁装的谁摘」这一件事，不含任何解码 / 绘制 / 预算逻辑。
  * - **为什么懒建**：约 16 MiB 预算与一个后台解码线程只在玩家真的遇到声明式图片槽
- *   （[com.eratw.port.render.api.RenderNode.ImageSlot]）时才值得付；混合界面关、本局没人画图时
+ *   （[com.kotera.port.render.api.RenderNode.ImageSlot]）时才值得付；混合界面关、本局没人画图时
  *   一块内存与一条线程都不该起。所以 [install] 只登记工厂，[currentOrCreate] 才建，
  *   [currentOrNull] 永远只读（MemoryGovernor 的 trim / 账面读数用它，绝不在内存压力路径上
  *   顺手创建一个缓存 —— 那会在最缺内存的时刻再要 16 MiB）。

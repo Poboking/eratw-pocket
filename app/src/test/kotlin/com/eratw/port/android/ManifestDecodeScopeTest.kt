@@ -1,10 +1,10 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.fn.NativeMethodRegistry
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.patch.ManifestFormatException
-import com.eratw.port.core.patch.ModuleDescriptor
-import com.eratw.port.core.vars.VariableStore
+import com.kotera.port.core.fn.NativeMethodRegistry
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.patch.ManifestFormatException
+import com.kotera.port.core.patch.ModuleDescriptor
+import com.kotera.port.core.vars.VariableStore
 import java.nio.file.Files
 import java.nio.file.Path
 import org.junit.Assert.assertArrayEquals

@@ -1,29 +1,29 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.code.CodeBuilder
-import com.eratw.port.core.code.Opcode
-import com.eratw.port.core.code.Program
-import com.eratw.port.core.fn.NativeMethodRegistry
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.core.mod.DecisionStateCodec
-import com.eratw.port.core.mod.ModDeclarationAdapter
-import com.eratw.port.core.mod.ModRandomApi
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.proc.FuncMeta
-import com.eratw.port.core.proc.GameSession
-import com.eratw.port.core.save.FileSystemOps
-import com.eratw.port.core.save.GlobalSidecarSaveWiring
-import com.eratw.port.core.save.RootedSaveFileIo
-import com.eratw.port.core.save.SaveConfig
-import com.eratw.port.core.save.SidecarBinding
-import com.eratw.port.core.save.SidecarSaveBundle
-import com.eratw.port.core.save.SidecarSaveWiring
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.ArchetypeDecl
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.ModContext
-import com.eratw.port.modapi.ModManifest
-import com.eratw.port.modapi.RandomApi
+import com.kotera.port.core.code.CodeBuilder
+import com.kotera.port.core.code.Opcode
+import com.kotera.port.core.code.Program
+import com.kotera.port.core.fn.NativeMethodRegistry
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.core.mod.DecisionStateCodec
+import com.kotera.port.core.mod.ModDeclarationAdapter
+import com.kotera.port.core.mod.ModRandomApi
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.proc.FuncMeta
+import com.kotera.port.core.proc.GameSession
+import com.kotera.port.core.save.FileSystemOps
+import com.kotera.port.core.save.GlobalSidecarSaveWiring
+import com.kotera.port.core.save.RootedSaveFileIo
+import com.kotera.port.core.save.SaveConfig
+import com.kotera.port.core.save.SidecarBinding
+import com.kotera.port.core.save.SidecarSaveBundle
+import com.kotera.port.core.save.SidecarSaveWiring
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.ArchetypeDecl
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.ModContext
+import com.kotera.port.modapi.ModManifest
+import com.kotera.port.modapi.RandomApi
 import java.nio.file.Files
 import java.nio.file.Path
 import org.junit.Assert.assertEquals
@@ -40,7 +40,7 @@ import org.junit.Test
  * 硬闸口径（全部走生产缝，不自造引擎/存档实现）：
  * 1. store 取自 `GameSession.store`（生产 `GameHost` 也是拿 `fresh.store` 去 attach）；
  * 2. 装配走 `ModRuntimeAssembly.attach`（生产构造点，缺省 `newHost` / 缺省决策管线）；
- * 3. 存档走 `FileSystemOps.saveGlobal/loadGlobal` + `SaveConfig.ERATW` 真落盘
+ * 3. 存档走 `FileSystemOps.saveGlobal/loadGlobal` + `SaveConfig.KOTERA` 真落盘
  *    （`sav/global.sav` + 配对 `sav/global.sav.rt2`），不手搓 bundle（旧档兼容用例例外，
  *    它要做的正是「按增补前字节形状重写侧车」）；
  * 4. 决策种子从生产管线读：`session.decisionState!!.pipeline.snapshotState().decisionSeed`；
@@ -137,9 +137,9 @@ class ModGlobalSeedRoundTripE2ETest {
 
     /** eratw 实机二进制存档口径的生产消费点（全局与槽档同一 `FileSystemOps`）。 */
     private fun opsOf(store: VariableStore, root: Path): FileSystemOps =
-        FileSystemOps(store, RootedSaveFileIo(root), SaveConfig.ERATW)
+        FileSystemOps(store, RootedSaveFileIo(root), SaveConfig.KOTERA)
 
-    private fun globalSavOf(root: Path): Path = root.resolve(SaveConfig.ERATW.globalPath())
+    private fun globalSavOf(root: Path): Path = root.resolve(SaveConfig.KOTERA.globalPath())
 
     private fun globalRt2Of(root: Path): Path = Path.of(globalSavOf(root).toString() + ".rt2")
 
@@ -396,7 +396,7 @@ class ModGlobalSeedRoundTripE2ETest {
         val drawnA = draws(rngOf(attachedA, "mod.a"), REPLAY_DRAWS)
         val opsA = opsOf(sessionA.store, root)
         assertTrue("真槽档存档必须成功", opsA.saveData(SLOT_NO, SAVE_TEXT))
-        val savRelative = SaveConfig.ERATW.normalPath(SLOT_NO)
+        val savRelative = SaveConfig.KOTERA.normalPath(SLOT_NO)
         val rt2Path = root.resolve("$savRelative.rt2")
         assertTrue("槽档侧车必须真落盘：$rt2Path", Files.isRegularFile(rt2Path))
         val slotSegments = SidecarSaveBundle.decode(Files.readAllBytes(rt2Path))

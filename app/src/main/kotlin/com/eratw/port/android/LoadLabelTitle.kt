@@ -1,9 +1,9 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.config.ConfigKey
-import com.eratw.port.core.config.ConfigStore
-import com.eratw.port.core.config.EffectiveConfig
-import com.eratw.port.core.config.EmueraConfigParser
+import com.kotera.port.core.config.ConfigKey
+import com.kotera.port.core.config.ConfigStore
+import com.kotera.port.core.config.EffectiveConfig
+import com.kotera.port.core.config.EmueraConfigParser
 import java.io.File
 
 /**

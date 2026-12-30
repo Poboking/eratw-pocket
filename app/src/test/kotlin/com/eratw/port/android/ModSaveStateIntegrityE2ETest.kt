@@ -1,55 +1,55 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.code.CodeBuilder
-import com.eratw.port.core.code.Opcode
-import com.eratw.port.core.code.Program
-import com.eratw.port.core.code.SlotAddr
-import com.eratw.port.core.entity.EntityIdCodec
-import com.eratw.port.core.entity.PackageShortIdRegistry
-import com.eratw.port.core.fn.NativeMethodRegistry
-import com.eratw.port.core.host.ConsoleSink
-import com.eratw.port.core.host.InputOutcome
-import com.eratw.port.core.host.InputRequest
-import com.eratw.port.core.host.InputSink
-import com.eratw.port.core.host.NoopConsoleSink
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.core.mod.FunctionHookWiring
-import com.eratw.port.core.mod.JobState
-import com.eratw.port.core.mod.ModContextImpl
-import com.eratw.port.core.mod.ModDeclarationAdapter
-import com.eratw.port.core.mod.putReservedKey
-import com.eratw.port.core.mod.registeredFacesOf
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.proc.FuncMeta
-import com.eratw.port.core.proc.GameSession
-import com.eratw.port.core.proc.ProcessRuntime
-import com.eratw.port.core.save.FileSystemOps
-import com.eratw.port.core.save.RootedSaveFileIo
-import com.eratw.port.core.save.SaveConfig
-import com.eratw.port.core.stmt.FunctionCode
-import com.eratw.port.core.stmt.InstructionStmt
-import com.eratw.port.core.stmt.SpInputsArgument
-import com.eratw.port.core.stmt.VoidArgument
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.ArchetypeDecl
-import com.eratw.port.modapi.DurableStory
-import com.eratw.port.modapi.EntityId
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.EventBucket
-import com.eratw.port.modapi.EventResult
-import com.eratw.port.modapi.HookDecl
-import com.eratw.port.modapi.HookPhase
-import com.eratw.port.modapi.HookResult
-import com.eratw.port.modapi.InteractionContext
-import com.eratw.port.modapi.InteractionHookDecl
-import com.eratw.port.modapi.InteractionPhase
-import com.eratw.port.modapi.InteractionResult
-import com.eratw.port.modapi.JobDecl
-import com.eratw.port.modapi.JobTemplateDecl
-import com.eratw.port.modapi.ModContext
-import com.eratw.port.modapi.ModManifest
-import com.eratw.port.modapi.ModValue
-import com.eratw.port.modapi.durableStory
+import com.kotera.port.core.code.CodeBuilder
+import com.kotera.port.core.code.Opcode
+import com.kotera.port.core.code.Program
+import com.kotera.port.core.code.SlotAddr
+import com.kotera.port.core.entity.EntityIdCodec
+import com.kotera.port.core.entity.PackageShortIdRegistry
+import com.kotera.port.core.fn.NativeMethodRegistry
+import com.kotera.port.core.host.ConsoleSink
+import com.kotera.port.core.host.InputOutcome
+import com.kotera.port.core.host.InputRequest
+import com.kotera.port.core.host.InputSink
+import com.kotera.port.core.host.NoopConsoleSink
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.core.mod.FunctionHookWiring
+import com.kotera.port.core.mod.JobState
+import com.kotera.port.core.mod.ModContextImpl
+import com.kotera.port.core.mod.ModDeclarationAdapter
+import com.kotera.port.core.mod.putReservedKey
+import com.kotera.port.core.mod.registeredFacesOf
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.proc.FuncMeta
+import com.kotera.port.core.proc.GameSession
+import com.kotera.port.core.proc.ProcessRuntime
+import com.kotera.port.core.save.FileSystemOps
+import com.kotera.port.core.save.RootedSaveFileIo
+import com.kotera.port.core.save.SaveConfig
+import com.kotera.port.core.stmt.FunctionCode
+import com.kotera.port.core.stmt.InstructionStmt
+import com.kotera.port.core.stmt.SpInputsArgument
+import com.kotera.port.core.stmt.VoidArgument
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.ArchetypeDecl
+import com.kotera.port.modapi.DurableStory
+import com.kotera.port.modapi.EntityId
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.EventBucket
+import com.kotera.port.modapi.EventResult
+import com.kotera.port.modapi.HookDecl
+import com.kotera.port.modapi.HookPhase
+import com.kotera.port.modapi.HookResult
+import com.kotera.port.modapi.InteractionContext
+import com.kotera.port.modapi.InteractionHookDecl
+import com.kotera.port.modapi.InteractionPhase
+import com.kotera.port.modapi.InteractionResult
+import com.kotera.port.modapi.JobDecl
+import com.kotera.port.modapi.JobTemplateDecl
+import com.kotera.port.modapi.ModContext
+import com.kotera.port.modapi.ModManifest
+import com.kotera.port.modapi.ModValue
+import com.kotera.port.modapi.durableStory
 import java.nio.file.Files
 import java.nio.file.Path
 import org.junit.Assert.assertEquals
@@ -73,7 +73,7 @@ import org.junit.Assert.assertThrows
  * 硬闸口径（全部走生产缝，不自造引擎/存档实现）：
  * 1. store 取自 `GameSession.store`（生产 `GameHost` 同款构造口径）；
  * 2. 装配走 `ModRuntimeAssembly.attach` 缺省宿主（开态真会话）；
- * 3. 存档走 `FileSystemOps.saveData` / `loadData` + `SaveConfig.ERATW` 真落盘（`sav/save01.sav`
+ * 3. 存档走 `FileSystemOps.saveData` / `loadData` + `SaveConfig.KOTERA` 真落盘（`sav/save01.sav`
  *    与 `sav/save01.sav.rt2`），不直打 `SidecarSaveWiring` 端口、不手搓 bundle；
  * 4. 注册面计数读 `registeredFacesOf`；真派发三条各自走生产漏斗：
  *    events = `ProcessRuntime.executeEvent`（`executeEvent` 四桶派发，ProcessRuntime.kt:4309-4334）、
@@ -235,11 +235,11 @@ class ModSaveStateIntegrityE2ETest {
 
     /** eratw 实机二进制槽档口径的生产消费点（真落盘 `.sav` + `.sav.rt2`）。 */
     private fun slotOps(store: VariableStore, root: Path): FileSystemOps =
-        FileSystemOps(store, RootedSaveFileIo(root), SaveConfig.ERATW)
+        FileSystemOps(store, RootedSaveFileIo(root), SaveConfig.KOTERA)
 
     private fun saveSlot(store: VariableStore, root: Path) {
         assertTrue("存档必须成功（真落盘 sav/ + .sav.rt2）", slotOps(store, root).saveData(SLOT_NO, SAVE_TEXT))
-        val sav = root.resolve(SaveConfig.ERATW.normalPath(SLOT_NO))
+        val sav = root.resolve(SaveConfig.KOTERA.normalPath(SLOT_NO))
         assertTrue("槽档主文件必须在盘上：$sav", Files.isRegularFile(sav))
         assertTrue("配对侧车必须在盘上：$sav.rt2", Files.isRegularFile(root.resolve("$sav.rt2")))
     }
@@ -272,7 +272,7 @@ class ModSaveStateIntegrityE2ETest {
     }
 
     private fun copySlot(source: Path, target: Path) {
-        val relative = SaveConfig.ERATW.normalPath(SLOT_NO)
+        val relative = SaveConfig.KOTERA.normalPath(SLOT_NO)
         val destination = target.resolve(relative)
         Files.createDirectories(destination.parent)
         Files.copy(source.resolve(relative), destination)

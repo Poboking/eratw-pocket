@@ -1,10 +1,10 @@
-package com.eratw.port.render.canvas
+package com.kotera.port.render.canvas
 
-import com.eratw.port.render.RunKind
-import com.eratw.port.render.displaylist.DrawCmd
-import com.eratw.port.render.displaylist.InlineGraphic
-import com.eratw.port.render.view.RowLayout
-import com.eratw.port.render.view.ShapePositionShift
+import com.kotera.port.render.RunKind
+import com.kotera.port.render.displaylist.DrawCmd
+import com.kotera.port.render.displaylist.InlineGraphic
+import com.kotera.port.render.view.RowLayout
+import com.kotera.port.render.view.ShapePositionShift
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -50,9 +50,9 @@ class MappingColorScanTest {
 
     /** 帧：dest 尺寸不给（width/height 走 srcW/srcH 兜底），srcX/srcY 当基图子矩形左上角。 */
     private fun frame(tag: String, w: Int, h: Int, srcX: Int = 0, srcY: Int = 0) =
-        com.eratw.port.render.view.ImageFrame(handle = tag, srcX = srcX, srcY = srcY, srcW = w, srcH = h)
+        com.kotera.port.render.view.ImageFrame(handle = tag, srcX = srcX, srcY = srcY, srcW = w, srcH = h)
 
-    private fun sourceOf(vararg frames: Pair<String, com.eratw.port.render.view.ImageFrame?>) =
+    private fun sourceOf(vararg frames: Pair<String, com.kotera.port.render.view.ImageFrame?>) =
         frames.toMap().let { table -> { resource: String -> table[resource] } }
 
     // ------------------------------------------------------------------

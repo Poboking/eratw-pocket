@@ -28,8 +28,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.eratw.port.android.NativeUiCopy
 import com.eratw.port.android.UiPrefs
-import com.eratw.port.core.host.NativeUiRequest
-import com.eratw.port.core.host.NativeUiResult
+import com.kotera.port.core.host.NativeUiRequest
+import com.kotera.port.core.host.NativeUiResult
 
 /**
  * 一块原生屏的「按钮语义」。

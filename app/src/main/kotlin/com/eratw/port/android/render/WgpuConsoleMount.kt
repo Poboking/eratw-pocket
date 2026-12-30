@@ -5,11 +5,11 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import com.eratw.port.render.canvas.CanvasConsoleView
-import com.eratw.port.render.ir.FrameIrSink
-import com.eratw.port.render.ir.FrameSnapshot
-import com.eratw.port.render.wgpu.WgpuFrameSink
-import com.eratw.port.render.wgpu.WgpuRenderer
+import com.kotera.port.render.canvas.CanvasConsoleView
+import com.kotera.port.render.ir.FrameIrSink
+import com.kotera.port.render.ir.FrameSnapshot
+import com.kotera.port.render.wgpu.WgpuFrameSink
+import com.kotera.port.render.wgpu.WgpuRenderer
 
 /**
  * 把 wgpu 后端**挂**到现成控制台上的唯一装配口（宿主只调 [mount]/[unmount] 两下）。

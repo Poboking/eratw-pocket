@@ -8,12 +8,12 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.eratw.port.android.ui.EratwInk
 import com.eratw.port.android.ui.design.ShellType
-import com.eratw.port.core.host.LineBufferConsoleSink
-import com.eratw.port.core.proc.GameSession
-import com.eratw.port.core.snapshot.RuntimeSnapshot
-import com.eratw.port.core.snapshot.RuntimeSnapshotAutoDump
-import com.eratw.port.core.snapshot.RuntimeSnapshotSections
-import com.eratw.port.core.vars.VariableStore
+import com.kotera.port.core.host.LineBufferConsoleSink
+import com.kotera.port.core.proc.GameSession
+import com.kotera.port.core.snapshot.RuntimeSnapshot
+import com.kotera.port.core.snapshot.RuntimeSnapshotAutoDump
+import com.kotera.port.core.snapshot.RuntimeSnapshotSections
+import com.kotera.port.core.vars.VariableStore
 import com.eratw.port.platform.storage.GameStorage
 import java.io.File
 import java.io.FileOutputStream
@@ -362,7 +362,7 @@ internal object CrashForensics {
      * 崩溃摘要：异常类型 + 时刻 + 线程名 + 资源取证行 + 报告文件名。
      *
      * 资源/引擎取证**复用既有数据面**（[GameHost.resourceCensusReportLine]：装载时由
-     * [com.eratw.port.core.host.ResourceContents.censusLine] 折好的一行，读侧只读一个
+     * [com.kotera.port.core.host.ResourceContents.censusLine] 折好的一行，读侧只读一个
      * `@Volatile` 标量）：这里不新造任何采集面，宿主没建好或已关时取到 null ⇒ 屏上写
      * 「取证不可用」。整个取值 runCatching：崩溃线程上再分配失败就是「摘要也没了」。
      */

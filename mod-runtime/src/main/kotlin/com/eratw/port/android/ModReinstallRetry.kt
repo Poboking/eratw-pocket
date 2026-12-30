@@ -6,7 +6,7 @@ package com.eratw.port.android
  *
  * ## 为什么需要这条队列
  *
- * 「回滚态替换重装」的能力住在会话侧：判据是 [com.eratw.port.core.mod.ModRuntimeHost]
+ * 「回滚态替换重装」的能力住在会话侧：判据是 [com.kotera.port.core.mod.ModRuntimeHost]
  * 的 `entries[packageId].failure != null && !enabled && !shutDown`（重装槽由
  * `core-vm/.../mod/ModHostReinstall.kt` 的 `openReinstallSlot` 开），而唯一的会话引用
  * 是 [GameHost] 的私有 `modRuntimeSession`，且 `install` 必须在 VM 线程的页边界跑。

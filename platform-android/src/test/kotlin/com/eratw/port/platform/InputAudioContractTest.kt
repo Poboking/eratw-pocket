@@ -1,7 +1,7 @@
 package com.eratw.port.platform
 
-import com.eratw.port.core.audio.AudioFocusEvent
-import com.eratw.port.core.host.InputRequest
+import com.kotera.port.core.audio.AudioFocusEvent
+import com.kotera.port.core.host.InputRequest
 import com.eratw.port.platform.audio.AudioFocusChange
 import com.eratw.port.platform.audio.AudioFocusMapping
 import com.eratw.port.platform.audio.AudioFocusRaw
@@ -11,10 +11,10 @@ import com.eratw.port.platform.audio.AudioFocusTarget
 import com.eratw.port.platform.input.InputBarState
 import com.eratw.port.platform.input.KeyMacroController
 import com.eratw.port.platform.input.TouchGestureController
-import com.eratw.port.render.input.InputSession
-import com.eratw.port.render.input.KeyMacroTable
-import com.eratw.port.render.input.MacroKeys
-import com.eratw.port.render.input.Submission
+import com.kotera.port.render.input.InputSession
+import com.kotera.port.render.input.KeyMacroTable
+import com.kotera.port.render.input.MacroKeys
+import com.kotera.port.render.input.Submission
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull

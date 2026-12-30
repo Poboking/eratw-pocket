@@ -1,9 +1,9 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.code.CallStackOverflow
-import com.eratw.port.core.code.LoopGuardCause
-import com.eratw.port.core.code.StepLimitExceeded
-import com.eratw.port.core.err.CodeEE
+import com.kotera.port.core.code.CallStackOverflow
+import com.kotera.port.core.code.LoopGuardCause
+import com.kotera.port.core.code.StepLimitExceeded
+import com.kotera.port.core.err.CodeEE
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

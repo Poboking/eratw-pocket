@@ -1,8 +1,8 @@
 /** C 档：java.io.File + 依赖未上移的 core-vm mod.ModDx3AssetMap 与本模块 ModStore。 */
 package com.eratw.port.android
 
-import com.eratw.port.core.mod.ModDx3AssetMap
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.core.mod.ModDx3AssetMap
+import com.kotera.port.platform.storage.ModStore
 import java.io.File
 
 /**

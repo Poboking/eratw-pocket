@@ -1,6 +1,6 @@
 package com.eratw.port.platform.input
 
-import com.eratw.port.core.host.InputRequest
+import com.kotera.port.core.host.InputRequest
 
 /**
  * 右栏选项扫描的「这一帧必须立刻重扫」判据

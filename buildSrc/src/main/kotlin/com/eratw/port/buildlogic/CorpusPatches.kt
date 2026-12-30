@@ -8,7 +8,7 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
-import com.eratw.port.freshness.patchAssetsDigest
+import com.kotera.port.freshness.patchAssetsDigest
 import org.gradle.api.GradleException
 import org.gradle.api.logging.Logger
 

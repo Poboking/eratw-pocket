@@ -1,8 +1,8 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.mod.ErbModuleContainer
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.core.mod.ErbModuleContainer
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.platform.storage.ModStore
 import java.io.File
 
 /**

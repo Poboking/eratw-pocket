@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.proc.EngineStamp
-import com.eratw.port.core.proc.EngineStampRead
+import com.kotera.port.core.proc.EngineStamp
+import com.kotera.port.core.proc.EngineStampRead
 import com.eratw.port.platform.storage.GameStorage
 
 /**

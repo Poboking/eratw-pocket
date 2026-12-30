@@ -1,7 +1,7 @@
 /** C 档：依赖未上移的 core-vm mod.ModRuntimeHost（该类仍在 core-vm 的 jvmMain）。 */
 package com.eratw.port.android
 
-import com.eratw.port.core.mod.ModRuntimeHost
+import com.kotera.port.core.mod.ModRuntimeHost
 
 /** 纳秒 → 微秒（归因日志的显示口径；账本内部仍是纳秒）。 */
 private const val NANOS_PER_MICRO: Long = 1_000L
@@ -9,7 +9,7 @@ private const val NANOS_PER_MICRO: Long = 1_000L
 /**
  * 单包**整会话累计**耗时预算（纳秒，1 秒）——宿主 shutdown 上屏时注入 [reportModTiming]。
  *
- * 与 [com.eratw.port.core.mod.ModHandlerBudget.DEFAULT_THRESHOLD_NANOS]（单次调用 16ms）口径
+ * 与 [com.kotera.port.core.mod.ModHandlerBudget.DEFAULT_THRESHOLD_NANOS]（单次调用 16ms）口径
  * 不同：那是每次处理器调用的慢调用阈值，这是整局里某个包所有 scope 累计耗时之和的上限。
  * 取 1 秒量级是为了只标记「确实吃掉整局可观时间」的包，避免把正常短会话刷成满屏告警。
  * 宿主可自行改传别的预算值；本常量只是当前装配的默认值，不是引擎契约。

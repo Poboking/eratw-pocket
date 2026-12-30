@@ -1,7 +1,7 @@
 /** 市场校验实现：contentDigest 的 SHA-256 经 HashingPort（defaultHashingPort），其余为纯 Kotlin 校验。 */
 package com.eratw.port.android.market
 
-import com.eratw.port.core.proc.defaultHashingPort
+import com.kotera.port.core.proc.defaultHashingPort
 
 /**
  * [MarketVerifier] 的市场域实现（CONTRACT-MKM-W1 §2.2-§2.5 判据）。

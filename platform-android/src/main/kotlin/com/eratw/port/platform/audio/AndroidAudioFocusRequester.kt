@@ -26,7 +26,7 @@ import android.util.Log
  * 原版没有任何焦点概念（`MainWindow.cs:2118-2119` 只挂 `FormClosing` / `Shown`，全文无
  * `Sound` / `Bgm` 引用；音频只由脚本 `STOPSOUND` / `STOPBGM` 与 `Program.cs:97-104`
  * 的启动清场停止）。本类只负责「向系统提出/撤回申请」，失焦后的动作全部落在
- * [AudioFocusSession] → [com.eratw.port.core.audio.AudioMixer.onFocusEvent]。
+ * [AudioFocusSession] → [com.kotera.port.core.audio.AudioMixer.onFocusEvent]。
  *
  * ## 线程
  *

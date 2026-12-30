@@ -1,6 +1,6 @@
 package com.eratw.port.android
 
-import com.eratw.port.modapi.ModApi
+import com.kotera.port.modapi.ModApi
 import java.io.File
 
 /**
@@ -44,7 +44,7 @@ internal data class ModDiagnosticReportInput(
      */
     val codeFace: ModCodeFace? = null,
     /**
-     * 取图分桶读数的一行（[com.eratw.port.core.fn.ImageLoadTrace.summaryLine]，ASSET-OWN-1 L5）。
+     * 取图分桶读数的一行（[com.kotera.port.core.fn.ImageLoadTrace.summaryLine]，ASSET-OWN-1 L5）。
      *
      * null = 未取数（测试构造点不传就不出这节）。它是**进程级累计**：跨重开不清零，用来回答
      * 「一局里上千次取图到底卡在哪一相」——单条 `ImageLoadTrace.reason` 只说最后一次。

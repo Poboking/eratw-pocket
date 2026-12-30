@@ -20,8 +20,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.eratw.port.android.ui.design.ShellField
 import com.eratw.port.android.ui.design.ShellType
-import com.eratw.port.core.policy.NativePluginAssembly
-import com.eratw.port.core.compat.NativePluginDescriptor
+import com.kotera.port.core.policy.NativePluginAssembly
+import com.kotera.port.core.compat.NativePluginDescriptor
 
 /**
  * 扩展插件配置面的**可复用前端资产**（PLUGIN-SPLIT-1 / EXT-PLUGIN-UI，2026-12-04）。
@@ -73,7 +73,7 @@ internal fun ExtensionSection(title: String, hint: String? = null) {
  * 一行配置字段（标签 + 输入框）。
  *
  * [secret] 只影响输入回显（密码点），**不改变存储**：密钥的加密与摘要在插件自己的
- * store 里（如 `AiChatSecrets`），本资产不碰明文。
+ * 端口里（如 `AndroidPluginKeyVault`），本资产不碰明文。
  */
 @Composable
 internal fun ExtensionField(

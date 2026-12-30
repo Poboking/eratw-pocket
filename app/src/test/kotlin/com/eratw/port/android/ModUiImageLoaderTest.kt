@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
-import com.eratw.port.modapi.ModUiElement
-import com.eratw.port.modapi.modUiImage
+import com.kotera.port.modapi.ModUiElement
+import com.kotera.port.modapi.modUiImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

@@ -252,7 +252,7 @@ object SoundFormatTable {
 /**
  * 文件存在、但格式在移植侧被确定判定为「放不出来」时抛出的异常（[SoundPlayback.REJECT]）。
  *
- * 它必须**抛**而不是返回 null：返回 null 在 [com.eratw.port.core.audio.SoundSourceResolver]
+ * 它必须**抛**而不是返回 null：返回 null 在 [com.kotera.port.core.audio.SoundSourceResolver]
  * 的约定里是「文件不存在 ⇒ 静默不播」（FunctionIdentifier.cs:2625-2628），那正好就是
  * 「EXISTSOUND=1 却没声音」的自相矛盾。抛出后由 `TableSoundSink` 转成 CodeEE
  * `非対応のサウンドファイルが指定されました`（FunctionIdentifier.cs:2647-2650，Lang.cs:3994），

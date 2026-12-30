@@ -71,19 +71,19 @@ class ErbcFreshnessTest {
         patches: Map<String, ByteArray>? = null,
     ): Fixture {
         val repo = tmp.newFolder("repo-${seq++}")
-        File(repo, "core-vm/src/main/kotlin/com/eratw/port/core/Version.kt").apply {
+        File(repo, "core-vm/src/main/kotlin/com/kotera/port/core/Version.kt").apply {
             parentFile.mkdirs()
-            writeText("package com.eratw.port.core\n\nobject Version {\n    const val VERSION: String = \"9.9.9-test\"\n}\n")
+            writeText("package com.kotera.port.core\n\nobject Version {\n    const val VERSION: String = \"9.9.9-test\"\n}\n")
         }
-        File(repo, "core-vm/src/main/kotlin/com/eratw/port/core/Extra.kt").apply {
+        File(repo, "core-vm/src/main/kotlin/com/kotera/port/core/Extra.kt").apply {
             parentFile.mkdirs()
-            writeText("package com.eratw.port.core\n\nobject Extra\n")
+            writeText("package com.kotera.port.core\n\nobject Extra\n")
         }
         // compilerDigestOf 现在要求双根都在（MODERN-R12-DIG）：erbcc 驱动根也给一个最小文件，
         // 否则夹具自算 digest 这一步就会「找不到编译器源码树」。
-        File(repo, "tools/erbcc/src/main/kotlin/com/eratw/port/erbcc/Main.kt").apply {
+        File(repo, "tools/erbcc/src/main/kotlin/com/kotera/port/erbcc/Main.kt").apply {
             parentFile.mkdirs()
-            writeText("package com.eratw.port.erbcc\n\nfun erbccEntry()\n")
+            writeText("package com.kotera.port.erbcc\n\nfun erbccEntry()\n")
         }
         // 语料补丁资产面（CMP-66 §1c）：给 null 就不造目录 —— 那条判据按「目录缺席」不适用。
         patches?.forEach { (rel, bytes) ->
@@ -497,7 +497,7 @@ class ErbcFreshnessTest {
     @Test
     fun `expectedErbccVersion 源文件缺失即抛`() {
         val fx = fixture()
-        File(fx.repoRoot, "core-vm/src/main/kotlin/com/eratw/port/core/Version.kt").delete()
+        File(fx.repoRoot, "core-vm/src/main/kotlin/com/kotera/port/core/Version.kt").delete()
         try {
             expectedErbccVersion(fx.repoRoot)
             fail("应当抛")
@@ -509,7 +509,7 @@ class ErbcFreshnessTest {
     @Test
     fun `expectedErbccVersion 格式坏即抛`() {
         val fx = fixture()
-        File(fx.repoRoot, "core-vm/src/main/kotlin/com/eratw/port/core/Version.kt").writeText("object Version\n")
+        File(fx.repoRoot, "core-vm/src/main/kotlin/com/kotera/port/core/Version.kt").writeText("object Version\n")
         try {
             expectedErbccVersion(fx.repoRoot)
             fail("应当抛")

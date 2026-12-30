@@ -1,8 +1,8 @@
 package com.eratw.port.platform.audio
 
-import com.eratw.port.core.audio.ChannelDecoder
-import com.eratw.port.core.mod.EraA3AssetOverlay
-import com.eratw.port.core.mod.ModDx3AssetMap
+import com.kotera.port.core.audio.ChannelDecoder
+import com.kotera.port.core.mod.EraA3AssetOverlay
+import com.kotera.port.core.mod.ModDx3AssetMap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull

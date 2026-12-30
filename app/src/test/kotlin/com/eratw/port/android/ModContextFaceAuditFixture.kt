@@ -1,23 +1,23 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.fn.NativeMethodRegistry
-import com.eratw.port.core.mod.ModDeclarationAdapter
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.ArchetypeDecl
-import com.eratw.port.modapi.ComponentDecl
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.FieldDecl
-import com.eratw.port.modapi.HookDecl
-import com.eratw.port.modapi.HookPhase
-import com.eratw.port.modapi.IntSettingDecl
-import com.eratw.port.modapi.InteractionHookDecl
-import com.eratw.port.modapi.InteractionPhase
-import com.eratw.port.modapi.JobDecl
-import com.eratw.port.modapi.ModContext
-import com.eratw.port.modapi.ModManifest
-import com.eratw.port.modapi.PhaseDecl
-import com.eratw.port.modapi.RelationshipDecl
+import com.kotera.port.core.fn.NativeMethodRegistry
+import com.kotera.port.core.mod.ModDeclarationAdapter
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.ArchetypeDecl
+import com.kotera.port.modapi.ComponentDecl
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.FieldDecl
+import com.kotera.port.modapi.HookDecl
+import com.kotera.port.modapi.HookPhase
+import com.kotera.port.modapi.IntSettingDecl
+import com.kotera.port.modapi.InteractionHookDecl
+import com.kotera.port.modapi.InteractionPhase
+import com.kotera.port.modapi.JobDecl
+import com.kotera.port.modapi.ModContext
+import com.kotera.port.modapi.ModManifest
+import com.kotera.port.modapi.PhaseDecl
+import com.kotera.port.modapi.RelationshipDecl
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
@@ -169,8 +169,8 @@ internal object ModContextFaceAuditFixture {
         )
 
     private fun sourceFile(): File = listOf(
-        File("../himera-api/src/main/kotlin/com/eratw/port/modapi/ModContext.kt"),
-        File("himera-api/src/main/kotlin/com/eratw/port/modapi/ModContext.kt"),
+        File("../himera-api/src/main/kotlin/com/kotera/port/modapi/ModContext.kt"),
+        File("himera-api/src/main/kotlin/com/kotera/port/modapi/ModContext.kt"),
     ).firstOrNull { it.isFile }
         ?: error("找不到 himera-api 的 ModContext.kt 真源")
 

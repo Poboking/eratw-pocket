@@ -1,6 +1,6 @@
 package com.eratw.port.platform.audio
 
-import com.eratw.port.core.audio.ChannelDecoder
+import com.kotera.port.core.audio.ChannelDecoder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame

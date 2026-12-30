@@ -1,8 +1,8 @@
 /** C 档：java.io 文件流 + 依赖未上移的 core-vm save.SaveDiagnostics 与本模块 AtomicFiles（jvmMain）。 */
 package com.eratw.port.android
 
-import com.eratw.port.core.save.SaveDiagnostics
-import com.eratw.port.platform.storage.AtomicFiles
+import com.kotera.port.core.save.SaveDiagnostics
+import com.kotera.port.platform.storage.AtomicFiles
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -13,7 +13,7 @@ import java.io.IOException
  * 只在内存里准备好完整内容再交给 [ModArtifactTransaction]，落盘段不再边算边写；
  * 这样「先在 staging 产出完整四件再原子提交」的契约才对调用方可见。
  *
- * 名字校验与 [com.eratw.port.platform.storage.ModStore.validateName] 同口径的**子集**：
+ * 名字校验与 [com.kotera.port.platform.storage.ModStore.validateName] 同口径的**子集**：
  * 正式名是拼在 `mods/rt2/` 下的单段文件名，任何分隔符 / 穿越段 / 盘符 / 控制字符都意味着
  * 调用方把路径当名字传了进来（`ArtifactPiece("../x")` 会写到目录外）。这里 fail-fast，
  * 不指望下游 `File(dir, name)` 兜住——它不校验。

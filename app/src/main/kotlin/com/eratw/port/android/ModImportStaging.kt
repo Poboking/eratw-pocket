@@ -1,6 +1,6 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.patch.ManifestCodec
+import com.kotera.port.core.patch.ManifestCodec
 import java.io.File
 import java.io.IOException
 

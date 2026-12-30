@@ -1,7 +1,7 @@
 /** C 档：java.io 文件流 + 本模块 AtomicFiles（jvmMain），待 IO 端口化；扩展名小写化已去 Locale。 */
 package com.eratw.port.android
 
-import com.eratw.port.platform.storage.AtomicFiles
+import com.kotera.port.platform.storage.AtomicFiles
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException

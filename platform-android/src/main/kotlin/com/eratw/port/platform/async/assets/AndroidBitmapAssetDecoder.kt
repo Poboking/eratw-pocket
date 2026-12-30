@@ -3,8 +3,8 @@ package com.eratw.port.platform.async.assets
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
-import com.eratw.port.core.async.resource.AssetDecoder
-import com.eratw.port.core.host.async.CancellationToken
+import com.kotera.port.core.async.resource.AssetDecoder
+import com.kotera.port.core.host.async.CancellationToken
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicReference
 

@@ -1,18 +1,18 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.diag.DiagnosticDomain
-import com.eratw.port.core.diag.DiagnosticOutcome
-import com.eratw.port.core.mod.DecisionReasonCodes
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.ActionCandidate
-import com.eratw.port.modapi.ArchetypeDecl
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.ModContext
-import com.eratw.port.modapi.ModManifest
-import com.eratw.port.modapi.OuterRoundDomainProvider
-import com.eratw.port.modlivingworld.CharacterDeclarations
-import com.eratw.port.modlivingworld.CharacterMod
-import com.eratw.port.modlivingworld.EventMod
+import com.kotera.port.core.diag.DiagnosticDomain
+import com.kotera.port.core.diag.DiagnosticOutcome
+import com.kotera.port.core.mod.DecisionReasonCodes
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.ActionCandidate
+import com.kotera.port.modapi.ArchetypeDecl
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.ModContext
+import com.kotera.port.modapi.ModManifest
+import com.kotera.port.modapi.OuterRoundDomainProvider
+import com.kotera.port.modlivingworld.CharacterDeclarations
+import com.kotera.port.modlivingworld.CharacterMod
+import com.kotera.port.modlivingworld.EventMod
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
@@ -62,8 +62,8 @@ class ModArbitrationRoundWireTest {
     }
 
     private fun writeManifest(root: Path, fileName: String, manifest: ModManifest) {
-        val bytes = com.eratw.port.core.patch.ManifestCodec.encode(
-            com.eratw.port.core.mod.ModDeclarationAdapter.toDescriptor(manifest),
+        val bytes = com.kotera.port.core.patch.ManifestCodec.encode(
+            com.kotera.port.core.mod.ModDeclarationAdapter.toDescriptor(manifest),
         )
         Files.write(root.resolve("mods").resolve("rt2").resolve(fileName), bytes)
     }
@@ -77,7 +77,7 @@ class ModArbitrationRoundWireTest {
     ): ModRuntimeSession? = ModRuntimeAssembly.attach(
         gameRoot = root.toFile(),
         store = store,
-        nativeRegistry = com.eratw.port.core.fn.NativeMethodRegistry(),
+        nativeRegistry = com.kotera.port.core.fn.NativeMethodRegistry(),
         onVmThread = { true },
         enabled = enabled,
         logSink = { line -> logs += line },
@@ -120,7 +120,7 @@ class ModArbitrationRoundWireTest {
                         ActionCandidate(
                             providerPackage = PKG,
                             candidateKey = "ev.k1",
-                            actor = com.eratw.port.modapi.EntityId(1L),
+                            actor = com.kotera.port.modapi.EntityId(1L),
                             weight = 1,
                             handlerKey = "ev.handler",
                         ),
@@ -158,7 +158,7 @@ class ModArbitrationRoundWireTest {
                     ActionCandidate(
                         providerPackage = PKG,
                         candidateKey = "rank.winner",
-                        actor = com.eratw.port.modapi.EntityId(1L),
+                        actor = com.kotera.port.modapi.EntityId(1L),
                         priority = 1,
                         weight = 1,
                         handlerKey = "rank.handler",
@@ -166,7 +166,7 @@ class ModArbitrationRoundWireTest {
                     ActionCandidate(
                         providerPackage = PKG,
                         candidateKey = "rank.ghost",
-                        actor = com.eratw.port.modapi.EntityId(1L),
+                        actor = com.kotera.port.modapi.EntityId(1L),
                         priority = 1,
                         weight = 1,
                         constraints = listOf("rank.unregistered"),
@@ -175,7 +175,7 @@ class ModArbitrationRoundWireTest {
                     ActionCandidate(
                         providerPackage = PKG,
                         candidateKey = "rank.lowtier",
-                        actor = com.eratw.port.modapi.EntityId(1L),
+                        actor = com.kotera.port.modapi.EntityId(1L),
                         priority = 0,
                         weight = 1,
                         handlerKey = "rank.handler",

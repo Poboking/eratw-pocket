@@ -28,7 +28,7 @@ class ModImportPreviewParityTest {
     fun `判据1——包身份与控制器逐位对拍且顺序无关改名即变`() {
         val tmp = Files.createTempDirectory("eratw-parity").toFile()
         val controller = ModImportController(
-            modStore = com.eratw.port.platform.storage.ModStore(File(tmp, "mods")),
+            modStore = com.kotera.port.platform.storage.ModStore(File(tmp, "mods")),
             baseSource = { ParityFixture.baseContext() },
             gameRoot = tmp,
         )
@@ -279,8 +279,8 @@ private object ParityFixture {
     }
 
     fun baseContext(): BaseCompileContext = BaseCompileContext(
-        com.eratw.port.core.loader.BootMetadata(functions = emptyList(), methodTypes = emptyMap()),
-        com.eratw.port.core.compile.PatchCompiler.BaseCounts(
+        com.kotera.port.core.loader.BootMetadata(functions = emptyList(), methodTypes = emptyMap()),
+        com.kotera.port.core.compile.PatchCompiler.BaseCounts(
             instructionCount = 0,
             functionCount = 0,
             statementCount = 0,
@@ -294,7 +294,7 @@ private object ParityFixture {
 
     /** 真控制器（同一 gameRoot）；预览与导入的对拍必须打在同一份盘面上。 */
     fun controllerIn(root: File): ModImportController = ModImportController(
-        modStore = com.eratw.port.platform.storage.ModStore(File(root, "mods")),
+        modStore = com.kotera.port.platform.storage.ModStore(File(root, "mods")),
         baseSource = { baseContext() },
         gameRoot = root,
     )

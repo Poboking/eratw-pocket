@@ -1,8 +1,8 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.compile.PatchCompiler
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.core.loader.ProgramLoader
+import com.kotera.port.core.compile.PatchCompiler
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.core.loader.ProgramLoader
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -73,7 +73,7 @@ fun interface BaseCompileContextSource {
  * 生产实现：`erbc.v1` 的 `program.erbc`（mmap 装载取六个基线计数）+ `program.meta`
  * （侧车符号上下文）+ 流式 SHA-256。
  *
- * mmap 装载出的 [com.eratw.port.core.code.Program] 是方法局部量：六个计数读完即弃，
+ * mmap 装载出的 [com.kotera.port.core.code.Program] 是方法局部量：六个计数读完即弃，
  * 映射与惰性语句池的文件句柄交给 GC 回收（真机 POSIX 无碍；Windows 单测里临时目录
  * 随测试结束删除，句柄在 GC 前挂着不影响断言）。
  *
@@ -121,7 +121,7 @@ object ProductionBaseCompileContextSource : BaseCompileContextSource {
     }
 
     /**
-     * 文件 SHA-256（64 位小写十六进制，[com.eratw.port.core.patch.PatchArtifacts.sha256Hex] 的流式变体）：
+     * 文件 SHA-256（64 位小写十六进制，[com.kotera.port.core.patch.PatchArtifacts.sha256Hex] 的流式变体）：
      * 1 MiB 缓冲逐块喂，328 MB 的产物不整份进堆。
      */
     fun fileSha256Hex(file: File): String {

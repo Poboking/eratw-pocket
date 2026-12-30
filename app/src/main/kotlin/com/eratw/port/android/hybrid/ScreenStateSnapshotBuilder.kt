@@ -1,9 +1,9 @@
 package com.eratw.port.android.hybrid
 
-import com.eratw.port.core.screen.ScreenKeyBuilder
-import com.eratw.port.render.api.ScreenStateSnapshot
-import com.eratw.port.render.frame.FragmentSnapshot
-import com.eratw.port.render.view.ConsoleScreen
+import com.kotera.port.core.screen.ScreenKeyBuilder
+import com.kotera.port.render.api.ScreenStateSnapshot
+import com.kotera.port.render.frame.FragmentSnapshot
+import com.kotera.port.render.view.ConsoleScreen
 
 /**
  * 每帧单次构造不可变 [ScreenStateSnapshot] 的唯一入口（HYBRID-OPEN-W4A）。

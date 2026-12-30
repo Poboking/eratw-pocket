@@ -1,7 +1,7 @@
 package com.eratw.port.platform.vm
 
-import com.eratw.port.core.code.InfiniteLoopAlert
-import com.eratw.port.core.code.InfiniteLoopAnswer
+import com.kotera.port.core.code.InfiniteLoopAlert
+import com.kotera.port.core.code.InfiniteLoopAnswer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicReference
  *
  * 实现方必须把 [show] 投到 **UI 线程**，并在玩家作答（或框被关掉、Activity 不可用）时
  * 调用一次 [answer]。语言档由宿主在画框时定（原版文案留在 core 的
- * [com.eratw.port.core.code.InfiniteLoopTexts]）；[answer] 带回去的
+ * [com.kotera.port.core.code.InfiniteLoopTexts]）；[answer] 带回去的
  * [InfiniteLoopAnswer.Exit] 必须等值携带同一个语言档，退出时那条 `CodeEE` 才会同语。
  */
 fun interface InfiniteLoopPromptUi {

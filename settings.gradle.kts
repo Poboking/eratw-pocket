@@ -42,28 +42,30 @@ include(":app")
 
 // 引擎仓：core-vm / core-platform / core-async / render / render-ir / tools:erbcc / sqlite-adapter / himera-* / samples/* 都在这边。
 // 以子模块挂在根目录 Kotera/（克隆时需 `git submodule update --init --recursive`）。
-// 自动替换 com.eratw.port:* → Kotera 的对应工程。
+// 自动替换 com.kotera.port:* → Kotera 的对应工程（引擎仓已改用 com.kotera.port 坐标）。
 includeBuild("Kotera") {
     dependencySubstitution {
-        substitute(module("com.eratw.port:core-vm")).using(project(":core-vm"))
-        substitute(module("com.eratw.port:core-platform")).using(project(":core-platform"))
-        substitute(module("com.eratw.port:core-async")).using(project(":core-async"))
-        substitute(module("com.eratw.port:render")).using(project(":render"))
-        substitute(module("com.eratw.port:render-api")).using(project(":render-api"))
-        substitute(module("com.eratw.port:render-ir")).using(project(":render-ir"))
+        substitute(module("com.kotera.port:core-vm")).using(project(":core-vm"))
+        substitute(module("com.kotera.port:core-platform")).using(project(":core-platform"))
+        substitute(module("com.kotera.port:core-async")).using(project(":core-async"))
+        substitute(module("com.kotera.port:render")).using(project(":render"))
+        substitute(module("com.kotera.port:render-api")).using(project(":render-api"))
+        substitute(module("com.kotera.port:render-ir")).using(project(":render-ir"))
         // wgpu 渲染层门面（JVM/JNI 出口）随渲染层归引擎仓，壳层只保留 Android 绑定。
-        substitute(module("com.eratw.port:render-wgpu")).using(project(":render-wgpu"))
-        substitute(module("com.eratw.port:erbcc")).using(project(":tools:erbcc"))
+        substitute(module("com.kotera.port:render-wgpu")).using(project(":render-wgpu"))
+        substitute(module("com.kotera.port:erbcc")).using(project(":tools:erbcc"))
         // SQLite 真实驱动适配器与 Mod SDK 都在引擎仓，纯 JVM。
-        substitute(module("com.eratw.port:sqlite-adapter")).using(project(":sqlite-adapter"))
-        // 外部 mod 作者的构建脚本写死 com.eratw.port:mod-api，因此该坐标指向引擎仓的 :himera-api。
+        substitute(module("com.kotera.port:sqlite-adapter")).using(project(":sqlite-adapter"))
+        // Mod SDK 坐标；保留外部 mod 旧坐标 com.eratw.port:mod-api / mod-testing 的兼容映射。
+        substitute(module("com.kotera.port:mod-api")).using(project(":himera-api"))
         substitute(module("com.eratw.port:mod-api")).using(project(":himera-api"))
+        substitute(module("com.kotera.port:mod-testing")).using(project(":himera-testing"))
         substitute(module("com.eratw.port:mod-testing")).using(project(":himera-testing"))
         // 内置载体样例模块：
         // 仅 `-PmodSamples=1` 开发档会真的挂上，缺省 release/debug 都不含样例类。
-        substitute(module("com.eratw.port:samples-family")).using(project(":samples:family"))
-        substitute(module("com.eratw.port:samples-memory")).using(project(":samples:memory"))
-        substitute(module("com.eratw.port:samples-livingworld")).using(project(":samples:livingworld"))
-        substitute(module("com.eratw.port:samples-template")).using(project(":samples:template"))
+        substitute(module("com.kotera.port:samples-family")).using(project(":samples:family"))
+        substitute(module("com.kotera.port:samples-memory")).using(project(":samples:memory"))
+        substitute(module("com.kotera.port:samples-livingworld")).using(project(":samples:livingworld"))
+        substitute(module("com.kotera.port:samples-template")).using(project(":samples:template"))
     }
 }

@@ -853,19 +853,19 @@ tasks.named("preBuild").configure {
 }
 
 dependencies {
-    implementation("com.eratw.port:core-vm")
+    implementation("com.kotera.port:core-vm")
     // PLATFORM-SPLIT-A：app 源码直接 import 端口实现（`ModStore` / `AtomicFiles` / `HttpsRedirects`
     // 现居 core-platform/jvmMain），不再靠 core-vm 的 api 链搭便车——直接用的 API 就直连声明。
-    implementation("com.eratw.port:core-platform")
+    implementation("com.kotera.port:core-platform")
     // ASYNC-C 第一期：宿主侧帧泵 / 心跳诊断 / 异步存档只用 core-async 的 P0 公开面
     // （EngineAsyncRuntime / JobSystem / VmMailbox / TimerQueue / EngineClock）。
-    implementation("com.eratw.port:core-async")
+    implementation("com.kotera.port:core-async")
     // M4 / kmp3-m4：壳层 UI 契约（纯 JVM，零 UI 框架 import）；app 是消费方，方向 app -> ui-contract。
     implementation(project(":ui-contract"))
     implementation(project(":render-canvas"))
     // WGPU-RENDER M1b：控制台呈现后端的装配口（WgpuConsoleMount，SurfaceView 下沉出图）。
     // 受 BuildConfig.eratwWgpuRender 门控（缺省开；opt-out 构建 ⇒ 不进装配，零 surface / 零线程）。
-    implementation("com.eratw.port:render-wgpu")
+    implementation("com.kotera.port:render-wgpu")
     // I3 方案 A（CONTRACT-PLATFORM-SPLIT-A）：原 `:platform` 拆成 android/通用两半；
     // 本模块只点名 `:platform-android`（它 api 再导出 `:platform-common`），import 零变动。
     implementation(project(":platform-android"))
@@ -895,13 +895,13 @@ dependencies {
     // F3 口上内容 e2e（ModChainAssemblyKojoContentEndToEndTest）：从真 kojo 源编译模块，
     // 签名规范串必须由写侧同一对象 SignatureExport 产出（禁手写），故测试类路径要见
     // :tools:erbcc 的 ErbModuleCompiler / SignatureExport。test-only，不进 APK。
-    testImplementation("com.eratw.port:erbcc")
+    testImplementation("com.kotera.port:erbcc")
     // 载体白盒集成测试（ModCarrierRegistryTest / ModHeirWireTest / ModArbitrationRoundWireTest
     // 等直读 FamilyMod / CharacterMod 的实例面）：:mod-runtime 的载体依赖已改 implementation
     // 做生产面编译期隔断，测试源集要自己点名。test-only：不进 APK，也不进生产编译面。
-    testImplementation("com.eratw.port:samples-family")
-    testImplementation("com.eratw.port:samples-memory")
-    testImplementation("com.eratw.port:samples-livingworld")
+    testImplementation("com.kotera.port:samples-family")
+    testImplementation("com.kotera.port:samples-memory")
+    testImplementation("com.kotera.port:samples-livingworld")
     // T2-63：把随包的 baseline profile 在「非 Android 12」机型上真正落地。
     //
     // APK 里的 `assets/dexopt/baseline.prof` 只有 API 31+（Android 12）由 dex2oat 在**安装时**
@@ -1088,7 +1088,7 @@ if (bundlingEnabled) {
         // 补丁与编译器同源归引擎仓：优先取 Kotera/devtools/corpus-patches，避免与 erbcc 编译期补丁集漂移。
         (File(engineHome, "devtools/corpus-patches").takeIf { it.isDirectory }
             ?: rootProject.file("devtools/corpus-patches").takeIf { it.isDirectory })?.let { corpusPatchesDir.set(it) }
-        erbccVersionSource.set(File(engineHome, "core-vm/src/main/kotlin/com/eratw/port/core/Version.kt"))
+        erbccVersionSource.set(File(engineHome, "core-vm/src/main/kotlin/com/kotera/port/core/Version.kt"))
         // compilerSources 保守增量指纹 = `ErbcFreshness.COMPILER_SOURCE_ROOTS` 与 Rust
         // `compiler-digest` 同一三根：core-vm commonMain + jvmMain 两棵整树 + erbcc 驱动整树。
         // 漏任一根都会让「改了编译器实现却命中 UP-TO-DATE」拿旧产物；运行期 manifest 闸只是
@@ -1293,7 +1293,7 @@ tasks.register<Exec>("rustccCompileErbc") {
 // 断言「行恰为 1..MOD_ENGINE_API_VERSION」兜底。手写的失效模式是「bump 了版本、忘了补行」——
 // 测试只在人跑测试时报红，构建本身不拦，表就悄悄落后于引擎 API。
 //
-// 现在唯一真源是 `mod-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt`：
+// 现在唯一真源是 `himera-api/src/main/kotlin/com/kotera/port/modapi/ModApi.kt`：
 //   · 行集合 = 该文件 `object ModApi` 的 `const val VERSION`（= :app 侧 MOD_ENGINE_API_VERSION，
 //     见 app/src/main/kotlin/com/eratw/port/android/ModVersionReadout.kt:23 的转发常数）；
 //   · 每行说明 = 该对象 KDoc 里「`N` = …」版本条目的首段逐字截取 + 条目行号区间。
@@ -1314,9 +1314,9 @@ val abiCompatGenerator = rootProject.file("devtools/gen_abi_compat.py")
 // KMP 步 2 后 ModApi.kt 落在 commonMain（保留 jvmMain/main 候选）：候选链全缺即**配置期硬失败**，
 // 绝不因为搬了源集就让 ABI 闸读到不存在的文件、静默对空集放行。
 val abiCompatModApiSource = listOf(
-    "himera-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt",
-    "mod-api/src/jvmMain/kotlin/com/eratw/port/modapi/ModApi.kt",
-    "mod-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt",
+    "himera-api/src/main/kotlin/com/kotera/port/modapi/ModApi.kt",
+    "mod-api/src/jvmMain/kotlin/com/kotera/port/modapi/ModApi.kt",
+    "mod-api/src/main/kotlin/com/kotera/port/modapi/ModApi.kt",
 ).map { File(engineHome, it) }.firstOrNull { it.exists() }
     ?: throw GradleException(
         "abiCompatModApiSource：mod-api 的 ModApi.kt 在 commonMain / jvmMain / main 下都不存在。" +

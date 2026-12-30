@@ -1,9 +1,9 @@
 package com.eratw.port.platform.config
 
-import com.eratw.port.core.config.ConfigKey
-import com.eratw.port.core.config.ConfigValue
-import com.eratw.port.core.config.SettingsModel
-import com.eratw.port.core.config.SettingsSetResult
+import com.kotera.port.core.config.ConfigKey
+import com.kotera.port.core.config.ConfigValue
+import com.kotera.port.core.config.SettingsModel
+import com.kotera.port.core.config.SettingsSetResult
 import java.io.ByteArrayOutputStream
 import java.io.File
 import org.junit.Assert.assertArrayEquals

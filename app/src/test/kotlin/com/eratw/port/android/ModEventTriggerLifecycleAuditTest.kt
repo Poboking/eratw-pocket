@@ -1,10 +1,10 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.mod.ModAudioWiring
-import com.eratw.port.core.mod.ModContextImpl
-import com.eratw.port.core.mod.ModEventWiring
-import com.eratw.port.core.proc.GameSession
-import com.eratw.port.core.vars.VariableStore
+import com.kotera.port.core.mod.ModAudioWiring
+import com.kotera.port.core.mod.ModContextImpl
+import com.kotera.port.core.mod.ModEventWiring
+import com.kotera.port.core.proc.GameSession
+import com.kotera.port.core.vars.VariableStore
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -173,7 +173,7 @@ class ModEventTriggerLifecycleAuditTest {
             assertSame(
                 "catalog 槽：收口不清（无删除 API，随会话 store 整体丢弃）",
                 out.catalog,
-                store.aux.peek<com.eratw.port.core.code.SymbolCatalog>(MOD_LINK_CATALOG_SLOT),
+                store.aux.peek<com.kotera.port.core.code.SymbolCatalog>(MOD_LINK_CATALOG_SLOT),
             )
         } finally {
             game.close()

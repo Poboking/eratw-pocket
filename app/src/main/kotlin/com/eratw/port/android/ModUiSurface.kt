@@ -35,8 +35,8 @@ import com.eratw.port.android.ui.design.ShellPress
 import com.eratw.port.android.ui.design.ShellShape
 import com.eratw.port.android.ui.design.ShellSpace
 import com.eratw.port.android.ui.design.ShellType
-import com.eratw.port.core.mod.ModRuntimeHost
-import com.eratw.port.modapi.ModUiElement
+import com.kotera.port.core.mod.ModRuntimeHost
+import com.kotera.port.modapi.ModUiElement
 import kotlinx.coroutines.delay
 
 /** 一条玩家可见的 mod 交互项（`UiApi.registerInteraction(labelKey, onClick)` 的注册产物）。 */

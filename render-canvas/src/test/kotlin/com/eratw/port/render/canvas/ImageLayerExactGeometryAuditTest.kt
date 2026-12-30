@@ -1,8 +1,8 @@
-package com.eratw.port.render.canvas
+package com.kotera.port.render.canvas
 
-import com.eratw.port.render.view.ConsoleScreen
-import com.eratw.port.render.view.ImageLayerGeometry
-import com.eratw.port.render.view.ScreenRows
+import com.kotera.port.render.view.ConsoleScreen
+import com.kotera.port.render.view.ImageLayerGeometry
+import com.kotera.port.render.view.ScreenRows
 import java.nio.file.Path
 import kotlin.io.path.readText
 import kotlin.test.Test

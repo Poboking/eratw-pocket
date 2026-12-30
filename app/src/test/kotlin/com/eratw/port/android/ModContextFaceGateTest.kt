@@ -1,11 +1,11 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.fn.NativeMethodRegistry
-import com.eratw.port.core.mod.ModRuntimeHost
-import com.eratw.port.core.mod.ModStorageStore
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.ModContext
+import com.kotera.port.core.fn.NativeMethodRegistry
+import com.kotera.port.core.mod.ModRuntimeHost
+import com.kotera.port.core.mod.ModStorageStore
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.ModContext
 import java.lang.IllegalAccessException
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method

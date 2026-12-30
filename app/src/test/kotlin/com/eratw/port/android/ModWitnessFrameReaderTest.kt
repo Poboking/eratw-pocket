@@ -1,9 +1,9 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.entity.ICharaSlotProjector
-import com.eratw.port.core.mod.WitnessLayout
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.EntityId
+import com.kotera.port.core.entity.ICharaSlotProjector
+import com.kotera.port.core.mod.WitnessLayout
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.EntityId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame

@@ -1,6 +1,6 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.save.SaveDiagnostics
+import com.kotera.port.core.save.SaveDiagnostics
 import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertEquals

@@ -36,10 +36,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eratw.port.platform.image.ThumbKey
-import com.eratw.port.render.api.RenderEmphasis
-import com.eratw.port.render.api.RenderNode
-import com.eratw.port.render.api.RenderNodeValidator
-import com.eratw.port.render.api.RenderTokenSet
+import com.kotera.port.render.api.RenderEmphasis
+import com.kotera.port.render.api.RenderNode
+import com.kotera.port.render.api.RenderNodeValidator
+import com.kotera.port.render.api.RenderTokenSet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 

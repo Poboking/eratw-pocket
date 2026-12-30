@@ -1,8 +1,8 @@
 /** 导入台账：读/追加/原子 compact 走 FileSystemPort；java.io.File 仅留过渡构造，java.io.IOException FQN 仅为保持公开异常契约。 */
 package com.eratw.port.android.market
 
-import com.eratw.port.core.proc.defaultFileSystemPort
-import com.eratw.port.spi.PortIoException
+import com.kotera.port.core.proc.defaultFileSystemPort
+import com.kotera.port.spi.PortIoException
 
 /**
  * 一条「已装进游戏」的导入台账记录（CONTRACT-MKM-W2 §0.3）。

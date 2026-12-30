@@ -1,12 +1,12 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.patch.BoolSettingDeclaration
-import com.eratw.port.core.patch.EnumSettingDeclaration
-import com.eratw.port.core.patch.IntSettingDeclaration
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.patch.ManifestFormatException
-import com.eratw.port.core.patch.ModuleDescriptor
-import com.eratw.port.core.patch.StrSettingDeclaration
+import com.kotera.port.core.patch.BoolSettingDeclaration
+import com.kotera.port.core.patch.EnumSettingDeclaration
+import com.kotera.port.core.patch.IntSettingDeclaration
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.patch.ManifestFormatException
+import com.kotera.port.core.patch.ModuleDescriptor
+import com.kotera.port.core.patch.StrSettingDeclaration
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files

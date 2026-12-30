@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
 import android.content.pm.PackageInstaller
-import com.eratw.port.core.update.UpdateTelemetry
+import com.kotera.port.core.update.UpdateTelemetry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

@@ -1,34 +1,34 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.code.Program
-import com.eratw.port.core.code.SymbolCatalog
-import com.eratw.port.core.loader.ModPatchLoader
-import com.eratw.port.core.mod.CompiledModule
-import com.eratw.port.core.mod.ErbModuleContainer
-import com.eratw.port.core.mod.ErbResourceIndex
-import com.eratw.port.core.mod.ModChainAssembler
-import com.eratw.port.core.mod.ModChainTrace
-import com.eratw.port.core.mod.ModChainRuntimePlan
-import com.eratw.port.core.mod.ModuleContainerAdapter
-import com.eratw.port.core.patch.BaseSignatureCatalog
-import com.eratw.port.core.patch.DeclarationConflictException
-import com.eratw.port.core.patch.ImportResolutionException
-import com.eratw.port.core.patch.LinkOrder
-import com.eratw.port.core.patch.LinkOrderException
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.patch.ManifestFormatException
-import com.eratw.port.core.patch.ManifestSource
-import com.eratw.port.core.patch.ModuleContainer
-import com.eratw.port.core.patch.ModuleContainerCodec
-import com.eratw.port.core.patch.ModuleDescriptor
-import com.eratw.port.core.patch.ModuleContainerFormat
-import com.eratw.port.core.patch.RelocationException
-import com.eratw.port.core.proc.FuncMeta
-import com.eratw.port.core.vars.ModCsvCapacityLimitException
-import com.eratw.port.core.vars.ModCsvLoadContext
-import com.eratw.port.modapi.ModApi
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.core.code.Program
+import com.kotera.port.core.code.SymbolCatalog
+import com.kotera.port.core.loader.ModPatchLoader
+import com.kotera.port.core.mod.CompiledModule
+import com.kotera.port.core.mod.ErbModuleContainer
+import com.kotera.port.core.mod.ErbResourceIndex
+import com.kotera.port.core.mod.ModChainAssembler
+import com.kotera.port.core.mod.ModChainTrace
+import com.kotera.port.core.mod.ModChainRuntimePlan
+import com.kotera.port.core.mod.ModuleContainerAdapter
+import com.kotera.port.core.patch.BaseSignatureCatalog
+import com.kotera.port.core.patch.DeclarationConflictException
+import com.kotera.port.core.patch.ImportResolutionException
+import com.kotera.port.core.patch.LinkOrder
+import com.kotera.port.core.patch.LinkOrderException
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.patch.ManifestFormatException
+import com.kotera.port.core.patch.ManifestSource
+import com.kotera.port.core.patch.ModuleContainer
+import com.kotera.port.core.patch.ModuleContainerCodec
+import com.kotera.port.core.patch.ModuleDescriptor
+import com.kotera.port.core.patch.ModuleContainerFormat
+import com.kotera.port.core.patch.RelocationException
+import com.kotera.port.core.proc.FuncMeta
+import com.kotera.port.core.vars.ModCsvCapacityLimitException
+import com.kotera.port.core.vars.ModCsvLoadContext
+import com.kotera.port.modapi.ModApi
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.platform.storage.ModStore
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -729,7 +729,7 @@ object ModChainAssembly {
      *
      * ## 引擎 API 版本闸（ModDX-2 DX2-B）
      *
-     * 逐 manifest 判 `minApi > [ModApi.VERSION]`（[com.eratw.port.core.patch.ModuleDescriptor.minApi]，
+     * 逐 manifest 判 `minApi > [ModApi.VERSION]`（[com.kotera.port.core.patch.ModuleDescriptor.minApi]，
      * 缺省 0 = 不设闸）⇒ [LinkOrderException] **整链拒载**，消息逐包归因 = 包名 + 需要的
      * min-api + 当前 VERSION（多包越闸按 manifest 文件名序同列）。放本函数的原因：这里是
      * 装配链中唯一同时见到**全部**启用 manifest（含载体形态）的解码点，且早于链接与配对

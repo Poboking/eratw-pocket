@@ -2,9 +2,9 @@ package com.eratw.port.android
 
 import android.content.Context
 import android.util.Log
-import com.eratw.port.core.host.HostEvent
-import com.eratw.port.core.host.HostEventCodec
-import com.eratw.port.core.host.HostEventRing
+import com.kotera.port.core.host.HostEvent
+import com.kotera.port.core.host.HostEventCodec
+import com.kotera.port.core.host.HostEventRing
 import java.io.File
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit

@@ -4,7 +4,7 @@ import android.content.Context
 import com.eratw.port.android.market.JsonObject
 import com.eratw.port.android.market.JsonString
 import com.eratw.port.android.market.MarketJson
-import com.eratw.port.modapi.EraMod
+import com.kotera.port.modapi.EraMod
 import java.io.File
 
 /**

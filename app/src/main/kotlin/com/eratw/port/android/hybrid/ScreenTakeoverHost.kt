@@ -1,13 +1,13 @@
 package com.eratw.port.android.hybrid
 
-import com.eratw.port.core.screen.ScreenKey
-import com.eratw.port.render.frame.FragmentFrame
-import com.eratw.port.render.frame.FragmentFrameSpec
-import com.eratw.port.render.frame.FragmentId
-import com.eratw.port.render.frame.FragmentSnapshot
-import com.eratw.port.render.frame.HitPolicy
-import com.eratw.port.render.frame.LayerClaim
-import com.eratw.port.render.frame.LayerKind
+import com.kotera.port.core.screen.ScreenKey
+import com.kotera.port.render.frame.FragmentFrame
+import com.kotera.port.render.frame.FragmentFrameSpec
+import com.kotera.port.render.frame.FragmentId
+import com.kotera.port.render.frame.FragmentSnapshot
+import com.kotera.port.render.frame.HitPolicy
+import com.kotera.port.render.frame.LayerClaim
+import com.kotera.port.render.frame.LayerKind
 
 /**
  * 整屏接管宿主（HYBRID-OPEN-W4B A4）：把「宿主让出整屏」从散落的条件判断收成**一个装配点**。

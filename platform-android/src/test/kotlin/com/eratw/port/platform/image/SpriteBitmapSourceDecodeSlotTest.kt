@@ -1,6 +1,6 @@
 package com.eratw.port.platform.image
 
-import com.eratw.port.core.host.RuntimeAux
+import com.kotera.port.core.host.RuntimeAux
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals

@@ -1,6 +1,6 @@
 package com.eratw.port.platform.save
 
-import com.eratw.port.core.save.SaveConfig
+import com.kotera.port.core.save.SaveConfig
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -29,7 +29,7 @@ class SaveExportTest {
     val temp = TemporaryFolder()
 
     /** 本作实机口径：二进制 + 压缩 + 存档进 `sav/`（`emuera.config:51/60/74`）。 */
-    private val eraConfig = SaveConfig.ERATW
+    private val eraConfig = SaveConfig.KOTERA
 
     private fun root(): File = temp.newFolder("game")
 

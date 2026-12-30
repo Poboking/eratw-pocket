@@ -1,12 +1,12 @@
 package com.eratw.port.android.hybrid
 
-import com.eratw.port.render.api.RenderEmphasis
-import com.eratw.port.render.api.RenderNode
-import com.eratw.port.render.api.RenderNodeValidator
-import com.eratw.port.render.api.RenderTemplate
-import com.eratw.port.render.api.ScreenDeclValidator
-import com.eratw.port.render.frame.FragmentId
-import com.eratw.port.render.frame.FragmentSnapshot
+import com.kotera.port.render.api.RenderEmphasis
+import com.kotera.port.render.api.RenderNode
+import com.kotera.port.render.api.RenderNodeValidator
+import com.kotera.port.render.api.RenderTemplate
+import com.kotera.port.render.api.ScreenDeclValidator
+import com.kotera.port.render.frame.FragmentId
+import com.kotera.port.render.frame.FragmentSnapshot
 
 /**
  * 声明式接管面的内置模板工厂（HYBRID-OPEN-W4A）。

@@ -1,14 +1,14 @@
 package com.eratw.port.platform.input
 
-import com.eratw.port.render.input.InputSession
-import com.eratw.port.render.input.MacroKeys
-import com.eratw.port.render.input.Submission
+import com.kotera.port.render.input.InputSession
+import com.kotera.port.render.input.MacroKeys
+import com.kotera.port.render.input.Submission
 
 /**
  * 键盘宏平台控制器（INPUT-BIND）—— 把「功能键 / 换组键」接到既有的渲染层输入模型上。
  *
  * 本类**不重写**任何宏规则：按键分派全部走 [InputSession.onMacroKey]
- * （它内部调 `MacroKeys.dispatch` 并查 [com.eratw.port.render.input.KeyMacroTable]），
+ * （它内部调 `MacroKeys.dispatch` 并查 [com.kotera.port.render.input.KeyMacroTable]），
  * 组切换与记录语义原样沿用 [MacroKeys] 的 KDoc 与其引用的 C# 行号。本类只做两件事：
  * 1. 把 [MacroKeys.Decision] 连同绑定层需要的「组名标签」与「是否吞键」收成一个 [Outcome]；
  * 2. 提供**唯一**的显式提交口 [submit]，钉住「宏只预填、提交必须手按」这条判据。
@@ -115,7 +115,7 @@ class KeyMacroController(val session: InputSession = InputSession()) {
      *
      * @property decision 沿用 [MacroKeys] 的四态结论；[onKey] 已把它落到会话上
      * @property groupLabel 换组时给绑定层显示的组名文本（`setNewMacroGroup` 的标签，
-     *   `MainWindow.cs:1601-1611`，文本取自 [com.eratw.port.render.input.KeyMacroTable.groupName]）；
+     *   `MainWindow.cs:1601-1611`，文本取自 [com.kotera.port.render.input.KeyMacroTable.groupName]）；
      *   其余结论为 null
      * @property consumed 是否吞掉该键：预填/记录原版 `return true`（`MainWindow.cs:505`、`:511`），
      *   换组走 `break` 不吞（`:527`、`:530`），不响应也不吞

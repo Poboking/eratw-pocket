@@ -1,8 +1,8 @@
 /** 本机收藏存储：读走 FileSystemPort，原子写走 writeBytes(atomic=true)；java.io.File 仅留过渡构造重载。 */
 package com.eratw.port.android.market
 
-import com.eratw.port.core.proc.defaultFileSystemPort
-import com.eratw.port.spi.PortIoException
+import com.kotera.port.core.proc.defaultFileSystemPort
+import com.kotera.port.spi.PortIoException
 
 /**
  * 市场包的**本机收藏**（CONTRACT-MKM-STATS-UI §1 D2）。

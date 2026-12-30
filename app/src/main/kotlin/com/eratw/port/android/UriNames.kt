@@ -17,7 +17,7 @@ import java.io.InputStream
  *
  * * 显示名回落：MOD 导入链取不到时回落 `null`（调用方折成读错误行上屏）；存档导入回落
  *   `SettingsStrings.selectedFileFallback` 的文案。经 [fallback] 参数表达。
- * * 读取上限：MOD 导入链 = [com.eratw.port.platform.storage.ModStore.MAX_MOD_BYTES]
+ * * 读取上限：MOD 导入链 = [com.kotera.port.platform.storage.ModStore.MAX_MOD_BYTES]
  *   （64 MiB，2026-11 从 32 MiB 抬高——口上 zip 整包要过这道闸）；存档导入 =
  *   [com.eratw.port.platform.save.SaveImport.MAX_SAVE_BYTES]（8 MiB）。经 [maxBytes] 参数表达。
  *

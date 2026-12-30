@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.patch.ModuleDescriptor
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.patch.ModuleDescriptor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

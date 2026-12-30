@@ -1,6 +1,6 @@
 package com.eratw.port.android
 
-import com.eratw.port.render.canvas.CanvasConsoleView
+import com.kotera.port.render.canvas.CanvasConsoleView
 import java.lang.ref.WeakReference
 
 /**

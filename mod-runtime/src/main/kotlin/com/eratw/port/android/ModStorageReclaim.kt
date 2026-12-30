@@ -1,7 +1,7 @@
 /** C 档：java.io/java.nio.file 文件 IO + core-vm save.SaveDiagnostics + JVM synchronized。 */
 package com.eratw.port.android
 
-import com.eratw.port.core.save.SaveDiagnostics
+import com.kotera.port.core.save.SaveDiagnostics
 import java.io.File
 import java.io.IOException
 import java.nio.charset.StandardCharsets

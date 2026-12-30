@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.save.SaveConfig
-import com.eratw.port.core.save.SaveDataProbe
+import com.kotera.port.core.save.SaveConfig
+import com.kotera.port.core.save.SaveDataProbe
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -192,7 +192,7 @@ class SaveCheckpointRunnerTest {
         // 这条不钉我自己的常量，而是问**生产代码**：官方自动存档槽 99 到底落到哪个文件名。
         // `SaveConfig.normalPath` 就是 `VariableEvaluator.cs:2023-2032` 的移植实现。
         assertEquals("save99.sav", SaveConfig.DEFAULT.normalPath(99))
-        assertEquals("eratw 实机开 SAV 文件夹 ⇒ sav/save99.sav", "sav/save99.sav", SaveConfig.ERATW.normalPath(99))
+        assertEquals("eratw 实机开 SAV 文件夹 ⇒ sav/save99.sav", "sav/save99.sav", SaveConfig.KOTERA.normalPath(99))
         assertEquals("save99.sav", SaveDataProbe.saveName(99L))
     }
     @Test

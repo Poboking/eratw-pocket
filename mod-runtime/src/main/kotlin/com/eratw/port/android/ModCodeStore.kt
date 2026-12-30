@@ -1,9 +1,9 @@
 /** C 档：java.io/java.nio/java.security + 依赖未上移的 core-vm save.SaveDiagnostics、本模块 ModHostLog/AtomicFiles。 */
 package com.eratw.port.android
 
-import com.eratw.port.core.save.SaveDiagnostics
+import com.kotera.port.core.save.SaveDiagnostics
 import com.eratw.port.modhost.ModHostLog
-import com.eratw.port.platform.storage.AtomicFiles
+import com.kotera.port.platform.storage.AtomicFiles
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files

@@ -29,8 +29,8 @@ class BootViewMetricsWireTest {
 
     private fun coreSourceOf(relative: String): String {
         val candidates = listOf(
-            File("../core-vm/src/main/kotlin/com/eratw/port/core/$relative"),
-            File("core-vm/src/main/kotlin/com/eratw/port/core/$relative"),
+            File("../core-vm/src/main/kotlin/com/kotera/port/core/$relative"),
+            File("core-vm/src/main/kotlin/com/kotera/port/core/$relative"),
         )
         val file = candidates.firstOrNull { it.isFile }
             ?: error("找不到 $relative（试过 ${candidates.joinToString { it.path }}）")

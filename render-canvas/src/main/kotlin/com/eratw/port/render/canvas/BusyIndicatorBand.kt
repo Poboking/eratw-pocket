@@ -1,6 +1,6 @@
-package com.eratw.port.render.canvas
+package com.kotera.port.render.canvas
 
-import com.eratw.port.core.host.BusyIndicator
+import com.kotera.port.core.host.BusyIndicator
 
 /**
  * 长页「少女祈祷中」横带的**纯几何/形态层**（JVM 可直测，不碰 Android `Canvas`）。

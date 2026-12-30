@@ -6,9 +6,9 @@ import android.os.Looper
 import android.os.StrictMode
 import android.os.SystemClock
 import android.util.Log
-import com.eratw.port.core.host.GraphicsPool
-import com.eratw.port.core.host.MemoryTier
-import com.eratw.port.core.loader.ProgramLoader
+import com.kotera.port.core.host.GraphicsPool
+import com.kotera.port.core.host.MemoryTier
+import com.kotera.port.core.loader.ProgramLoader
 import com.eratw.port.platform.image.SpriteBitmapSource
 
 /**

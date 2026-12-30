@@ -9,7 +9,7 @@ import org.junit.Test
  *
  * 本表现在只放「通用」文案（卡标题 / 启用说明）；2026-12-04 解耦重构后禁载文案
  * （intro/disabled）已删——禁载是编译期主人显式配置，运行期设置页不展示。
- * 插件专属文案按插件分段（[AiChatCopy]），各自的形状闸是 `AiChatCopyShapeTest`。
+ * 插件专属展示说明由各插件面板（[PluginConfigPanels]）承担，不进这张通用表。
  * 这条分界就是本测试存在的意义：谁往通用表里塞插件专属键，这里的计数立刻红。
  */
 class PluginPolicyCopyShapeTest {

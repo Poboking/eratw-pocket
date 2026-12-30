@@ -10,8 +10,8 @@ import com.eratw.port.android.PACK_META_MAX_ENTRY_BYTES
 import com.eratw.port.android.PACK_META_SCHEMA
 import com.eratw.port.android.PickedModFile
 import com.eratw.port.android.parsePackMeta
-import com.eratw.port.core.save.sha256Hex
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.core.save.sha256Hex
+import com.kotera.port.platform.storage.ModStore
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException

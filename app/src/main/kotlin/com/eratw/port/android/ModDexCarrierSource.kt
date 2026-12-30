@@ -7,10 +7,10 @@ import com.eratw.port.android.market.JsonNumber
 import com.eratw.port.android.market.JsonObject
 import com.eratw.port.android.market.JsonString
 import com.eratw.port.android.market.MarketJson
-import com.eratw.port.core.mod.DeclaredPermissions
-import com.eratw.port.core.mod.ModPermission
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.ModApi
+import com.kotera.port.core.mod.DeclaredPermissions
+import com.kotera.port.core.mod.ModPermission
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.ModApi
 import java.io.File
 
 /**

@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.update.Artifact
-import com.eratw.port.core.update.ModPatchChannel
+import com.kotera.port.core.update.Artifact
+import com.kotera.port.core.update.ModPatchChannel
 import java.security.MessageDigest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull

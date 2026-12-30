@@ -1,6 +1,6 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.patch.BaseSignatureCatalog
+import com.kotera.port.core.patch.BaseSignatureCatalog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule

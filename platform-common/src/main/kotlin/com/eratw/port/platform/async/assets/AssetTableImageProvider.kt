@@ -1,10 +1,10 @@
 package com.eratw.port.platform.async.assets
 
-import com.eratw.port.core.async.resource.AssetDecoder
-import com.eratw.port.core.async.resource.AssetKey
-import com.eratw.port.core.async.resource.AssetState
-import com.eratw.port.core.async.resource.AssetTable
-import com.eratw.port.core.async.resource.LoadPriority
+import com.kotera.port.core.async.resource.AssetDecoder
+import com.kotera.port.core.async.resource.AssetKey
+import com.kotera.port.core.async.resource.AssetState
+import com.kotera.port.core.async.resource.AssetTable
+import com.kotera.port.core.async.resource.LoadPriority
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 

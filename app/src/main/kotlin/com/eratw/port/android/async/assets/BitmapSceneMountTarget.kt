@@ -1,7 +1,7 @@
 package com.eratw.port.android.async.assets
 
 import android.graphics.Bitmap
-import com.eratw.port.core.async.resource.AssetKey
+import com.kotera.port.core.async.resource.AssetKey
 import com.eratw.port.platform.async.assets.AssetMountTarget
 import com.eratw.port.platform.async.assets.IdentityMountPool
 

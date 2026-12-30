@@ -30,7 +30,7 @@ import com.eratw.port.android.portraitQuickMacroStyle
 import com.eratw.port.android.RailOptionRules
 import com.eratw.port.android.UiPrefs
 import com.eratw.port.android.railRowsOf
-import com.eratw.port.core.host.ConsoleOption
+import com.kotera.port.core.host.ConsoleOption
 
 /**
  * 竖屏三区壳的**底部指令盘**（设计稿 `docs/竖屏布局设计稿.md` §4.3 是唯一规格）。

@@ -1,9 +1,9 @@
 package com.eratw.port.android.async
 
-import com.eratw.port.core.host.RuntimeAux
-import com.eratw.port.core.host.async.AsyncCancelRegistry
-import com.eratw.port.core.host.async.SessionCancellationToken
-import com.eratw.port.core.host.async.asyncCancelRegistry
+import com.kotera.port.core.host.RuntimeAux
+import com.kotera.port.core.host.async.AsyncCancelRegistry
+import com.kotera.port.core.host.async.SessionCancellationToken
+import com.kotera.port.core.host.async.asyncCancelRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

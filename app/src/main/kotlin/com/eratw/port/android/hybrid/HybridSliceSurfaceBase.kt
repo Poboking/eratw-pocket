@@ -1,13 +1,13 @@
 package com.eratw.port.android.hybrid
 
-import com.eratw.port.core.screen.ScreenKey
-import com.eratw.port.render.frame.FragmentFrame
-import com.eratw.port.render.frame.FragmentId
-import com.eratw.port.render.frame.FragmentKind
-import com.eratw.port.render.frame.FragmentSnapshot
-import com.eratw.port.render.frame.HitPolicy
-import com.eratw.port.render.frame.LayerClaim
-import com.eratw.port.render.frame.LayerKind
+import com.kotera.port.core.screen.ScreenKey
+import com.kotera.port.render.frame.FragmentFrame
+import com.kotera.port.render.frame.FragmentId
+import com.kotera.port.render.frame.FragmentKind
+import com.kotera.port.render.frame.FragmentSnapshot
+import com.kotera.port.render.frame.HitPolicy
+import com.kotera.port.render.frame.LayerClaim
+import com.kotera.port.render.frame.LayerKind
 
 /**
  * 面的**整屏接管意图**（W4B A4，架构组定稿口径）：「谁有权整屏接管」是面的固有声明，

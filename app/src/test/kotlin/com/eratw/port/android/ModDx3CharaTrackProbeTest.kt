@@ -1,16 +1,16 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.code.CodeBuilder
-import com.eratw.port.core.code.Opcode
-import com.eratw.port.core.code.Program
-import com.eratw.port.core.compile.PatchCompiler
-import com.eratw.port.core.err.CodeEE
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.core.patch.BaseSignatureCatalog
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.proc.FuncMeta
-import com.eratw.port.core.proc.GameSession
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.core.code.CodeBuilder
+import com.kotera.port.core.code.Opcode
+import com.kotera.port.core.code.Program
+import com.kotera.port.core.compile.PatchCompiler
+import com.kotera.port.core.err.CodeEE
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.core.patch.BaseSignatureCatalog
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.proc.FuncMeta
+import com.kotera.port.core.proc.GameSession
+import com.kotera.port.platform.storage.ModStore
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
@@ -291,7 +291,7 @@ class ModDx3CharaTrackProbeTest {
         // 本侧告警现址：app/src/main/kotlin/com/eratw/port/android/ModImportController.kt:2349-2356
         //   degradedOverrideKeys → 「覆盖函数 … 在本体侧车无签名指纹，按覆盖装载但 ABI 未校验——
         //   若该函数形参/返回通道与本体不一致，报错在运行期，请向口上作者反馈」；
-        //   链接相位判据汇：core-vm/src/main/kotlin/com/eratw/port/core/code/SymbolCatalog.kt:297-335 reportOverrideVerdict。
+        //   链接相位判据汇：core-vm/src/main/kotlin/com/kotera/port/core/code/SymbolCatalog.kt:297-335 reportOverrideVerdict。
         val root = tmp.newFolder("game-b1")
         val detail = imported(
             controllerIn(root).import(

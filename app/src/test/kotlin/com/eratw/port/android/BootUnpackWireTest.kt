@@ -19,7 +19,7 @@ class BootUnpackWireTest {
 
     @Test
     fun `core 判据表把更新档与让位档放在同一张表`() {
-        val lines = effectiveLines(sourceOf("core-vm/src/main/kotlin/com/eratw/port/core/update/UpdatePolicy.kt"))
+        val lines = effectiveLines(sourceOf("core-vm/src/main/kotlin/com/kotera/port/core/update/UpdatePolicy.kt"))
         assertTrue("判据表函数掉了", lines.any { it.startsWith("fun bundledAssetNeedsCopy(") })
         assertTrue(
             "让位档必须只在目标已在位时跳过（反向证明：撤掉这一支行为级用例应红）",

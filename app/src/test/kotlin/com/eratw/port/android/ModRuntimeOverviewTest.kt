@@ -1,11 +1,11 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.mod.MOD_STORAGE_WARN_BYTES
-import com.eratw.port.core.mod.MOD_STORAGE_WARN_KEYS
-import com.eratw.port.core.mod.ModStorageSectionCodec
-import com.eratw.port.core.mod.ModStorageStore
-import com.eratw.port.core.mod.RegisteredFaces
-import com.eratw.port.modapi.TimingSample
+import com.kotera.port.core.mod.MOD_STORAGE_WARN_BYTES
+import com.kotera.port.core.mod.MOD_STORAGE_WARN_KEYS
+import com.kotera.port.core.mod.ModStorageSectionCodec
+import com.kotera.port.core.mod.ModStorageStore
+import com.kotera.port.core.mod.RegisteredFaces
+import com.kotera.port.modapi.TimingSample
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull

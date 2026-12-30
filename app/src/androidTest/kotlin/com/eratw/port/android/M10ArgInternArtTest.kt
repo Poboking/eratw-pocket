@@ -1,18 +1,18 @@
 package com.eratw.port.android
 
 import android.util.Log
-import com.eratw.port.core.code.CodeBuilder
-import com.eratw.port.core.code.ErbcWriter
-import com.eratw.port.core.code.Opcode
-import com.eratw.port.core.code.Program
-import com.eratw.port.core.code.SlotAddr
-import com.eratw.port.core.expr.IntLiteral
-import com.eratw.port.core.expr.OperandType
-import com.eratw.port.core.expr.OperatorCode
-import com.eratw.port.core.expr.VarRef
-import com.eratw.port.core.loader.ProgramLoader
-import com.eratw.port.core.stmt.AssignStmt
-import com.eratw.port.core.stmt.SpSetArgument
+import com.kotera.port.core.code.CodeBuilder
+import com.kotera.port.core.code.ErbcWriter
+import com.kotera.port.core.code.Opcode
+import com.kotera.port.core.code.Program
+import com.kotera.port.core.code.SlotAddr
+import com.kotera.port.core.expr.IntLiteral
+import com.kotera.port.core.expr.OperandType
+import com.kotera.port.core.expr.OperatorCode
+import com.kotera.port.core.expr.VarRef
+import com.kotera.port.core.loader.ProgramLoader
+import com.kotera.port.core.stmt.AssignStmt
+import com.kotera.port.core.stmt.SpSetArgument
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -34,7 +34,7 @@ import org.junit.Test
  * HotSpot 上是好的，而**内部自检（`hashOf`/`sameStructure`/`canonicalize`）用的就是那张坏表**，
  * 从进程内部根本看不出异常。所以这一条只断言「从外面读回来」的值，跑在真机运行时上。
  *
- * 修好之后 [com.eratw.port.core.stmt.ArgInterner] 每次建表都会自证一次（`probeShapes`）：
+ * 修好之后 [com.kotera.port.core.stmt.ArgInterner] 每次建表都会自证一次（`probeShapes`）：
  * 反射再退化成那样，装载当场抛「形状表自检失败：… 只差 X 仍被并成同一代表」而不是把错值
  * 带进整局。本用例是那条自检在 ART 上的对拍。
  */
@@ -42,7 +42,7 @@ class M10ArgInternArtTest {
 
     private fun varI() = VarRef("I", listOf(IntLiteral(0L)), operandType = OperandType.INT)
 
-    private fun set(dest: VarRef, op: OperatorCode, term: com.eratw.port.core.expr.Expr?) =
+    private fun set(dest: VarRef, op: OperatorCode, term: com.kotera.port.core.expr.Expr?) =
         AssignStmt(dest, op, SpSetArgument(dest, term), 1, "SET")
 
     private fun program(): Program {

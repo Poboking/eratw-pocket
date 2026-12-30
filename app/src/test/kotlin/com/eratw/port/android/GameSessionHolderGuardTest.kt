@@ -1,14 +1,14 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.code.CodeBuilder
-import com.eratw.port.core.code.Opcode
-import com.eratw.port.core.code.Program
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.core.proc.FuncMeta
-import com.eratw.port.core.proc.GameSession
-import com.eratw.port.core.proc.SessionIdentity
-import com.eratw.port.core.proc.SessionRuntime
-import com.eratw.port.core.proc.SessionUi
+import com.kotera.port.core.code.CodeBuilder
+import com.kotera.port.core.code.Opcode
+import com.kotera.port.core.code.Program
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.core.proc.FuncMeta
+import com.kotera.port.core.proc.GameSession
+import com.kotera.port.core.proc.SessionIdentity
+import com.kotera.port.core.proc.SessionRuntime
+import com.kotera.port.core.proc.SessionUi
 import java.nio.file.Files
 import java.nio.file.Path
 import org.junit.Assert.assertEquals

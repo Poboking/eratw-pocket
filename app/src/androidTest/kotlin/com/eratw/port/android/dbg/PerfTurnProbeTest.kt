@@ -3,8 +3,8 @@ package com.eratw.port.android.dbg
 import android.os.Debug
 import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
-import com.eratw.port.core.code.Program
-import com.eratw.port.core.loader.ProgramLoader
+import com.kotera.port.core.code.Program
+import com.kotera.port.core.loader.ProgramLoader
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File

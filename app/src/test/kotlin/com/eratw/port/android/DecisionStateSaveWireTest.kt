@@ -1,27 +1,27 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.fn.NativeMethodRegistry
-import com.eratw.port.core.mod.DecisionState
-import com.eratw.port.core.mod.DecisionStateCodec
-import com.eratw.port.core.mod.ModContextImpl
-import com.eratw.port.core.mod.ModDeclarationAdapter
-import com.eratw.port.core.save.SidecarBinding
-import com.eratw.port.core.save.SidecarSaveBundle
-import com.eratw.port.core.save.SidecarSaveWiring
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.ActionCandidate
-import com.eratw.port.core.mod.ActionExecutionOutcome
-import com.eratw.port.core.mod.JobSchedulerStateCodec
-import com.eratw.port.core.mod.JobState
-import com.eratw.port.modapi.ActionSelectionContext
-import com.eratw.port.modapi.EntityId
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.GameTime
-import com.eratw.port.modapi.JobDecl
-import com.eratw.port.modapi.JobTemplateDecl
-import com.eratw.port.modapi.ModContext
-import com.eratw.port.modapi.ModManifest
-import com.eratw.port.modapi.ReservationKey
+import com.kotera.port.core.fn.NativeMethodRegistry
+import com.kotera.port.core.mod.DecisionState
+import com.kotera.port.core.mod.DecisionStateCodec
+import com.kotera.port.core.mod.ModContextImpl
+import com.kotera.port.core.mod.ModDeclarationAdapter
+import com.kotera.port.core.save.SidecarBinding
+import com.kotera.port.core.save.SidecarSaveBundle
+import com.kotera.port.core.save.SidecarSaveWiring
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.ActionCandidate
+import com.kotera.port.core.mod.ActionExecutionOutcome
+import com.kotera.port.core.mod.JobSchedulerStateCodec
+import com.kotera.port.core.mod.JobState
+import com.kotera.port.modapi.ActionSelectionContext
+import com.kotera.port.modapi.EntityId
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.GameTime
+import com.kotera.port.modapi.JobDecl
+import com.kotera.port.modapi.JobTemplateDecl
+import com.kotera.port.modapi.ModContext
+import com.kotera.port.modapi.ModManifest
+import com.kotera.port.modapi.ReservationKey
 import java.nio.file.Files
 import java.nio.file.Path
 import org.junit.Assert.assertEquals
@@ -53,7 +53,7 @@ class DecisionStateSaveWireTest {
     }
 
     private fun writeManifest(root: Path, fileName: String, manifest: ModManifest) {
-        val bytes = com.eratw.port.core.patch.ManifestCodec.encode(
+        val bytes = com.kotera.port.core.patch.ManifestCodec.encode(
             ModDeclarationAdapter.toDescriptor(manifest),
         )
         Files.write(root.resolve("mods").resolve("rt2").resolve(fileName), bytes)
@@ -66,7 +66,7 @@ class DecisionStateSaveWireTest {
             "mod_a.manifest",
             ModManifest(
                 packageId = "mod.a",
-                archetypes = listOf(com.eratw.port.modapi.ArchetypeDecl("mod.a.trait")),
+                archetypes = listOf(com.kotera.port.modapi.ArchetypeDecl("mod.a.trait")),
                 jobs = listOf(JobDecl(jobId = "daily", everyDays = 1L, firstDay = 0L)),
                 jobTemplates = listOf(JobTemplateDecl(templateKey = "evt")),
             ),
@@ -349,7 +349,7 @@ class DecisionStateSaveWireTest {
             entityGraphPayload = fresh.entityGraphPayload,
             chunks = fresh.chunks,
             virtualNoSnapshot = fresh.virtualNoSnapshot,
-            stateSegments = com.eratw.port.core.save.SidecarStateSegments(
+            stateSegments = com.kotera.port.core.save.SidecarStateSegments(
                 decisionState = "not-a-decision-state".toByteArray(Charsets.UTF_8),
                 jobState = fresh.jobStatePayload,
             ),
@@ -400,7 +400,7 @@ class DecisionStateSaveWireTest {
             entityGraphPayload = fresh.entityGraphPayload,
             chunks = fresh.chunks,
             virtualNoSnapshot = fresh.virtualNoSnapshot,
-            stateSegments = com.eratw.port.core.save.SidecarStateSegments(
+            stateSegments = com.kotera.port.core.save.SidecarStateSegments(
                 decisionState = DecisionStateCodec.encode(state),
                 jobState = fresh.jobStatePayload,
             ),
@@ -434,7 +434,7 @@ class DecisionStateSaveWireTest {
     fun `两段全空编码与增补前字节同形`() {
         val registry = ByteArray(16) { it.toByte() }
         val graph = ByteArray(8) { (it + 1).toByte() }
-        val chunks = listOf(com.eratw.port.core.save.PackageChunk("mod.a", byteArrayOf(1, 2, 3)))
+        val chunks = listOf(com.kotera.port.core.save.PackageChunk("mod.a", byteArrayOf(1, 2, 3)))
         val binding = SidecarBinding(1L, 2L, 3)
         val bytes = SidecarSaveBundle(
             binding = binding,
@@ -457,7 +457,7 @@ class DecisionStateSaveWireTest {
             entityGraphPayload = graph,
             chunks = chunks,
             virtualNoSnapshot = ByteArray(0),
-            stateSegments = com.eratw.port.core.save.SidecarStateSegments(
+            stateSegments = com.kotera.port.core.save.SidecarStateSegments(
                 decisionState = byteArrayOf(9),
                 jobState = ByteArray(0),
             ),

@@ -391,9 +391,9 @@ internal object LastBreath {
      * 逐字段与来源的对应（端点侧对账用）：
      * - `死前心跳`：pid / 墙钟时间 / 该进程已运行毫秒；
      * - `堆水位`：`Runtime.totalMemory-freeMemory` / `maxMemory` + `Debug.getNativeHeapAllocatedSize`；
-     * - `会话状态`：[com.eratw.port.core.proc.ProcessRuntime.systemState] + 最近一次
+     * - `会话状态`：[com.kotera.port.core.proc.ProcessRuntime.systemState] + 最近一次
      *   `BeginFlow` 步（`StateStep` 的 from/handler/outcome）+ 装配态与等待点；
-     * - `图形池`：[com.eratw.port.core.host.GraphicsPool.stats] 的条目数与 `retainedBytes`；
+     * - `图形池`：[com.kotera.port.core.host.GraphicsPool.stats] 的条目数与 `retainedBytes`；
      * - `最近 HostEvent`：[EventJournal] 环尾（类型与计数，无变量取值）；
      * - `冻结现场`：[StallWatch] 的帧间隔 + 该次冻结的栈文本（来自 `StallSentinel`）。
      *
@@ -574,7 +574,7 @@ internal enum class CheckpointSignal {
  *
  * 既有的水位自救全部挂在**前台**的回合边界（`GameHost.releaseImagePixelsIfHeapHigh`，
  * 80% / 92% 两档）与页中检查点上 —— 那两条路都要求脚本线程在转。应用退到后台之后
- * 脚本线程按 [com.eratw.port.core.proc.GameSession.setBackgroundPaused] 冻结在安全点，
+ * 脚本线程按 [com.kotera.port.core.proc.GameSession.setBackgroundPaused] 冻结在安全点，
  * 回合边界再也不来；此时若 Java 堆还贴在上面（真机上「切出去看个群 → 回来应用没了」
  * 就是这个形状），既有通道一次都不会开火。本类补的就是这一条**按水位触发**的接线。
  *

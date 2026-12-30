@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.code.SymbolCatalog
-import com.eratw.port.core.vars.VariableStore
+import com.kotera.port.core.code.SymbolCatalog
+import com.kotera.port.core.vars.VariableStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull

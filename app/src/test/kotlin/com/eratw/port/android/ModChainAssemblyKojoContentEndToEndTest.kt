@@ -1,18 +1,18 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.code.Program
-import com.eratw.port.core.host.NoopInputSink
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.core.loader.ProgramLoader
-import com.eratw.port.core.mod.CompiledModule
-import com.eratw.port.core.mod.ErbModuleContainer
-import com.eratw.port.core.mod.ModChainRuntimePlan
-import com.eratw.port.core.patch.BaseSignatureCatalog
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.patch.ModuleDescriptor
-import com.eratw.port.core.proc.GameSession
-import com.eratw.port.erbcc.compile.ErbModuleCompiler
-import com.eratw.port.erbcc.compile.SignatureExport
+import com.kotera.port.core.code.Program
+import com.kotera.port.core.host.NoopInputSink
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.core.loader.ProgramLoader
+import com.kotera.port.core.mod.CompiledModule
+import com.kotera.port.core.mod.ErbModuleContainer
+import com.kotera.port.core.mod.ModChainRuntimePlan
+import com.kotera.port.core.patch.BaseSignatureCatalog
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.patch.ModuleDescriptor
+import com.kotera.port.core.proc.GameSession
+import com.kotera.port.erbcc.compile.ErbModuleCompiler
+import com.kotera.port.erbcc.compile.SignatureExport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -139,8 +139,8 @@ class ModChainAssemblyKojoContentEndToEndTest {
         }
         val params = paramNames.map { SignatureExport.paramOf(it, it, null) }
         return SignatureExport.render(
-            com.eratw.port.core.frontend.SignatureExport.FunctionSignature(
-                params, com.eratw.port.core.frontend.SignatureExport.ReturnChannel.UNKNOWN,
+            com.kotera.port.core.frontend.SignatureExport.FunctionSignature(
+                params, com.kotera.port.core.frontend.SignatureExport.ReturnChannel.UNKNOWN,
             ),
         )
     }

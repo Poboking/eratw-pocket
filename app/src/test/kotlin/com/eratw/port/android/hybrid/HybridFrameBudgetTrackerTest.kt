@@ -1,7 +1,7 @@
 package com.eratw.port.android.hybrid
 
-import com.eratw.port.render.view.ConsoleScreen
-import com.eratw.port.render.view.ScreenRows
+import com.kotera.port.render.view.ConsoleScreen
+import com.kotera.port.render.view.ScreenRows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull

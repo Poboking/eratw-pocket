@@ -1,19 +1,19 @@
-package com.eratw.port.render.canvas
+package com.kotera.port.render.canvas
 
-import com.eratw.port.core.host.DisplayDivBlock
-import com.eratw.port.core.host.DisplayDivChildLine
-import com.eratw.port.render.RenderLine
-import com.eratw.port.render.RunKind
-import com.eratw.port.render.TextRun
-import com.eratw.port.render.adapter.DivOverlayFrame
-import com.eratw.port.render.adapter.DivOverlayPlanner
-import com.eratw.port.render.adapter.HtmlRunFlatten
-import com.eratw.port.render.button.ButtonAcceptance
-import com.eratw.port.render.displaylist.DrawCmd
-import com.eratw.port.render.displaylist.InlineGraphic
-import com.eratw.port.render.glyph.CellMetrics
-import com.eratw.port.render.view.ConsoleScreen
-import com.eratw.port.render.view.RowLayout
+import com.kotera.port.core.host.DisplayDivBlock
+import com.kotera.port.core.host.DisplayDivChildLine
+import com.kotera.port.render.RenderLine
+import com.kotera.port.render.RunKind
+import com.kotera.port.render.TextRun
+import com.kotera.port.render.adapter.DivOverlayFrame
+import com.kotera.port.render.adapter.DivOverlayPlanner
+import com.kotera.port.render.adapter.HtmlRunFlatten
+import com.kotera.port.render.button.ButtonAcceptance
+import com.kotera.port.render.displaylist.DrawCmd
+import com.kotera.port.render.displaylist.InlineGraphic
+import com.kotera.port.render.glyph.CellMetrics
+import com.kotera.port.render.view.ConsoleScreen
+import com.kotera.port.render.view.RowLayout
 import kotlin.math.floor
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -65,7 +65,7 @@ class CanvasPixelCellFallbackBehaviorTest {
      * 行表给等分行带（tops[i] = i * 行高），于是「点击点落在第几行」完全由夹具说了算。
      *
      * **两把行表尺的重合条件**（2026-11-26 首跑在此判红，别把 BLANK_LINES 改回 12）：本行表是
-     * 顶对齐，而屏侧 ButtonLayer.rowTargetAt（render/src/main/kotlin/com/eratw/port/render/button/
+     * 顶对齐，而屏侧 ButtonLayer.rowTargetAt（render/src/main/kotlin/com/kotera/port/render/button/
      * ButtonLayer.kt:962-972）逆算是**底对齐** = canvasHeightPx - (rowCount - row) * lineHeight，
      * rowCount = ConsoleScreen.kt:406 的 visibleRows().size。只有 rowCount * 行高 == canvasHeightPx
      * （窗口被填满）时两者恒等；行数少于窗口行数的夹具里，探针点会落在正文行之上，

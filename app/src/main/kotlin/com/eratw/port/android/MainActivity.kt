@@ -46,11 +46,10 @@ import com.eratw.port.android.render.WgpuRenderWatchdog
 import com.eratw.port.android.portrait.PORTRAIT_HUD_TAIL_LINES
 import com.eratw.port.android.ui.EratwInk
 import com.eratw.port.android.ui.design.shellThemeOf
-import com.eratw.port.core.config.ConfigKey
-import com.eratw.port.core.host.AndroidKeyCodes
-import com.eratw.port.core.host.ConsoleOption
-import com.eratw.port.core.plugin.ChatTransport
-import com.eratw.port.core.host.InputRequest
+import com.kotera.port.core.config.ConfigKey
+import com.kotera.port.core.host.AndroidKeyCodes
+import com.kotera.port.core.host.ConsoleOption
+import com.kotera.port.core.host.InputRequest
 import com.eratw.port.platform.config.SettingsStore
 import com.eratw.port.platform.input.BlankTapPolicy
 import com.eratw.port.platform.input.ConsoleTapDecision
@@ -65,12 +64,12 @@ import com.eratw.port.platform.input.TouchGestureController
 import com.eratw.port.platform.storage.GameAssetInstaller
 import com.eratw.port.platform.storage.GameAssetTree
 import com.eratw.port.platform.storage.GameStorage
-import com.eratw.port.render.RenderLine
-import com.eratw.port.render.button.ButtonAcceptance
-import com.eratw.port.render.RunKind
-import com.eratw.port.render.canvas.CanvasConsoleView
-import com.eratw.port.render.input.KeyMacroTable
-import com.eratw.port.render.view.ScreenRows
+import com.kotera.port.render.RenderLine
+import com.kotera.port.render.button.ButtonAcceptance
+import com.kotera.port.render.RunKind
+import com.kotera.port.render.canvas.CanvasConsoleView
+import com.kotera.port.render.input.KeyMacroTable
+import com.kotera.port.render.view.ScreenRows
 import com.eratw.port.uicontract.ShellMacro
 import com.eratw.port.android.ui.EratwShellDialog
 import java.io.File
@@ -2557,14 +2556,14 @@ class MainActivity : ComponentActivity() {
     /**
      * NativePlugin 适配器表（PLUGIN-ASSEMBLY）：**只在 UI 线程**调用一次。
      *
-     * 装配、传输选择（清单 `transportId`）、诊断上屏全部收敛在 [NativePluginWiring]；
-     * 壳层这里只做一次转发。重构前这段有 60 行 AI 专属代码（配置快照、传输两层套娃、
-     * 慢提示装饰、Toast 通道），加第二个插件就得原样再写一遍（AGENTS §2 铁律 11）。
+     * 装配与三个平台端口（HTTP / Keystore / 内置配置读取）全部收敛在 [NativePluginWiring]；
+     * 壳层这里只做一次转发（AGENTS §2 铁律 11：壳层只做装配转发，领域语义收敛在拥有它的类）。
+     * 配置与密钥已回归游戏内 `[AI/TTS设置]` 菜单（`global.sav`），这里只传游戏根。
      *
      * 编译期未启用任何插件 ⇒ 空表，宿主照旧给缺席位静默空转，出厂零变化。
      */
-    private fun nativePluginMethods(): Map<String, com.eratw.port.core.fn.NativeMethod> =
-        NativePluginWiring.methods(this, UiPrefs.settingsLanguage(this))
+    private fun nativePluginMethods(gameRoot: String): Map<String, com.kotera.port.core.fn.NativeMethod> =
+        NativePluginWiring.methods(gameRoot)
 
     private fun startGameOrDemo(storage: GameStorage) {
         // CONTRACT-THIRDPARTY-FAULT §4.5：失败屏「卸载相关附加内容并重新启动」排下的一次性
@@ -2579,10 +2578,10 @@ class MainActivity : ComponentActivity() {
         shell.skipping = false
         var candidate: GameHost? = null
         try {
-            // NativePlugin 适配器表（PLUGIN-ASSEMBLY）：UI 线程这一拍把配置/凭据快照取好，
-            // 装配期（VM 线程）只消费现成方法表，绝不摸 SharedPreferences/Keystore。
+            // NativePlugin 适配器表（PLUGIN-ASSEMBLY）：配置与密钥已回归游戏内菜单，这里只传游戏根；
+            // 装配期（VM 线程）只消费现成方法表。
             // 编译期未启用 ai-chat ⇒ 空表，宿主照旧给缺席位静默空转，出厂零变化。
-            val nativePluginMethods = nativePluginMethods()
+            val nativePluginMethods = nativePluginMethods(storage.gameRoot().absolutePath)
             val host = GameHost(
                 storage,
                 consoleView,

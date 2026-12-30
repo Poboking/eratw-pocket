@@ -11,7 +11,7 @@ import kotlin.math.roundToInt
  *
  * ## 动作语义
  * - [Action.Tap]：一次单击，携带**按下时**的列号，供后续按钮命中用。列号是半角格（与
- *   [com.eratw.port.render.button.ButtonLayer] 的命中坐标同一空间，见该文件 KDoc 的「输入与坐标」）。
+ *   [com.kotera.port.render.button.ButtonLayer] 的命中坐标同一空间，见该文件 KDoc 的「输入与坐标」）。
  *   原版在 `mainPicBox_MouseDown` 就处理点击（`MainWindow.cs:784`），触屏必须等抬手才能分辨
  *   滑动；按钮命中列仍按按下点算，免得抬手时的横向漂移改写目标。
  * - [Action.Skip]：跳过消息。等价于原版右键/`Esc` 提交时的 `mesSkip = true`
@@ -19,7 +19,7 @@ import kotlin.math.roundToInt
  *   置真（`EmueraConsole.cs:1371-1373`），输入循环随后空转程序直到需要取值
  *   （`EmueraConsole.cs:1451-1456`）。
  * - [Action.Scroll]：纵向滚动。`lines > 0` 表示看更晚的行（视图内容上移），`lines < 0`
- *   表示回看更早的行。口径与 [com.eratw.port.render.scroll.Viewport.scrollDown] 一致，
+ *   表示回看更早的行。口径与 [com.kotera.port.render.scroll.Viewport.scrollDown] 一致，
  *   也等于滚轮 `delta < 0` 的那一侧：原式 `-Math.Sign(e.Delta) * SmallChange * ScrollHeight`
  *   （`MainWindow.cs:1262`）。**绘制侧接线取 [Action.Scroll.scrollRowsSteps]**（与
  *   `ScrollLineAccumulator` 的读数同号 = 内容跟着手指走），别在调用处自己取反。

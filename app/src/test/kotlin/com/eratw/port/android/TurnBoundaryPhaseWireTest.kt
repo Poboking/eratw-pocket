@@ -1,21 +1,21 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.diag.DiagnosticDomain
-import com.eratw.port.core.diag.DiagnosticOutcome
-import com.eratw.port.core.fn.NativeMethodRegistry
-import com.eratw.port.core.mod.JobScheduler
-import com.eratw.port.core.mod.ModDeclarationAdapter
-import com.eratw.port.core.mod.ModRuntimeHost
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.ArchetypeDecl
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.JobDecl
-import com.eratw.port.modapi.JobHandler
-import com.eratw.port.modapi.JobTemplateDecl
-import com.eratw.port.modapi.ModContext
-import com.eratw.port.modapi.ModManifest
-import com.eratw.port.modapi.PhaseDecl
+import com.kotera.port.core.diag.DiagnosticDomain
+import com.kotera.port.core.diag.DiagnosticOutcome
+import com.kotera.port.core.fn.NativeMethodRegistry
+import com.kotera.port.core.mod.JobScheduler
+import com.kotera.port.core.mod.ModDeclarationAdapter
+import com.kotera.port.core.mod.ModRuntimeHost
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.ArchetypeDecl
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.JobDecl
+import com.kotera.port.modapi.JobHandler
+import com.kotera.port.modapi.JobTemplateDecl
+import com.kotera.port.modapi.ModContext
+import com.kotera.port.modapi.ModManifest
+import com.kotera.port.modapi.PhaseDecl
 import java.nio.file.Files
 import java.nio.file.Path
 import org.junit.Assert.assertEquals
@@ -28,7 +28,7 @@ import org.junit.Test
  *
  * 为什么单独一个文件：[ModRuntimeAssemblyWireTest] 已触 detekt `LargeClass` 阈值；detekt 纪律
  * 又不许加 `@Suppress`、不许改 baseline/阈值，所以按面拆文件，而不是往那个类里继续堆。
- * 语义权威见 `ModRuntimeAssembly.onTurnBoundary` 与 `com.eratw.port.core.mod.TurnPhaseClock`
+ * 语义权威见 `ModRuntimeAssembly.onTurnBoundary` 与 `com.kotera.port.core.mod.TurnPhaseClock`
  * 的 KDoc（相位只从 DAY 派生；官方 C# 无游戏相位概念，属移植侧扩展）。
  */
 class TurnBoundaryPhaseWireTest {

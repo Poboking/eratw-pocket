@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
 import android.content.Context
-import com.eratw.port.core.update.ModPatchChannel
+import com.kotera.port.core.update.ModPatchChannel
 import com.eratw.port.modhost.ModHostLog
 import java.io.File
 import java.security.MessageDigest

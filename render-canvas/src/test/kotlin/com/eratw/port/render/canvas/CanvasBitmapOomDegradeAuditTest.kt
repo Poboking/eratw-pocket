@@ -1,4 +1,4 @@
-package com.eratw.port.render.canvas
+package com.kotera.port.render.canvas
 
 import java.nio.file.Path
 import kotlin.io.path.readText
@@ -14,7 +14,7 @@ import kotlin.test.assertTrue
  * ## 钉的是哪条病
  *
  * 端点 0.2.38/0.2.39 那批 512 MiB 挡报告里，Java 堆侧的分配点已由
- * [com.eratw.port.render.memory.PixelPreflight] 在**要之前**判一次；本屏这三块是
+ * [com.kotera.port.render.memory.PixelPreflight] 在**要之前**判一次；本屏这三块是
  * **native** 位图，Android 不暴露单进程 native 上限（没有可对的分母，理由逐字在册：
  * `platform/.../SpriteBitmapSource.kt` 的 `SHEET_CACHE_BUDGET_BYTES`、
  * `app/.../GraphicsTrimPlan.kt` 的「水位判据只看 Java 堆」两段），所以本路对它们只做两件事：

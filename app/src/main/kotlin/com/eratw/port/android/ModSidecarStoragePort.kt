@@ -1,27 +1,27 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.mod.DecisionStateCodec
-import com.eratw.port.core.mod.JobSchedulerStateCodec
-import com.eratw.port.core.mod.MOD_STORAGE_RESERVED_KEY_PREFIX
-import com.eratw.port.core.mod.ModContextImpl
-import com.eratw.port.core.mod.ModRuntimeHost
-import com.eratw.port.core.mod.ModStorageStore
-import com.eratw.port.core.mod.globalSectionsSnapshot
-import com.eratw.port.core.mod.loadGlobal
-import com.eratw.port.core.mod.remapDurableContexts
-import com.eratw.port.core.save.CrossDeviceSidecarStoragePort
-import com.eratw.port.core.save.GlobalSidecarStoragePort
-import com.eratw.port.core.save.ModCsvValueCodec
-import com.eratw.port.core.save.PackageChunk
-import com.eratw.port.core.save.SaveService
-import com.eratw.port.core.save.SidecarBinding
-import com.eratw.port.core.save.SidecarChunkGroups
-import com.eratw.port.core.save.SidecarRestoreResult
-import com.eratw.port.core.save.SidecarStateSegments
-import com.eratw.port.core.save.SidecarSaveBundle
-import com.eratw.port.core.save.SidecarStoragePort
-import com.eratw.port.core.vars.ModCsvValueBag
-import com.eratw.port.core.vars.ModCsvValueRestorer
+import com.kotera.port.core.mod.DecisionStateCodec
+import com.kotera.port.core.mod.JobSchedulerStateCodec
+import com.kotera.port.core.mod.MOD_STORAGE_RESERVED_KEY_PREFIX
+import com.kotera.port.core.mod.ModContextImpl
+import com.kotera.port.core.mod.ModRuntimeHost
+import com.kotera.port.core.mod.ModStorageStore
+import com.kotera.port.core.mod.globalSectionsSnapshot
+import com.kotera.port.core.mod.loadGlobal
+import com.kotera.port.core.mod.remapDurableContexts
+import com.kotera.port.core.save.CrossDeviceSidecarStoragePort
+import com.kotera.port.core.save.GlobalSidecarStoragePort
+import com.kotera.port.core.save.ModCsvValueCodec
+import com.kotera.port.core.save.PackageChunk
+import com.kotera.port.core.save.SaveService
+import com.kotera.port.core.save.SidecarBinding
+import com.kotera.port.core.save.SidecarChunkGroups
+import com.kotera.port.core.save.SidecarRestoreResult
+import com.kotera.port.core.save.SidecarStateSegments
+import com.kotera.port.core.save.SidecarSaveBundle
+import com.kotera.port.core.save.SidecarStoragePort
+import com.kotera.port.core.vars.ModCsvValueBag
+import com.kotera.port.core.vars.ModCsvValueRestorer
 
 /**
  * [SidecarStoragePort]（槽档）与 [GlobalSidecarStoragePort]（global.rt2，RT2 C-RES1）的
@@ -69,21 +69,21 @@ internal class ModSidecarStoragePort(
     internal var reclaimedPackages: () -> Set<String> = { emptySet() }
 
     /** 当前 freeze 的激活包声明；空外层 = 旧装配/纯测试的 v2 零变化路径。 */
-    internal var entityRefDeclarations: () -> Map<String, Map<String, com.eratw.port.core.patch.EntityRefScope>> =
+    internal var entityRefDeclarations: () -> Map<String, Map<String, com.kotera.port.core.patch.EntityRefScope>> =
         { emptyMap() }
 
     /** CSV 写回与侧车其余状态同一提交序列；null = 保持 FileSystemOps 的旧回落路径。 */
     internal var csvRestore: ((
         ModCsvValueBag,
-        Map<String, Map<String, com.eratw.port.core.patch.EntityRefScope>>,
-        com.eratw.port.core.entity.EntityIdRemapTable,
+        Map<String, Map<String, com.kotera.port.core.patch.EntityRefScope>>,
+        com.kotera.port.core.entity.EntityIdRemapTable,
     ) -> ModCsvValueRestorer.Prepared)? = null
 
     override fun captureChunks(csv: ModCsvValueBag): SidecarChunkGroups =
         captureChunks(storageProvider().sectionsSnapshot(), csv)
 
     private fun captureChunks(
-        sections: List<com.eratw.port.core.mod.ModStorageSection>,
+        sections: List<com.kotera.port.core.mod.ModStorageSection>,
         csv: ModCsvValueBag = ModCsvValueBag.EMPTY,
     ): SidecarChunkGroups {
         val byPackage = csv.byPackage()
@@ -98,7 +98,7 @@ internal class ModSidecarStoragePort(
                 skipped++
                 continue
             }
-            val storageBytes = com.eratw.port.core.mod.ModStorageSectionCodec.encode(listOf(section))
+            val storageBytes = com.kotera.port.core.mod.ModStorageSectionCodec.encode(listOf(section))
             // 孤儿片（未激活包）绝不被本会话的值污染：载荷原样透传，CSV 段只进激活包自己的片。
             val payload = if (section.orphan) {
                 storageBytes
@@ -176,7 +176,7 @@ internal class ModSidecarStoragePort(
         val active = activePackages()
         val sections = mergeChunkSections(bundle.chunks, active)
         val rebuilt = ModStorageStore.load(
-            com.eratw.port.core.mod.ModStorageSectionCodec.encode(sections),
+            com.kotera.port.core.mod.ModStorageSectionCodec.encode(sections),
             knownPackages = active,
         ).remapDurableContexts(ready.remapTable)
         val decisionState = decisionStateProvider()
@@ -299,7 +299,7 @@ internal class ModSidecarStoragePort(
         val active = activePackages()
         val sections = mergeChunkSections(ready.chunks, active)
         val rebuilt = ModStorageStore.loadGlobal(
-            com.eratw.port.core.mod.ModStorageSectionCodec.encode(sections),
+            com.kotera.port.core.mod.ModStorageSectionCodec.encode(sections),
             knownPackages = active,
             slotStore = storageProvider(),
         )
@@ -337,7 +337,7 @@ private fun mergeChunkSections(
     chunks: List<PackageChunk>,
     active: Set<String>,
 ) = chunks.flatMap { chunk ->
-    com.eratw.port.core.mod.ModStorageSectionCodec.decode(
+    com.kotera.port.core.mod.ModStorageSectionCodec.decode(
         ModCsvValueCodec.decode(chunk.payload).storage,
         active,
     )

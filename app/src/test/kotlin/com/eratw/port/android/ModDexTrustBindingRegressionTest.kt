@@ -1,6 +1,6 @@
 package com.eratw.port.android
 
-import com.eratw.port.modapi.ModApi
+import com.kotera.port.modapi.ModApi
 import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertEquals

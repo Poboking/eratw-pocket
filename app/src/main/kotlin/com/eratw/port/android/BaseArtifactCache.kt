@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.code.Program
-import com.eratw.port.core.loader.BootMetadata
+import com.kotera.port.core.code.Program
+import com.kotera.port.core.loader.BootMetadata
 import java.io.File
 
 /**

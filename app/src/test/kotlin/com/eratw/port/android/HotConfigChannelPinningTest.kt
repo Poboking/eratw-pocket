@@ -1,6 +1,6 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.config.ConfigStore
+import com.kotera.port.core.config.ConfigStore
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue

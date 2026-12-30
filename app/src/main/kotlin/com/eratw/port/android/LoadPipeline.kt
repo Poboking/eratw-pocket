@@ -3,13 +3,13 @@ package com.eratw.port.android
 import android.content.Context
 import android.util.Log
 import android.widget.Toast
-import com.eratw.port.core.host.ParallelTask
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.core.update.UpdatePolicy
-import com.eratw.port.core.update.UpdateTelemetry
+import com.kotera.port.core.host.ParallelTask
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.core.update.UpdatePolicy
+import com.kotera.port.core.update.UpdateTelemetry
 import com.eratw.port.platform.storage.GameAssetInstaller
 import com.eratw.port.platform.storage.GameStorage
-import com.eratw.port.render.canvas.CanvasConsoleView
+import com.kotera.port.render.canvas.CanvasConsoleView
 import java.io.File
 
 /**

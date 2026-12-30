@@ -1,6 +1,6 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.mod.RegisteredFaces
+import com.kotera.port.core.mod.RegisteredFaces
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals

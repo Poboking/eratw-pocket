@@ -6,9 +6,9 @@ import android.util.Log
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
-import com.eratw.port.render.wgpu.JvmSurfaceRef
-import com.eratw.port.render.wgpu.WgpuRenderer
-import com.eratw.port.render.wgpu.WgpuSurface
+import com.kotera.port.render.wgpu.JvmSurfaceRef
+import com.kotera.port.render.wgpu.WgpuRenderer
+import com.kotera.port.render.wgpu.WgpuSurface
 
 /**
  * Android 的「surface 从哪来」：把 [SurfaceHolder] 的生命周期转给 [WgpuRenderer]。

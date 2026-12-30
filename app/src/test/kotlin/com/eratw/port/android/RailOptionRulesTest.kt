@@ -1,8 +1,8 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.host.ConsoleOption
-import com.eratw.port.core.host.OptionOrigin
-import com.eratw.port.core.host.OptionVisual
+import com.kotera.port.core.host.ConsoleOption
+import com.kotera.port.core.host.OptionOrigin
+import com.kotera.port.core.host.OptionVisual
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

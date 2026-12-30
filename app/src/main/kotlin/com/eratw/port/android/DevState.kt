@@ -1,17 +1,17 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.err.CodeEE
-import com.eratw.port.core.proc.FuncMeta
-import com.eratw.port.core.proc.FunctionExitKind
-import com.eratw.port.core.proc.FunctionProbe
-import com.eratw.port.core.proc.GameSession
-import com.eratw.port.core.proc.VmIntrospection
-import com.eratw.port.core.rand.RngProbe
-import com.eratw.port.core.rand.Sfmt19937
-import com.eratw.port.core.save.FileSystemOps
-import com.eratw.port.core.save.RootedSaveFileIo
-import com.eratw.port.core.vars.VarWriteProbe
-import com.eratw.port.core.vars.VariableStore
+import com.kotera.port.core.err.CodeEE
+import com.kotera.port.core.proc.FuncMeta
+import com.kotera.port.core.proc.FunctionExitKind
+import com.kotera.port.core.proc.FunctionProbe
+import com.kotera.port.core.proc.GameSession
+import com.kotera.port.core.proc.VmIntrospection
+import com.kotera.port.core.rand.RngProbe
+import com.kotera.port.core.rand.Sfmt19937
+import com.kotera.port.core.save.FileSystemOps
+import com.kotera.port.core.save.RootedSaveFileIo
+import com.kotera.port.core.vars.VarWriteProbe
+import com.kotera.port.core.vars.VariableStore
 import java.io.File
 import java.nio.file.Files
 import java.time.OffsetDateTime
@@ -43,7 +43,7 @@ import java.util.Locale
  *
  * ## 观察口共存（规格 §4）
  *
- * 四类探针分属 [com.eratw.port.core.proc.ProcessRuntime] 的四个独立槽：
+ * 四类探针分属 [com.kotera.port.core.proc.ProcessRuntime] 的四个独立槽：
  * `statementProbe`（DevProbe：trace/break，**本文件不碰**）、`functionProbe`（log）、
  * `store.writeProbe`（log）、`store.randProvider`（Sfmt19937）的 `drawProbe`（log）。
  * 后三槽由 [logPure] 挂/摘，互不顶替 DevProbe。
@@ -143,7 +143,7 @@ object DevState {
      *   （99，玩家 UI 档清单 0..9 之外）。随后把沙箱槽字节拷出到 `--out`（缺省
      *   `<devDir>/snapshot.dbg`，外置目录 adb 直接 pull）。
      * - **sidecar**（主文件名 `.dbg` 结尾 → 加 `.json`，否则加 `.dbg.json`）：RNG 625 元素
-     *   （[com.eratw.port.core.vars.VariableStore.randProvider] 的 state 导出）、console 尾
+     *   （[com.kotera.port.core.vars.VariableStore.randProvider] 的 state 导出）、console 尾
      *   200 行、funcStack/depth 反射快照（**只记录不还原**：LOADDATA 语义就是整栈丢弃）、
      *   randSeed（真机 live 会话种子是时钟、无处读取，记 -1；桌面 restore 不消费此字段）、
      *   commit（app 侧 buildConfig 显式关闭、无构建戳可读，记空串——构建戳注入归组长接线）、
@@ -200,7 +200,7 @@ object DevState {
      * 链——与玩家「读档」同构、行为可预测。桌面 CLI 形态的 reset（装配期还原、无帧在飞）
      * **不上真机**，见类 KDoc 的 TODO(verify)。返回文案明示这一语义。
      *
-     * RNG：sidecar 的 625 元素灌回 [com.eratw.port.core.vars.VariableStore.randProvider]
+     * RNG：sidecar 的 625 元素灌回 [com.kotera.port.core.vars.VariableStore.randProvider]
      * （loadState，对拍过 C# SetRand）；sidecar 缺席 / RNG 段缺席 / 长度不符 → 跳过 RNG
      * 还原并在结果注明。funcStack 永不还原（LOADDATA 正确语义，照抄桌面口径）。
      */
@@ -299,7 +299,7 @@ object DevState {
      * funcStack / depth 反射快照（**只记录**）：`ProcessRuntime` 私有 `vm` → `VirtualMachine`
      * 的私有 `funcStack`（IntArray，函数下标栈）与 `depth`。与 DevToolsHost.callstack 同一套
      * 反射口径；字段改名 / 反射不可得 → 空栈 + (-1)，不阻塞快照主流程。函数下标 → key 映射
-     * 走运行期 [com.eratw.port.core.proc.FunctionTable]（[ErrorReportCollector.functionNameResolver]），
+     * 走运行期 [com.kotera.port.core.proc.FunctionTable]（[ErrorReportCollector.functionNameResolver]），
      * 不读 `.erbc` 的惰性函数表：调试线程解码会与 VM 线程抢未加锁的实例缓冲。
      */
     private fun reflectFuncStack(session: GameSession): Pair<List<String>, Int> {
@@ -562,7 +562,7 @@ object DevState {
     }
 
     /** 先整数后字符串读旧/新值（与桌面 CmdSet.readAny 同一套回退）；两路都 CodeEE → null。 */
-    private fun readAny(store: com.eratw.port.core.vars.VariableStore, name: String, indices: LongArray): String? {
+    private fun readAny(store: com.kotera.port.core.vars.VariableStore, name: String, indices: LongArray): String? {
         val i = try {
             store.readInt(name, indices).toString()
         } catch (_: CodeEE) {

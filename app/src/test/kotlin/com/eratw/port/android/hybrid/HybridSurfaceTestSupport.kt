@@ -1,17 +1,17 @@
 package com.eratw.port.android.hybrid
 
-import com.eratw.port.core.screen.ScreenKey
-import com.eratw.port.render.canvas.ConsoleGridMetrics
-import com.eratw.port.render.frame.FragmentFrame
-import com.eratw.port.render.frame.FragmentId
-import com.eratw.port.render.frame.FragmentKind
-import com.eratw.port.render.frame.FragmentRect
-import com.eratw.port.render.frame.FragmentSnapshot
-import com.eratw.port.render.frame.HitPolicy
-import com.eratw.port.render.frame.LayerClaim
-import com.eratw.port.render.frame.LayerKind
-import com.eratw.port.render.view.ConsoleScreen
-import com.eratw.port.render.view.ScreenScene
+import com.kotera.port.core.screen.ScreenKey
+import com.kotera.port.render.canvas.ConsoleGridMetrics
+import com.kotera.port.render.frame.FragmentFrame
+import com.kotera.port.render.frame.FragmentId
+import com.kotera.port.render.frame.FragmentKind
+import com.kotera.port.render.frame.FragmentRect
+import com.kotera.port.render.frame.FragmentSnapshot
+import com.kotera.port.render.frame.HitPolicy
+import com.kotera.port.render.frame.LayerClaim
+import com.kotera.port.render.frame.LayerKind
+import com.kotera.port.render.view.ConsoleScreen
+import com.kotera.port.render.view.ScreenScene
 
 /**
  * 本波新测试共用的夹具与度量构造。

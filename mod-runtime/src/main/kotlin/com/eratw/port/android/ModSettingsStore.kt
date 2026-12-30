@@ -1,10 +1,10 @@
 /** C 档：java.io/java.nio 文件 IO + core-vm mod/config/patch/save 多包 + AtomicFiles，JVM 专属。 */
 package com.eratw.port.android
 
-import com.eratw.port.core.mod.ModSettingsSnapshot
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.save.SaveDiagnostics
-import com.eratw.port.platform.storage.AtomicFiles
+import com.kotera.port.core.mod.ModSettingsSnapshot
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.save.SaveDiagnostics
+import com.kotera.port.platform.storage.AtomicFiles
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream

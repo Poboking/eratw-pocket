@@ -1,13 +1,13 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.fn.NativeMethodRegistry
-import com.eratw.port.core.mod.ModDeclarationAdapter
-import com.eratw.port.core.mod.ModRuntimeHost
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.SuccessionBridge
-import com.eratw.port.modfamily.FamilyDeclarations
-import com.eratw.port.modfamily.FamilyMod
+import com.kotera.port.core.fn.NativeMethodRegistry
+import com.kotera.port.core.mod.ModDeclarationAdapter
+import com.kotera.port.core.mod.ModRuntimeHost
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.SuccessionBridge
+import com.kotera.port.modfamily.FamilyDeclarations
+import com.kotera.port.modfamily.FamilyMod
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
@@ -64,7 +64,7 @@ class ModHeirWireTest {
         Files.write(root.resolve("mods").resolve("rt2").resolve("$pkg.manifest"), bytes)
     }
 
-    private fun attach(root: Path, providers: List<Pair<String, com.eratw.port.modapi.EraMod>>): ModRuntimeSession? =
+    private fun attach(root: Path, providers: List<Pair<String, com.kotera.port.modapi.EraMod>>): ModRuntimeSession? =
         ModRuntimeAssembly.attach(
             gameRoot = root.toFile(),
             store = VariableStore(),

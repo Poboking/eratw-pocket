@@ -1,6 +1,6 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.mod.DeclaredPermissions
+import com.kotera.port.core.mod.DeclaredPermissions
 import java.io.File
 
 /**

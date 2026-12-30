@@ -1,12 +1,12 @@
 package com.eratw.port.platform.save
 
-import com.eratw.port.core.data.csv.CsvLoader
-import com.eratw.port.core.data.csv.GameBaseLoader
-import com.eratw.port.core.data.save.SaveData
-import com.eratw.port.core.data.save.SaveFormat
-import com.eratw.port.core.fn.SaveFileKind
-import com.eratw.port.core.save.SaveConfig
-import com.eratw.port.core.vars.GameBaseData
+import com.kotera.port.core.data.csv.CsvLoader
+import com.kotera.port.core.data.csv.GameBaseLoader
+import com.kotera.port.core.data.save.SaveData
+import com.kotera.port.core.data.save.SaveFormat
+import com.kotera.port.core.fn.SaveFileKind
+import com.kotera.port.core.save.SaveConfig
+import com.kotera.port.core.vars.GameBaseData
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -40,7 +40,7 @@ class SaveImportTest {
     val temp = TemporaryFolder()
 
     /** 本作实机口径：二进制 + 压缩 + 存档进 `sav/`（`emuera.config:51/60/74`）。 */
-    private val eraConfig = SaveConfig.ERATW
+    private val eraConfig = SaveConfig.KOTERA
 
     /** 本作 GAMEBASE 的生效三值（CSV/GAMEBASE.CSV:1/2/6）。 */
     private val eraBase = GameBaseData(gameCode = 7153L, version = 0L, versionDefined = false, allowVersion = 12L)

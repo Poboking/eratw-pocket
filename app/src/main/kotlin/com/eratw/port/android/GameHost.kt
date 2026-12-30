@@ -14,106 +14,106 @@ import android.widget.Toast
 import com.eratw.port.android.hybrid.NativeUiGate
 import com.eratw.port.android.hybrid.SpriteThumbCacheHolder
 import com.eratw.port.android.ui.EratwShellDialog
-import com.eratw.port.core.audio.AUDIO_CHANNEL_SLOT
-import com.eratw.port.core.audio.SoundChannelTable
-import com.eratw.port.core.audio.TableSoundSink
-import com.eratw.port.core.code.CodeCacheSnapshot
-import com.eratw.port.core.code.InfiniteLoopAlert
-import com.eratw.port.core.code.InfiniteLoopAnswer
-import com.eratw.port.core.code.Program
-import com.eratw.port.core.code.StepLimitExceeded
-import com.eratw.port.core.config.ConfigKey
-import com.eratw.port.core.config.ConfigSpecTable
-import com.eratw.port.core.config.ConfigStore
-import com.eratw.port.core.config.ConfigValue
-import com.eratw.port.core.config.EffectiveConfig
-import com.eratw.port.core.diag.LiveSetCensus
-import com.eratw.port.core.diag.PageFunctionTrail
-import com.eratw.port.core.diag.ProgramDiagnostics
-import com.eratw.port.core.err.CodeEE
-import com.eratw.port.core.err.erbDisplayLine
-import com.eratw.port.core.fn.BackgroundAdmission
-import com.eratw.port.core.fn.BuiltinEvalContext
-import com.eratw.port.core.fn.ConfigMethods
-import com.eratw.port.core.fn.EngineSurface
-import com.eratw.port.core.fn.IMAGE_LOAD_TRACE_SLOT
-import com.eratw.port.core.fn.ImageLoadTrace
-import com.eratw.port.core.fn.InputMirrorPort
-import com.eratw.port.core.fn.KeyEventInputState
-import com.eratw.port.core.fn.NativeMethod
-import com.eratw.port.core.fn.NativeUiMethod
-import com.eratw.port.core.fn.TextBoxHost
-import com.eratw.port.core.fn.mapPoolDiagnostics
-import com.eratw.port.core.fn.nativeMethods
-import com.eratw.port.core.fn.prefillSharpLinks
-import com.eratw.port.core.host.AndroidKeyCodes
-import com.eratw.port.core.host.BeginAfterPreflight
-import com.eratw.port.core.host.BusyIndicator
-import com.eratw.port.core.host.CBG_SLOT
-import com.eratw.port.core.host.ConsoleButtonPointing
-import com.eratw.port.core.host.ConsoleOption
-import com.eratw.port.core.host.GRAPHICS_SLOT
-import com.eratw.port.core.host.GraphicsPool
-import com.eratw.port.core.host.IMAGE_DECODER_SLOT
-import com.eratw.port.core.host.ImageDecoderHost
-import com.eratw.port.core.host.InputRequest
-import com.eratw.port.core.host.LineBufferConsoleSink
-import com.eratw.port.core.host.MappedPngPayloadStore
-import com.eratw.port.core.host.NativeUiBridge
-import com.eratw.port.core.host.NoopSoundSink
-import com.eratw.port.core.host.PNG_PAYLOAD_SLOT
-import com.eratw.port.core.host.ParallelTask
-import com.eratw.port.core.host.PngPayloadStore
-import com.eratw.port.core.host.ResourceContents
-import com.eratw.port.core.host.RuntimeAux
-import com.eratw.port.core.host.SleepingTimerSink
-import com.eratw.port.core.host.SoundSink
-import com.eratw.port.core.host.SpriteEvictScratch
-import com.eratw.port.core.host.SpritePool
-import com.eratw.port.core.host.mouseStateOf
-import com.eratw.port.core.lexer.LangVariant
-import com.eratw.port.core.loader.BootFailureKind
-import com.eratw.port.core.loader.BootFailures
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.core.loader.ProgramLoader
-import com.eratw.port.core.mod.EraA3AssetOverlay
-import com.eratw.port.core.mod.ErbModuleContainer
-import com.eratw.port.core.mod.ModChainTrace
-import com.eratw.port.core.mod.ModHotAppender
-import com.eratw.port.core.patch.ManifestSource
-import com.eratw.port.core.patch.ModuleLinker
-import com.eratw.port.core.compat.NativePluginData
-import com.eratw.port.core.policy.ErbPatchPolicy
-import com.eratw.port.core.policy.NativePluginAssembly
-import com.eratw.port.core.proc.BeginType
-import com.eratw.port.core.proc.BootViewMetrics
-import com.eratw.port.core.proc.EchoInputMode
-import com.eratw.port.core.proc.EngineFunctionPolicy
-import com.eratw.port.core.proc.EngineStampRead
-import com.eratw.port.core.proc.GameSession
-import com.eratw.port.core.proc.SessionIdentity
-import com.eratw.port.core.proc.SessionRuntime
-import com.eratw.port.core.proc.SessionUi
-import com.eratw.port.core.proc.InputSinkClosedException
-import com.eratw.port.core.proc.LateInputQueue
-import com.eratw.port.core.proc.ProcessRuntime
-import com.eratw.port.core.proc.QueueInputSink
-import com.eratw.port.core.proc.VmIntrospection
-import com.eratw.port.core.proc.RootedBuiltinHost
-import com.eratw.port.core.proc.RuntimeCompatibilityProfile
-import com.eratw.port.core.proc.StateStep
-import com.eratw.port.core.proc.StepOutcome
-import com.eratw.port.core.proc.datingForensics
-import com.eratw.port.core.async.CoreAsyncDispatcher
-import com.eratw.port.core.async.EngineAsyncRuntime
-import com.eratw.port.core.async.EngineScope
-import com.eratw.port.core.async.EngineSession
-import com.eratw.port.core.host.async.AsyncCancelRegistry
-import com.eratw.port.core.host.async.GameAsyncWiring
-import com.eratw.port.core.host.async.VmApplyContext
-import com.eratw.port.core.host.async.asyncCancelRegistry
-import com.eratw.port.core.save.FileSystemOps
-import com.eratw.port.core.save.SaveFolderMigrationLog
+import com.kotera.port.core.audio.AUDIO_CHANNEL_SLOT
+import com.kotera.port.core.audio.SoundChannelTable
+import com.kotera.port.core.audio.TableSoundSink
+import com.kotera.port.core.code.CodeCacheSnapshot
+import com.kotera.port.core.code.InfiniteLoopAlert
+import com.kotera.port.core.code.InfiniteLoopAnswer
+import com.kotera.port.core.code.Program
+import com.kotera.port.core.code.StepLimitExceeded
+import com.kotera.port.core.config.ConfigKey
+import com.kotera.port.core.config.ConfigSpecTable
+import com.kotera.port.core.config.ConfigStore
+import com.kotera.port.core.config.ConfigValue
+import com.kotera.port.core.config.EffectiveConfig
+import com.kotera.port.core.diag.LiveSetCensus
+import com.kotera.port.core.diag.PageFunctionTrail
+import com.kotera.port.core.diag.ProgramDiagnostics
+import com.kotera.port.core.err.CodeEE
+import com.kotera.port.core.err.erbDisplayLine
+import com.kotera.port.core.fn.BackgroundAdmission
+import com.kotera.port.core.fn.BuiltinEvalContext
+import com.kotera.port.core.fn.ConfigMethods
+import com.kotera.port.core.fn.EngineSurface
+import com.kotera.port.core.fn.IMAGE_LOAD_TRACE_SLOT
+import com.kotera.port.core.fn.ImageLoadTrace
+import com.kotera.port.core.fn.InputMirrorPort
+import com.kotera.port.core.fn.KeyEventInputState
+import com.kotera.port.core.fn.NativeMethod
+import com.kotera.port.core.fn.NativeUiMethod
+import com.kotera.port.core.fn.TextBoxHost
+import com.kotera.port.core.fn.mapPoolDiagnostics
+import com.kotera.port.core.fn.nativeMethods
+import com.kotera.port.core.fn.prefillSharpLinks
+import com.kotera.port.core.host.AndroidKeyCodes
+import com.kotera.port.core.host.BeginAfterPreflight
+import com.kotera.port.core.host.BusyIndicator
+import com.kotera.port.core.host.CBG_SLOT
+import com.kotera.port.core.host.ConsoleButtonPointing
+import com.kotera.port.core.host.ConsoleOption
+import com.kotera.port.core.host.GRAPHICS_SLOT
+import com.kotera.port.core.host.GraphicsPool
+import com.kotera.port.core.host.IMAGE_DECODER_SLOT
+import com.kotera.port.core.host.ImageDecoderHost
+import com.kotera.port.core.host.InputRequest
+import com.kotera.port.core.host.LineBufferConsoleSink
+import com.kotera.port.core.host.MappedPngPayloadStore
+import com.kotera.port.core.host.NativeUiBridge
+import com.kotera.port.core.host.NoopSoundSink
+import com.kotera.port.core.host.PNG_PAYLOAD_SLOT
+import com.kotera.port.core.host.ParallelTask
+import com.kotera.port.core.host.PngPayloadStore
+import com.kotera.port.core.host.ResourceContents
+import com.kotera.port.core.host.RuntimeAux
+import com.kotera.port.core.host.SleepingTimerSink
+import com.kotera.port.core.host.SoundSink
+import com.kotera.port.core.host.SpriteEvictScratch
+import com.kotera.port.core.host.SpritePool
+import com.kotera.port.core.host.mouseStateOf
+import com.kotera.port.core.lexer.LangVariant
+import com.kotera.port.core.loader.BootFailureKind
+import com.kotera.port.core.loader.BootFailures
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.core.loader.ProgramLoader
+import com.kotera.port.core.mod.EraA3AssetOverlay
+import com.kotera.port.core.mod.ErbModuleContainer
+import com.kotera.port.core.mod.ModChainTrace
+import com.kotera.port.core.mod.ModHotAppender
+import com.kotera.port.core.patch.ManifestSource
+import com.kotera.port.core.patch.ModuleLinker
+import com.kotera.port.core.compat.NativePluginData
+import com.kotera.port.core.policy.ErbPatchPolicy
+import com.kotera.port.core.policy.NativePluginAssembly
+import com.kotera.port.core.proc.BeginType
+import com.kotera.port.core.proc.BootViewMetrics
+import com.kotera.port.core.proc.EchoInputMode
+import com.kotera.port.core.proc.EngineFunctionPolicy
+import com.kotera.port.core.proc.EngineStampRead
+import com.kotera.port.core.proc.GameSession
+import com.kotera.port.core.proc.SessionIdentity
+import com.kotera.port.core.proc.SessionRuntime
+import com.kotera.port.core.proc.SessionUi
+import com.kotera.port.core.proc.InputSinkClosedException
+import com.kotera.port.core.proc.LateInputQueue
+import com.kotera.port.core.proc.ProcessRuntime
+import com.kotera.port.core.proc.QueueInputSink
+import com.kotera.port.core.proc.VmIntrospection
+import com.kotera.port.core.proc.RootedBuiltinHost
+import com.kotera.port.core.proc.RuntimeCompatibilityProfile
+import com.kotera.port.core.proc.StateStep
+import com.kotera.port.core.proc.StepOutcome
+import com.kotera.port.core.proc.datingForensics
+import com.kotera.port.core.async.CoreAsyncDispatcher
+import com.kotera.port.core.async.EngineAsyncRuntime
+import com.kotera.port.core.async.EngineScope
+import com.kotera.port.core.async.EngineSession
+import com.kotera.port.core.host.async.AsyncCancelRegistry
+import com.kotera.port.core.host.async.GameAsyncWiring
+import com.kotera.port.core.host.async.VmApplyContext
+import com.kotera.port.core.host.async.asyncCancelRegistry
+import com.kotera.port.core.save.FileSystemOps
+import com.kotera.port.core.save.SaveFolderMigrationLog
 import com.eratw.port.android.async.AsyncDiagnostics
 import com.eratw.port.android.async.AsyncFramePump
 import com.eratw.port.android.async.AsyncSaveOutcome
@@ -123,10 +123,10 @@ import com.eratw.port.android.async.HostVmApplyContext
 import com.eratw.port.android.async.SceneAssetReleasers
 import com.eratw.port.android.async.assets.BitmapSceneMountTarget
 import com.eratw.port.android.async.assets.SceneAssets
-import com.eratw.port.core.sql.SqlDriver
-import com.eratw.port.core.stmt.StmtInternAudit
-import com.eratw.port.core.update.UpdateTelemetry
-import com.eratw.port.core.vars.VariableStore
+import com.kotera.port.core.sql.SqlDriver
+import com.kotera.port.core.stmt.StmtInternAudit
+import com.kotera.port.core.update.UpdateTelemetry
+import com.kotera.port.core.vars.VariableStore
 import com.eratw.port.platform.audio.AndroidAudioFocusRequester
 import com.eratw.port.platform.audio.AudioFocusSession
 import com.eratw.port.platform.audio.AudioFocusTarget
@@ -141,17 +141,17 @@ import com.eratw.port.platform.image.newBitmapThumbCache
 import com.eratw.port.platform.sql.AndroidSqliteHost
 import com.eratw.port.platform.storage.GameAssetInstaller
 import com.eratw.port.platform.storage.GameStorage
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.platform.storage.ModStore
 import com.eratw.port.platform.text.AndroidGlyphMaskHost
 import com.eratw.port.platform.text.AndroidTextMeasure
 import com.eratw.port.platform.update.AndroidUpdateCheckHost
 import com.eratw.port.platform.update.UpdateAsk
-import com.eratw.port.render.adapter.ConsoleFeed
-import com.eratw.port.render.button.ButtonAcceptance
-import com.eratw.port.render.button.toPointing
-import com.eratw.port.render.canvas.CanvasConsoleView
-import com.eratw.port.render.view.ConsoleScreen
-import com.eratw.port.render.view.GraphicsLayer
+import com.kotera.port.render.adapter.ConsoleFeed
+import com.kotera.port.render.button.ButtonAcceptance
+import com.kotera.port.render.button.toPointing
+import com.kotera.port.render.canvas.CanvasConsoleView
+import com.kotera.port.render.view.ConsoleScreen
+import com.kotera.port.render.view.GraphicsLayer
 import java.io.File
 import java.nio.file.NoSuchFileException
 import java.text.SimpleDateFormat
@@ -388,10 +388,10 @@ class GameHost(
      * `HybridRenderController.asModRenderSink()` 造好单路传入（与 `dexCarriers` 同一条线程纪律：
      * 装配期在 VM 线程上只消费现成实例）。缺省 null = 未接线，装配段整段旁路。
      */
-    private val renderSink: com.eratw.port.core.mod.ModRenderSink? = null,
+    private val renderSink: com.kotera.port.core.mod.ModRenderSink? = null,
     private val compatProfile: RuntimeCompatibilityProfile? = null,
     /**
-     * NativePlugin 适配器表（PLUGIN-ASSEMBLY）：键 = [com.eratw.port.core.compat.NativePluginDescriptor.nativeMethods]
+     * NativePlugin 适配器表（PLUGIN-ASSEMBLY）：键 = [com.kotera.port.core.compat.NativePluginDescriptor.nativeMethods]
      * 里的 CALLSHARP 方法名，值 = `NativeMethodRegistry` 唯一协议下的实现。
      *
      * UI 线程在 `MainActivity` 侧按构建期启用集合造好；装配期（VM 线程）只消费这张现成表，
@@ -416,7 +416,7 @@ class GameHost(
     private val bootProfile: RuntimeCompatibilityProfile = when {
         compatProfile != null -> compatProfile
         engineStamp is EngineStampRead.Present -> engineStamp.profile
-        else -> RuntimeCompatibilityProfile.LEGACY_ERATW_4981
+        else -> RuntimeCompatibilityProfile.LEGACY_KOTERA_4981
     }
 
     private val compatExplicit: Boolean =
@@ -806,7 +806,7 @@ class GameHost(
     )
 
     private val reportResidentScratch = SpriteEvictScratch(
-        com.eratw.port.core.host.MemoryGovernor::noteGuardedGid,
+        com.kotera.port.core.host.MemoryGovernor::noteGuardedGid,
     )
 
     private var lastMidPageCheckAtMs = -1L
@@ -942,7 +942,7 @@ class GameHost(
      *
      * 取消语义（第二轮已接 A/B 路）：① A 路 [AsyncCancelRegistry.cancelActive] 取消当前在跑的
      * AsyncWait token（协作式，AsyncWait ≤16ms 静默走 Fail(cancelled=true) 并回写空串、不写诊断行）；
-     * ② 取消 app 侧**尚未开始**的 job 句柄（[com.eratw.port.core.async.JobHandle.cancel] 只作用于排队任务）；
+     * ② 取消 app 侧**尚未开始**的 job 句柄（[com.kotera.port.core.async.JobHandle.cancel] 只作用于排队任务）；
      * ③ 关闭 P0 会话令牌。在跑的 IO 不强杀（JobHandle 不中断在跑任务）。
      */
     fun cancelCurrentAsyncCall(reason: String = "玩家点击横带取消"): Boolean {
@@ -987,7 +987,7 @@ class GameHost(
     /**
      * 流式临时行出口（ASYNC-C 第一期，产品默认值「流式只走临时行」留切换位）。
      *
-     * 开（[streamingLiveLineEnabled]，缺省）= 走 [com.eratw.port.core.host.ConsoleSink.printTemporaryLine]
+     * 开（[streamingLiveLineEnabled]，缺省）= 走 [com.kotera.port.core.host.ConsoleSink.printTemporaryLine]
      * 临时行：语料正式 `print` 前只覆盖临时行，不进正式行缓冲/存档；
      * 关 = 退回 `print` 正式行。A 路流式分片接入后在分片到达时调用本方法。
      */
@@ -1285,7 +1285,7 @@ class GameHost(
      * 为什么读点在这里：版面（`consoleWidth` / `ConsoleFeed.metrics`）必须在 UI 线程的
      * `start()` 里先定下来，而 `GameSession` 要到 VM 线程构造时才吃配置。历史上这里是
      * 「View 读一遍、会话再读一遍」；`CONTRACT-RT2-CFG16` / `CFG16B` 起**只读这一次**：
-     * 返回的 [BootViewMetrics] 同时携带链后 [ConfigStore] 与原始条目表，[com.eratw.port.core.proc.GameSession]
+     * 返回的 [BootViewMetrics] 同时携带链后 [ConfigStore] 与原始条目表，[com.kotera.port.core.proc.GameSession]
      * 直接消费，不再自读、不再自建链（原版进程级单实例口径：`Program.cs:95` 一次 `LoadConfig`
      * + `ConfigData.cs:494` `SetConfig`）。读失败（首启/权限）就保持 View 的 18/19 缺省并返回
      * null，不阻断开局 —— 会话此时走自己的缺省回落，与接线前逐位一致。
@@ -1711,7 +1711,7 @@ class GameHost(
      *
      * 做法：装载刚完成、玩家还没做第一次操作的这段窗口里，起一条后台线程把**前 N 条语句**
      * 取一遍（只物化、不执行），喂给 JIT；跑完把物化结果整块还回去
-     * （[com.eratw.port.core.code.Program.releaseRuntimeCodeCaches]），只留编译产物 ——
+     * （[com.kotera.port.core.code.Program.releaseRuntimeCodeCaches]），只留编译产物 ——
      * 堆不涨、JIT 已热。前 N 条本来就是入口段，预热同时等于预填第一回合要用的工作集。
      *
      * 为什么 N = [STATEMENT_WARMUP_COUNT]（120,000）：预热长度与单价的关系是 JIT 编译阈值
@@ -1955,7 +1955,7 @@ class GameHost(
                     base = fresh.program,
                     baseMetas = fresh.baseFunctionMetas(),
                     builtinVariableNames = { builtin },
-                    linkOrder = com.eratw.port.core.patch.LinkOrder(modPackageOrder),
+                    linkOrder = com.kotera.port.core.patch.LinkOrder(modPackageOrder),
                     logSink = logSink,
                     // 游戏进行中只换视图，不顺手做孤儿 GC（留给下一次冷启动）。
                     skipOrphanGc = true,
@@ -2541,7 +2541,7 @@ class GameHost(
                 builtinVariableNames = { ModRuntimeAssembly.builtinVariableNames() },
                 csvContext = csvContext,
                 // L2 组长收口接线：玩家排序配置 → LinkOrder（Kahn 就绪优先级；空表 = 缺省规范序）。
-                linkOrder = com.eratw.port.core.patch.LinkOrder(modPackageOrder),
+                linkOrder = com.kotera.port.core.patch.LinkOrder(modPackageOrder),
                 // Lane DP：装配期整链拒载的包级留痕与 attach 会话面同一条 sink（同一 λ 实例）。
                 logSink = modLogSink,
             ),
@@ -3758,7 +3758,7 @@ class GameHost(
 
     /**
      * 把「新开一局 / 读档走到末尾」两个游戏相位通知接到 mod 运行时
-     * （[com.eratw.port.modapi.EraMod.onNewGame] / [com.eratw.port.modapi.EraMod.onSaveLoaded]）。
+     * （[com.kotera.port.modapi.EraMod.onNewGame] / [com.kotera.port.modapi.EraMod.onSaveLoaded]）。
      *
      * 挂在 [ConsoleBeginHost] 的可变字段上而不是构造参数：本类的构造点在山另一头
      * （`GameSession` 装配），六项位置参已经很长，且 mod 运行时是**装配完之后**才有的，

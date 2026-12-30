@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.patch.StrSettingDeclaration
-import com.eratw.port.modapi.ModApi
+import com.kotera.port.core.patch.StrSettingDeclaration
+import com.kotera.port.modapi.ModApi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

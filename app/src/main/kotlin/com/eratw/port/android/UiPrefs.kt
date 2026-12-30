@@ -9,11 +9,11 @@ import com.eratw.port.android.render.WgpuFallbackReason
 import com.eratw.port.android.render.WgpuFallbackRecord
 import com.eratw.port.android.ui.design.ShellThemeId
 import com.eratw.port.android.ui.design.shellThemeIdOf
-import com.eratw.port.core.host.ConsoleOption
-import com.eratw.port.core.lexer.LangVariant
-import com.eratw.port.core.update.DataArtifactKind
-import com.eratw.port.core.update.MirrorHealth
-import com.eratw.port.core.update.UpdatePolicy
+import com.kotera.port.core.host.ConsoleOption
+import com.kotera.port.core.lexer.LangVariant
+import com.kotera.port.core.update.DataArtifactKind
+import com.kotera.port.core.update.MirrorHealth
+import com.kotera.port.core.update.UpdatePolicy
 import java.security.SecureRandom
 
 /**
@@ -92,7 +92,7 @@ object UiPrefs {
      * 原版 PC 是 1800px 窗口 + 字号 18 ⇒ 约 199 格（`emuera.config:12,22`），128 格从来不会被折。
      *
      * 128 之上留 8 格余量：地图行可能带行首标记/边框；且守护反推现在用 floor + 逐列复核
-     * （见 [com.eratw.port.render.view.ScreenLayout.resolve]），不再有「roundToInt 吃掉 0–5 格」
+     * （见 [com.kotera.port.render.view.ScreenLayout.resolve]），不再有「roundToInt 吃掉 0–5 格」
      * 的问题，136 在 1000–3000px 屏宽下必定铺满 ≥136 格（`ScreenLayoutTest` 钉住）。
      */
     const val DEFAULT_FONT_COLUMNS: Int = 136
@@ -162,7 +162,7 @@ object UiPrefs {
      * 只影响**观感**：一页脚本算满 1 秒后，内容区最下面一行显示一条居中呼吸的
      * 「少女祈祷中…」；页一交付/进入等待就消失。它不打印行、不改行缓冲，关掉也
      * 只少一层像素（内容与脚本语义逐字不变）。阈值与形态见
-     * `com.eratw.port.core.host.BusyIndicator.MIN_ELAPSED_MS` 与 `BusyIndicatorBand`。
+     * `com.kotera.port.core.host.BusyIndicator.MIN_ELAPSED_MS` 与 `BusyIndicatorBand`。
      */
     const val DEFAULT_BUSY_INDICATOR: Boolean = true
 
@@ -539,7 +539,7 @@ object UiPrefs {
     /**
      * 「右栏过滤」的规则开关：隐藏**无编号**按钮（立绘开关、【＋】、[CONFIG] 这类屏上不印
      * 自己编号的小开关）。缺省关；判据是
-     * [com.eratw.port.render.view.LeanOptionFilter.isCommonCommand]（屏上自印编号的
+     * [com.kotera.port.render.view.LeanOptionFilter.isCommonCommand]（屏上自印编号的
      * `移动[400]` 与 `[100] - 睁开眼睛` 两形都算），与标签黑名单（[railHiddenLabels]）叠加生效，互不依赖。
      */
     fun railHideUnnumbered(context: Context): Boolean =
@@ -1162,7 +1162,7 @@ object UiPrefs {
     internal fun writePreferredPackageIds(sp: SharedPreferences, raw: String) = ModPackageOrderStore.write(sp, raw)
 
     /**
-     * 构造期读一次（**UI 线程**）并转成 [com.eratw.port.core.patch.LinkOrder] 的输入：
+     * 构造期读一次（**UI 线程**）并转成 [com.kotera.port.core.patch.LinkOrder] 的输入：
      * 归一化后的 preferredPackageIds 列表。
      *
      * 与 [modRuntime] 同一条线程纪律：读点只有一处 —— `MainActivity` 在 UI 线程取好，

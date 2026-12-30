@@ -1,8 +1,8 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.config.ConfigKey
-import com.eratw.port.core.config.ConfigPageLabels
-import com.eratw.port.core.config.ConfigSpecTable
+import com.kotera.port.core.config.ConfigKey
+import com.kotera.port.core.config.ConfigPageLabels
+import com.kotera.port.core.config.ConfigSpecTable
 import java.lang.reflect.Modifier
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

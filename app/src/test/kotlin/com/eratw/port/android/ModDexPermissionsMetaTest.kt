@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.mod.DeclaredPermissions
-import com.eratw.port.core.mod.ModPermission
+import com.kotera.port.core.mod.DeclaredPermissions
+import com.kotera.port.core.mod.ModPermission
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.RandomAccessFile

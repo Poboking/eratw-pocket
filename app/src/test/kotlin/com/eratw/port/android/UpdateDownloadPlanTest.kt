@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.update.Artifact
-import com.eratw.port.core.update.UpdatePolicy
+import com.kotera.port.core.update.Artifact
+import com.kotera.port.core.update.UpdatePolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

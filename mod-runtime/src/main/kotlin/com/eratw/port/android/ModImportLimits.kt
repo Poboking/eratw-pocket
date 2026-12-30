@@ -1,7 +1,7 @@
 /** C 档：String.format(Locale.ROOT,"%.1f") 固定小数位无 common 等价（舍入/尾零边界），且 ModStore 为 java.io；待格式化与 IO 端口化。 */
 package com.eratw.port.android
 
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.platform.storage.ModStore
 import java.util.Locale
 
 /**

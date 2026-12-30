@@ -1,8 +1,8 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.host.GraphicsPool
-import com.eratw.port.core.host.MemoryTier
-import com.eratw.port.core.loader.ProgramLoader
+import com.kotera.port.core.host.GraphicsPool
+import com.kotera.port.core.host.MemoryTier
+import com.kotera.port.core.loader.ProgramLoader
 import com.eratw.port.platform.image.SpriteBitmapSource
 import org.junit.Assert.assertTrue
 import org.junit.After

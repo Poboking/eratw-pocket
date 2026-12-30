@@ -1,10 +1,10 @@
 package com.eratw.port.platform.storage
 
-import com.eratw.port.core.host.ResourceContents
-import com.eratw.port.core.host.ResourceFileHost
-import com.eratw.port.core.host.SoundResourcePaths
-import com.eratw.port.core.host.SpritePool
-import com.eratw.port.core.image.PngImage
+import com.kotera.port.core.host.ResourceContents
+import com.kotera.port.core.host.ResourceFileHost
+import com.kotera.port.core.host.SoundResourcePaths
+import com.kotera.port.core.host.SpritePool
+import com.kotera.port.core.image.PngImage
 import java.io.File
 import java.nio.file.Files
 import java.util.zip.ZipEntry

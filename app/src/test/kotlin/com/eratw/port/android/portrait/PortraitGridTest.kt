@@ -1,8 +1,8 @@
 package com.eratw.port.android.portrait
 
 import androidx.compose.ui.unit.dp
-import com.eratw.port.core.host.ConsoleOption
-import com.eratw.port.core.host.OptionOrigin
+import com.kotera.port.core.host.ConsoleOption
+import com.kotera.port.core.host.OptionOrigin
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

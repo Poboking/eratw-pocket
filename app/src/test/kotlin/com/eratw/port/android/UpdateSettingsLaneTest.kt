@@ -35,7 +35,7 @@ class UpdateSettingsLaneTest {
         assertTrue(UpdateUiText.wifiOnlyBlocksCellular(wifiOnlyEnabled = true, isUnmetered = false))
         // 与 core 的口径同源：非计量就放行，本函数只在「开关开」时叠加一层。
         assertEquals(
-            com.eratw.port.core.update.UpdatePolicy.autoDownloadAllowed(true),
+            com.kotera.port.core.update.UpdatePolicy.autoDownloadAllowed(true),
             !UpdateUiText.wifiOnlyBlocksCellular(wifiOnlyEnabled = true, isUnmetered = true),
         )
     }

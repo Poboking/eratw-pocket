@@ -1,7 +1,7 @@
 package com.eratw.port.platform.async.assets
 
-import com.eratw.port.core.async.resource.AssetKey
-import com.eratw.port.core.async.resource.AssetStaging
+import com.kotera.port.core.async.resource.AssetKey
+import com.kotera.port.core.async.resource.AssetStaging
 import com.eratw.port.platform.io.AtomicFile
 import java.io.File
 

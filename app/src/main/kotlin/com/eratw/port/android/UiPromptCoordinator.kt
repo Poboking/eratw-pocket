@@ -10,14 +10,14 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.eratw.port.android.ui.EratwShellDialog
-import com.eratw.port.core.code.InfiniteLoopAlert
-import com.eratw.port.core.code.InfiniteLoopAnswer
+import com.kotera.port.core.code.InfiniteLoopAlert
+import com.kotera.port.core.code.InfiniteLoopAnswer
 import com.eratw.port.platform.save.BlockingSaveMigrationPrompt
 import com.eratw.port.platform.save.SaveMigrationPromptUi
 import com.eratw.port.platform.update.UpdateCheckTransport
 import com.eratw.port.platform.vm.BlockingInfiniteLoopPrompt
 import com.eratw.port.platform.vm.InfiniteLoopPromptUi
-import com.eratw.port.render.canvas.CanvasConsoleView
+import com.kotera.port.render.canvas.CanvasConsoleView
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**

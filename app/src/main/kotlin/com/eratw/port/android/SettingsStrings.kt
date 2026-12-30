@@ -1,11 +1,11 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.config.ConfigKey
-import com.eratw.port.core.config.ConfigPageLabels
-import com.eratw.port.core.config.ConfigSpecTable
-import com.eratw.port.core.config.SettingsEntry
-import com.eratw.port.core.config.SettingsRejectReason
-import com.eratw.port.core.mod.RegisteredFaces
+import com.kotera.port.core.config.ConfigKey
+import com.kotera.port.core.config.ConfigPageLabels
+import com.kotera.port.core.config.ConfigSpecTable
+import com.kotera.port.core.config.SettingsEntry
+import com.kotera.port.core.config.SettingsRejectReason
+import com.kotera.port.core.mod.RegisteredFaces
 import com.eratw.port.platform.save.SaveImport
 
 /** 设置页的分页（页名与页尾说明按语言取）。 */

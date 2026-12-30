@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.ModApi
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.ModApi
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
@@ -558,7 +558,7 @@ class ModDx4DexCarrierSourceTest {
 
 /** 供 ModDx4DexCarrierSourceTest 当「dex 里的入口类」用的假 mod（构造计数校验新实例语义）。 */
 class DexSourceFakeMod : EraMod {
-    override fun onLoad(context: com.eratw.port.modapi.ModContext) = Unit
+    override fun onLoad(context: com.kotera.port.modapi.ModContext) = Unit
     override fun onEnable() = Unit
     override fun onDisable() = Unit
     override fun onUnload() = Unit

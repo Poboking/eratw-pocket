@@ -1,8 +1,8 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.diag.ErrorReport
-import com.eratw.port.core.err.CodeEE
-import com.eratw.port.core.proc.ProcessRuntime
+import com.kotera.port.core.diag.ErrorReport
+import com.kotera.port.core.err.CodeEE
+import com.kotera.port.core.proc.ProcessRuntime
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -66,7 +66,7 @@ class ErrorReportErbStackTest {
         val reportLines = ErrorReport(
             kind = "脚本运行报错",
             timestampText = "2026-11-09 00:00:00",
-            errorType = "com.eratw.port.core.err.CodeEE",
+            errorType = "com.kotera.port.core.err.CodeEE",
             errorMessage = "RAND 的参数必须为正数（实际 0）",
             vmStackLines = section,
         ).render().lines()

@@ -1,27 +1,27 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.code.CodeBuilder
-import com.eratw.port.core.code.Opcode
-import com.eratw.port.core.code.Program
-import com.eratw.port.core.fn.NativeMethodRegistry
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.core.mod.JobSchedulerStateCodec
-import com.eratw.port.core.mod.ModContextImpl
-import com.eratw.port.core.mod.ModDeclarationAdapter
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.proc.FuncMeta
-import com.eratw.port.core.proc.GameSession
-import com.eratw.port.core.save.FileSystemOps
-import com.eratw.port.core.save.RootedSaveFileIo
-import com.eratw.port.core.save.SaveConfig
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.JobDecl
-import com.eratw.port.modapi.JobTemplateDecl
-import com.eratw.port.modapi.ModContext
-import com.eratw.port.modapi.ModManifest
-import com.eratw.port.modlivingworld.CharacterDeclarations
-import com.eratw.port.modlivingworld.CharacterMod
+import com.kotera.port.core.code.CodeBuilder
+import com.kotera.port.core.code.Opcode
+import com.kotera.port.core.code.Program
+import com.kotera.port.core.fn.NativeMethodRegistry
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.core.mod.JobSchedulerStateCodec
+import com.kotera.port.core.mod.ModContextImpl
+import com.kotera.port.core.mod.ModDeclarationAdapter
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.proc.FuncMeta
+import com.kotera.port.core.proc.GameSession
+import com.kotera.port.core.save.FileSystemOps
+import com.kotera.port.core.save.RootedSaveFileIo
+import com.kotera.port.core.save.SaveConfig
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.JobDecl
+import com.kotera.port.modapi.JobTemplateDecl
+import com.kotera.port.modapi.ModContext
+import com.kotera.port.modapi.ModManifest
+import com.kotera.port.modlivingworld.CharacterDeclarations
+import com.kotera.port.modlivingworld.CharacterMod
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
@@ -146,11 +146,11 @@ class ModLateActiveVisibilityE2ETest {
 
     /** eratw 实机二进制槽档口径的生产消费点（真落盘 `.sav` + `.sav.rt2`）。 */
     private fun slotOps(store: VariableStore, root: Path): FileSystemOps =
-        FileSystemOps(store, RootedSaveFileIo(root), SaveConfig.ERATW)
+        FileSystemOps(store, RootedSaveFileIo(root), SaveConfig.KOTERA)
 
     private fun saveSlot(store: VariableStore, root: Path) {
         assertTrue("存档必须成功（真落盘 sav/ + .sav.rt2）", slotOps(store, root).saveData(SLOT_NO, SAVE_TEXT))
-        val sav = root.resolve(SaveConfig.ERATW.normalPath(SLOT_NO))
+        val sav = root.resolve(SaveConfig.KOTERA.normalPath(SLOT_NO))
         assertTrue("槽档主文件必须在盘上：$sav", Files.isRegularFile(sav))
         assertTrue("配对侧车必须在盘上：$sav.rt2", Files.isRegularFile(root.resolve("$sav.rt2")))
     }

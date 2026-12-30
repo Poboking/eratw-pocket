@@ -3,7 +3,7 @@ package com.eratw.port.android
 import android.os.Build
 import android.os.Debug
 import android.util.Log
-import com.eratw.port.core.host.MemoryTier
+import com.kotera.port.core.host.MemoryTier
 
 /**
  * 装载链内存埋点（M8-APPMEM）。

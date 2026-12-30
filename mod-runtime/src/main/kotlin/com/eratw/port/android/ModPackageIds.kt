@@ -1,8 +1,8 @@
 /** 包身份派生：SHA-256 经 HashingPort（defaultHashingPort）；ModStore.compareNames 为同模块纯函数。 */
 package com.eratw.port.android
 
-import com.eratw.port.core.proc.defaultHashingPort
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.core.proc.defaultHashingPort
+import com.kotera.port.platform.storage.ModStore
 
 /**
  * 导入链包身份派生的**唯一实现**（E3 语义去重）。

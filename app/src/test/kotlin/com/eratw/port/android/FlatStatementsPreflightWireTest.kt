@@ -8,7 +8,7 @@ import org.junit.Test
 /**
  * 分片扁平池开关的**预检接线**哨兵（CONTRACT-MODERN-T2 §3.4）。
  *
- * 预检（[com.eratw.port.core.loader.ProgramLoader.estimateHeap]）与装载链（`loadMapped`）必须吃
+ * 预检（[com.kotera.port.core.loader.ProgramLoader.estimateHeap]）与装载链（`loadMapped`）必须吃
  * **同一个**开关读数：开池在 512 MiB 挡实测多吃 114 MiB（`core/code/SegmentedFlatStmt.kt:52-61`），
  * 预检少记这笔就是「按关记账、按开建池」的两张皮。旧实现只在 `assembleSession` 里读开关、
  * 预检走默认 `flatStatements = false` ⇒ 这笔预留完全漏在账外。

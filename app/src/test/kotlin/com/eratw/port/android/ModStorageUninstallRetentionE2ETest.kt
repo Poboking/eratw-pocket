@@ -1,26 +1,26 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.code.CodeBuilder
-import com.eratw.port.core.code.Opcode
-import com.eratw.port.core.code.Program
-import com.eratw.port.core.fn.NativeMethodRegistry
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.core.mod.ModDeclarationAdapter
-import com.eratw.port.core.mod.ModStorageSection
-import com.eratw.port.core.mod.ModStorageSectionCodec
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.proc.FuncMeta
-import com.eratw.port.core.proc.GameSession
-import com.eratw.port.core.save.FileSystemOps
-import com.eratw.port.core.save.PackageChunk
-import com.eratw.port.core.save.RootedSaveFileIo
-import com.eratw.port.core.save.SaveConfig
-import com.eratw.port.core.save.SidecarSaveBundle
-import com.eratw.port.modapi.ArchetypeDecl
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.ModContext
-import com.eratw.port.modapi.ModManifest
-import com.eratw.port.modapi.ModValue
+import com.kotera.port.core.code.CodeBuilder
+import com.kotera.port.core.code.Opcode
+import com.kotera.port.core.code.Program
+import com.kotera.port.core.fn.NativeMethodRegistry
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.core.mod.ModDeclarationAdapter
+import com.kotera.port.core.mod.ModStorageSection
+import com.kotera.port.core.mod.ModStorageSectionCodec
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.proc.FuncMeta
+import com.kotera.port.core.proc.GameSession
+import com.kotera.port.core.save.FileSystemOps
+import com.kotera.port.core.save.PackageChunk
+import com.kotera.port.core.save.RootedSaveFileIo
+import com.kotera.port.core.save.SaveConfig
+import com.kotera.port.core.save.SidecarSaveBundle
+import com.kotera.port.modapi.ArchetypeDecl
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.ModContext
+import com.kotera.port.modapi.ModManifest
+import com.kotera.port.modapi.ModValue
 import java.nio.file.Files
 import java.nio.file.Path
 import org.junit.Assert.assertArrayEquals
@@ -63,7 +63,7 @@ import org.junit.Test
  * ## 硬闸口径（全部走生产缝）
  *
  * 1. 装配走 `ModRuntimeAssembly.attach`（生产构造点），store 取 `GameSession.store`；
- * 2. 存档走 `FileSystemOps.saveData`/`loadData`/`saveGlobal`/`loadGlobal` + `SaveConfig.ERATW`
+ * 2. 存档走 `FileSystemOps.saveData`/`loadData`/`saveGlobal`/`loadGlobal` + `SaveConfig.KOTERA`
  *    真落盘（`sav/save00.sav` 与其配对 `sav/save00.sav.rt2`）；
  * 3. 卸载 = 生产函数 `ModManageUninstall.uninstall`，停用 = `ModEnablement.setEnabled`；
  * 4. 段数 / 字节数一律读**真文件**（`Files.readAllBytes` + `SidecarSaveBundle.decode` +
@@ -144,12 +144,12 @@ class ModStorageUninstallRetentionE2ETest {
     }
 
     private fun slotOps(game: GameSession, root: Path): FileSystemOps =
-        FileSystemOps(game.store, RootedSaveFileIo(root), SaveConfig.ERATW)
+        FileSystemOps(game.store, RootedSaveFileIo(root), SaveConfig.KOTERA)
 
     private fun slotRt2(root: Path, no: Int = SLOT_NO): Path =
-        root.resolve(SaveConfig.ERATW.normalPath(no) + ".rt2")
+        root.resolve(SaveConfig.KOTERA.normalPath(no) + ".rt2")
 
-    private fun globalRt2(root: Path): Path = root.resolve(SaveConfig.ERATW.globalPath() + ".rt2")
+    private fun globalRt2(root: Path): Path = root.resolve(SaveConfig.KOTERA.globalPath() + ".rt2")
 
     /** 真槽档存档（生产 `SAVEGAME` 同一消费点），返回配对侧车路径。 */
     private fun saveSlot(live: Live, root: Path): Path {

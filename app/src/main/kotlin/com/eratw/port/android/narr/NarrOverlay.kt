@@ -1,6 +1,6 @@
 package com.eratw.port.android.narr
 
-import com.eratw.port.core.host.NarrTextTransform
+import com.kotera.port.core.host.NarrTextTransform
 
 /**
  * 叙事译文叠层（NARR-1 批次 2b/2c）：把 [NarrTranslationCache] 接上引擎的

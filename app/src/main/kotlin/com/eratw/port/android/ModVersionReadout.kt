@@ -1,6 +1,6 @@
 package com.eratw.port.android
 
-import com.eratw.port.modapi.ModApi
+import com.kotera.port.modapi.ModApi
 
 /**
  * Mod 版本读数（VS-1）：把「作者面 API 版本 / 引擎版本 / 数据版本缺口」翻成设置页的几行小字。

@@ -1,9 +1,9 @@
 package com.eratw.port.platform.audio
 
-import com.eratw.port.core.audio.ChannelDecoder
-import com.eratw.port.core.audio.SoundSourceResolver
-import com.eratw.port.core.host.SoundResourcePaths
-import com.eratw.port.core.mod.EraA3AssetOverlay
+import com.kotera.port.core.audio.ChannelDecoder
+import com.kotera.port.core.audio.SoundSourceResolver
+import com.kotera.port.core.host.SoundResourcePaths
+import com.kotera.port.core.mod.EraA3AssetOverlay
 import java.io.File
 
 /**
@@ -15,7 +15,7 @@ import java.io.File
  * 三个判定与移植侧的落点：
  *
  * 1. **文件不存在 ⇒ 返回 null（静默不播）**：PLAYSOUND 直接 `return`（:2625-2628），
- *    PLAYBGM 连 play 都不调（:2694-2697）。调用方 [com.eratw.port.core.audio.SoundChannelTable]
+ *    PLAYBGM 连 play 都不调（:2694-2697）。调用方 [com.kotera.port.core.audio.SoundChannelTable]
  *    把 null 当「文件不存在」处理，不建声道、不改状态。
  * 2. **打开/解码失败 ⇒ 异常上抛**：原版把「查存在 + 建流 + 播放」整段包在裸 catch 里，
  *    任何异常转 CodeEE `非対応のサウンドファイルが指定されました`（:2647-2650、:2699-2702，

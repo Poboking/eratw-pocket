@@ -85,11 +85,11 @@ internal fun persistPackagedTrio(
 /** 三件套切换前自检：manifest/容器解码 + packageId 对账 + provenance 空名单（check 抛 IllegalStateException）。 */
 private fun validatePackagedTrio(staged: List<StagedPiece>, packageId: String, sourcesBytes: ByteArray) {
     val byName = staged.associateBy { it.name }
-    val manifest = com.eratw.port.core.patch.ManifestCodec.decode(
+    val manifest = com.kotera.port.core.patch.ManifestCodec.decode(
         byName.getValue(packageId + ModPackageInventory.MANIFEST_EXTENSION).bytes,
     )
     check(manifest.packageId == packageId) { "manifest 校验未通过：期望 $packageId，实为 ${manifest.packageId}" }
-    val module = com.eratw.port.core.mod.ErbModuleContainer.decode(
+    val module = com.kotera.port.core.mod.ErbModuleContainer.decode(
         byName.getValue(packageId + ModPackageInventory.MODULE_EXTENSION).bytes,
     )
     check(module.packageId == packageId) { "容器校验未通过：期望 $packageId，实为 ${module.packageId}" }

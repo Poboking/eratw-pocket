@@ -1,10 +1,10 @@
 package com.eratw.port.platform.async.assets
 
 import android.content.res.AssetManager
-import com.eratw.port.core.async.resource.AssetKey
-import com.eratw.port.core.async.resource.AssetSource
-import com.eratw.port.core.host.SoundResourcePaths
-import com.eratw.port.core.mod.ModResourceStore
+import com.kotera.port.core.async.resource.AssetKey
+import com.kotera.port.core.async.resource.AssetSource
+import com.kotera.port.core.host.SoundResourcePaths
+import com.kotera.port.core.mod.ModResourceStore
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream

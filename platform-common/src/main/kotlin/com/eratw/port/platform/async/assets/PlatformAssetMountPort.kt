@@ -1,7 +1,7 @@
 package com.eratw.port.platform.async.assets
 
-import com.eratw.port.core.async.resource.AssetKey
-import com.eratw.port.core.async.resource.AssetMountPort
+import com.kotera.port.core.async.resource.AssetKey
+import com.kotera.port.core.async.resource.AssetMountPort
 
 /**
  * 宿主资源表挂载目标（platform 侧窄接口）。

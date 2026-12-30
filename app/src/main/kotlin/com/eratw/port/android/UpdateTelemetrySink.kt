@@ -1,13 +1,13 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.diag.ErrorReportUpload
+import com.kotera.port.core.diag.ErrorReportUpload
 import java.net.HttpURLConnection
 import java.net.URL
 
 /**
  * 更新漏斗遥测的 app 侧发送基座（P1-4，本波只落基座、不接线）。
  *
- * [com.eratw.port.core.update.UpdateTelemetry] 把事件攒成一批，在冲刷点交出一个
+ * [com.kotera.port.core.update.UpdateTelemetry] 把事件攒成一批，在冲刷点交出一个
  * `List<String>`（每行是 core 手写编码好的匿名事件 JSON 对象）。本对象负责把这一批
  * 包成带 `kind: "update-funnel"` 的 body，POST 到报错上报的**同一个端点**，让
  * `tools/report-endpoint/worker.js` 与错误报告分流后按「事件名 + UTC 日」聚合计数。

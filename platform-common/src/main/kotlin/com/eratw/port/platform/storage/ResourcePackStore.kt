@@ -248,7 +248,7 @@ class FolderMaterialSource(private val folder: File) : MaterialSource {
  *
  * ## 为什么与口上导入分开
  *
- * 口上包是**源文本**：要按 base 产物编译成 `.patch`（[com.eratw.port.platform.storage.ModStore]
+ * 口上包是**源文本**：要按 base 产物编译成 `.patch`（[com.kotera.port.platform.storage.ModStore]
  * 只收 `.ERB`/`.ERH`）。素材包是**纯文件投放**：图片、音频、CSV 索引，没有编译、没有游戏语义，
  * 只需安全落盘。两条链共用 SAF 选择器与「重启生效」出口，但存储/校验完全不同，所以各自独立。
  *

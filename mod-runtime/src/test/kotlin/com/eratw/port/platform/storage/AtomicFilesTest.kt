@@ -1,5 +1,6 @@
 package com.eratw.port.platform.storage
 
+import com.kotera.port.platform.storage.AtomicFiles
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

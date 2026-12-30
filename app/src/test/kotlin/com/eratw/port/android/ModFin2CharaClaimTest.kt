@@ -1,26 +1,26 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.fn.NativeMethodRegistry
-import com.eratw.port.core.mod.ActionExecutionOutcome
-import com.eratw.port.core.mod.ModDeclarationAdapter
-import com.eratw.port.core.mod.DecisionElimination
-import com.eratw.port.core.mod.DecisionPipeline
-import com.eratw.port.core.mod.DecisionReasonCodes
-import com.eratw.port.core.mod.DecisionState
-import com.eratw.port.core.mod.DecisionStateCodec
-import com.eratw.port.core.save.SidecarBinding
-import com.eratw.port.core.save.SidecarSaveBundle
-import com.eratw.port.core.save.SidecarSaveWiring
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.ActionCandidate
-import com.eratw.port.modapi.ActionSelectionContext
-import com.eratw.port.modapi.ArchetypeDecl
-import com.eratw.port.modapi.EntityId
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.GameTime
-import com.eratw.port.modapi.ModContext
-import com.eratw.port.modapi.ModManifest
-import com.eratw.port.modapi.ReservationKey
+import com.kotera.port.core.fn.NativeMethodRegistry
+import com.kotera.port.core.mod.ActionExecutionOutcome
+import com.kotera.port.core.mod.ModDeclarationAdapter
+import com.kotera.port.core.mod.DecisionElimination
+import com.kotera.port.core.mod.DecisionPipeline
+import com.kotera.port.core.mod.DecisionReasonCodes
+import com.kotera.port.core.mod.DecisionState
+import com.kotera.port.core.mod.DecisionStateCodec
+import com.kotera.port.core.save.SidecarBinding
+import com.kotera.port.core.save.SidecarSaveBundle
+import com.kotera.port.core.save.SidecarSaveWiring
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.ActionCandidate
+import com.kotera.port.modapi.ActionSelectionContext
+import com.kotera.port.modapi.ArchetypeDecl
+import com.kotera.port.modapi.EntityId
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.GameTime
+import com.kotera.port.modapi.ModContext
+import com.kotera.port.modapi.ModManifest
+import com.kotera.port.modapi.ReservationKey
 import java.nio.file.Files
 import java.nio.file.Path
 import org.junit.Assert.assertEquals
@@ -61,7 +61,7 @@ class ModFin2CharaClaimTest {
 
     /** 声明 `mod.a.npc` 原型（`EntityKernel.create` 的 archetype 注册闸要求在册）。 */
     private fun writeManifest(root: Path) {
-        val bytes = com.eratw.port.core.patch.ManifestCodec.encode(
+        val bytes = com.kotera.port.core.patch.ManifestCodec.encode(
             ModDeclarationAdapter.toDescriptor(
                 ModManifest(
                     packageId = "mod.a",
@@ -254,7 +254,7 @@ class ModFin2CharaClaimTest {
             entityGraphPayload = fresh.entityGraphPayload,
             chunks = fresh.chunks,
             virtualNoSnapshot = fresh.virtualNoSnapshot,
-            stateSegments = com.eratw.port.core.save.SidecarStateSegments(
+            stateSegments = com.kotera.port.core.save.SidecarStateSegments(
                 decisionState = DecisionStateCodec.encode(state),
                 jobState = fresh.jobStatePayload,
             ),

@@ -1,27 +1,27 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.entity.EntityKernel
-import com.eratw.port.core.entity.ICharaSlotProjector
-import com.eratw.port.core.entity.IEntityKernel
-import com.eratw.port.core.mod.ActionExecutionOutcome
-import com.eratw.port.core.mod.DecisionPipeline
-import com.eratw.port.core.mod.DecisionState
-import com.eratw.port.core.mod.DecisionStateCodec
-import com.eratw.port.core.mod.JobSchedulerSnapshot
-import com.eratw.port.core.mod.MilestoneRegistry
-import com.eratw.port.core.mod.JobSchedulerStateCodec
-import com.eratw.port.core.mod.ModRuntimeHost
-import com.eratw.port.core.mod.WitnessFrameReader
-import com.eratw.port.core.mod.WitnessLayout
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.ActionSelectionContext
-import com.eratw.port.modapi.EntityId
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.GameTime
-import com.eratw.port.modapi.InteractionContext
-import com.eratw.port.modapi.NestedArbitrationCapable
-import com.eratw.port.modapi.NestedDecisionDriver
-import com.eratw.port.modapi.ReservationKey
+import com.kotera.port.core.entity.EntityKernel
+import com.kotera.port.core.entity.ICharaSlotProjector
+import com.kotera.port.core.entity.IEntityKernel
+import com.kotera.port.core.mod.ActionExecutionOutcome
+import com.kotera.port.core.mod.DecisionPipeline
+import com.kotera.port.core.mod.DecisionState
+import com.kotera.port.core.mod.DecisionStateCodec
+import com.kotera.port.core.mod.JobSchedulerSnapshot
+import com.kotera.port.core.mod.MilestoneRegistry
+import com.kotera.port.core.mod.JobSchedulerStateCodec
+import com.kotera.port.core.mod.ModRuntimeHost
+import com.kotera.port.core.mod.WitnessFrameReader
+import com.kotera.port.core.mod.WitnessLayout
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.ActionSelectionContext
+import com.kotera.port.modapi.EntityId
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.GameTime
+import com.kotera.port.modapi.InteractionContext
+import com.kotera.port.modapi.NestedArbitrationCapable
+import com.kotera.port.modapi.NestedDecisionDriver
+import com.kotera.port.modapi.ReservationKey
 /**
  * 会话级决策/任务态缝（W1-DSTATE 判据 1/3/5 的抓取与回灌落点）：决策管线 + 陈旧预留
  * 存活谓词 + 任务态并集/拆分。独立成类（而非 ModRuntimeSession 的成员）是 detekt
@@ -389,7 +389,7 @@ internal fun bindArbitrationSeam(
  *
  * kind 单源 = mod-api `ReservationKey.KIND_CHARA`（v23 起；作者侧用
  * `ReservationKey.forChara(entityId)` 构造同形键），本地不再复写 `"chara"` 字面量。
- * key = [com.eratw.port.modapi.EntityId] 的 raw 十进制串，与 `EntityKernel.slotOf` 全位域
+ * key = [com.kotera.port.modapi.EntityId] 的 raw 十进制串，与 `EntityKernel.slotOf` 全位域
  * 比对（EntityKernel.kt:216-228）逐位对应；claim 端到端由 `ModFin2CharaClaimTest` 钉死。
  */
 internal fun charaReservationAlive(kernel: IEntityKernel): (ReservationKey) -> Boolean = { key ->

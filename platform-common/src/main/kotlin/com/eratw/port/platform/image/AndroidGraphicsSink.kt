@@ -1,16 +1,16 @@
 package com.eratw.port.platform.image
 
-import com.eratw.port.core.host.GraphicsSink
-import com.eratw.port.render.adapter.HtmlRunFlatten
-import com.eratw.port.render.glyph.CellMetrics
-import com.eratw.port.render.view.GraphicsLayer
-import com.eratw.port.render.view.GraphicsSinkBridge
+import com.kotera.port.core.host.GraphicsSink
+import com.kotera.port.render.adapter.HtmlRunFlatten
+import com.kotera.port.render.glyph.CellMetrics
+import com.kotera.port.render.view.GraphicsLayer
+import com.kotera.port.render.view.GraphicsSinkBridge
 
 /**
  * `GraphicsSink` 的 Android 壳（UP1-WIRE-1 之后只剩装配差异）。
  *
  * 六条图形语句的参数换算、守卫与 C# 出处全部在共享桥
- * [com.eratw.port.render.view.GraphicsSinkBridge] 里；本类只负责 Android 特有的
+ * [com.kotera.port.render.view.GraphicsSinkBridge] 里；本类只负责 Android 特有的
  * 一件事：把「屏上要变了」经 [onInvalidate] 投回 UI 线程（生产接线是
  * `GameHost.installGraphics` 的 `view.notifyGraphicsChanged()`）。
  *

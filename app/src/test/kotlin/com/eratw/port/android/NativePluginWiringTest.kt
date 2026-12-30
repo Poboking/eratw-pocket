@@ -1,11 +1,9 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.compat.NativePluginData
+import com.kotera.port.core.compat.NativePluginData
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,13 +16,12 @@ import org.junit.Test
  * [NativePluginWiring]，本测试直接判它的**行为**：
  *
  * 1. 清单里每个插件都必须登记运行期适配器（漏了 ⇒ 原生方法缺席位静默空转，玩家零报错）；
- * 2. 清单声明的每个 `transportId` 都必须有实现（它曾是「生成了但没人读」的死字段）；
- * 3. 未知 id 一律 null / 抛错，不静默降级；
- * 4. 测试连接档必须比生产档短，且总上限不短于单次读超时；
- * 5. 插件展示名三语齐备、未映射 id 直接炸（AGENTS §6）。
+ * 2. 清单声明的 18 个原生方法齐备（261220 适配只经三平台端口接入 core）；
+ * 3. 插件展示名三语齐备、未映射 id 直接炸（AGENTS §6）；
+ * 4. 未登记插件经装配表转发时保持显式日志（由源码/装配契约约束，不静默）。
  *
- * 壳层只留一条**架构**断言：`MainActivity` 只转发一行，不许再长出 AI 专属装配代码
- * （AGENTS §2 铁律 11）。这条不测行为是因为壳层本身没有可注入的接缝。
+ * 壳层只留两条**架构**断言：`MainActivity` 只转发一行，不许再长出 AI 专属装配代码
+ * （AGENTS §2 铁律 11）；设置页骨架不认识任何插件名。
  */
 class NativePluginWiringTest {
 
@@ -52,39 +49,20 @@ class NativePluginWiringTest {
     }
 
     @Test
-    fun `清单声明的 transportId 都有实现`() {
-        NativePluginData.PLUGINS.forEach { plugin ->
-            assertNotNull(
-                "${plugin.id} 的 transportId=${plugin.transportId} 本版没有实现",
-                NativePluginWiring.transportOf(plugin.transportId),
-            )
-        }
+    fun `清单声明的 18 个原生方法齐备`() {
+        assertEquals(
+            "AI 对话补丁 261220 原生方法必须全量声明（18 个）",
+            18,
+            NativePluginData.PLUGINS.flatMap { it.nativeMethods }.toSet().size,
+        )
     }
 
     @Test
-    fun `未知 transportId 返回 null 而不是静默降级`() {
-        assertNull(NativePluginWiring.transportOf("grpc-something"))
-    }
-
-    @Test
-    fun `transportId 从清单读 不在 app 侧硬编码`() {
-        assertEquals("openai-chat-completions", NativePluginWiring.transportIdOf(NATIVE_PLUGIN_AI_CHAT))
-        assertNull(NativePluginWiring.transportIdOf("no-such-plugin"))
-    }
-
-    @Test
-    fun `测试档比生产档短 且总上限不短于单次读超时`() {
-        val prod = ChatTimeoutProfile.PRODUCTION
-        val test = ChatTimeoutProfile.CONNECTION_TEST
-        assertTrue("测试档的读超时必须短于生产档", test.readTimeoutMs < prod.readTimeoutMs)
-        assertTrue("测试档的总上限必须短于生产档", test.totalTimeoutMs < prod.totalTimeoutMs)
-        listOf(prod, test).forEach { profile ->
-            assertTrue(
-                "总上限(${profile.totalTimeoutMs}) 不得短于单次读超时(${profile.readTimeoutMs})，" +
-                    "否则读超时形同虚设",
-                profile.totalTimeoutMs >= profile.readTimeoutMs,
-            )
-        }
+    fun `未登记适配器在装配表中不静默降级`() {
+        val src = sourceOf("NativePluginWiring.kt")
+        assertTrue("适配器表必须维护 ADAPTER_IDS 集合", src.contains("ADAPTER_IDS"))
+        assertTrue("未登记适配器必须显式告警", src.contains("未登记运行期适配器"))
+        assertTrue("装配入口只吃 gameRoot（配置已回归游戏内菜单）", src.contains("fun methods(gameRoot: String)"))
     }
 
     @Test

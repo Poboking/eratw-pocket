@@ -1,8 +1,8 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.compat.NativePluginData
-import com.eratw.port.core.compat.NativePluginDescriptor
-import com.eratw.port.core.policy.NativePluginAssembly
+import com.kotera.port.core.compat.NativePluginData
+import com.kotera.port.core.compat.NativePluginDescriptor
+import com.kotera.port.core.policy.NativePluginAssembly
 
 /**
  * 清单里 `ai-chat` 的**稳定身份**（不拿展示名/文案键反查：改一句文案不该让插件消失）。

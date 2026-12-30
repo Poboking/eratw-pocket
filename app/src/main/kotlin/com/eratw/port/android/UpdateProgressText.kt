@@ -1,6 +1,6 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.update.UpdatePolicy
+import com.kotera.port.core.update.UpdatePolicy
 
 /**
  * 下载**过程与结局**的文案判读层（EP4 U0 从 UpdateUi.kt 的段 D 拆出，归 U1 车道）。

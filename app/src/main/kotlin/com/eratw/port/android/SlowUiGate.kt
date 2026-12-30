@@ -1,6 +1,6 @@
 package com.eratw.port.android
 
-import com.eratw.port.render.canvas.CanvasConsoleView
+import com.kotera.port.render.canvas.CanvasConsoleView
 
 /**
  * UI 慢帧归因的**纯**判式（2026-11-20 ANR 取证补口）。

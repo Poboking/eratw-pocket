@@ -3,14 +3,14 @@ package com.eratw.port.android
 import android.util.Log
 import android.content.Context
 import android.content.pm.ApplicationInfo
-import com.eratw.port.core.diag.LockWatch
-import com.eratw.port.core.diag.PageFunctionTrail
-import com.eratw.port.core.host.SingleDaemonSlot
-import com.eratw.port.core.proc.ProcessRuntime
-import com.eratw.port.core.proc.QueueInputSink
-import com.eratw.port.core.proc.VmIntrospection
+import com.kotera.port.core.diag.LockWatch
+import com.kotera.port.core.diag.PageFunctionTrail
+import com.kotera.port.core.host.SingleDaemonSlot
+import com.kotera.port.core.proc.ProcessRuntime
+import com.kotera.port.core.proc.QueueInputSink
+import com.kotera.port.core.proc.VmIntrospection
 import com.eratw.port.android.render.WgpuDiagCommand
-import com.eratw.port.render.canvas.CanvasConsoleView
+import com.kotera.port.render.canvas.CanvasConsoleView
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -205,7 +205,7 @@ class DevToolsHost private constructor(
      *
      * 为什么单开一条命令而不是塞进 `stats`：`stats` 是**聚合**读数（帧数/耗时），
      * 回答不了「相邻两帧的版面量有没有变」；而「谁在每拍改变布局」只能靠逐帧比对。
-     * 判据写在返回文本的表头里（同 [com.eratw.port.render.canvas.FrameTrace] 类文档）：
+     * 判据写在返回文本的表头里（同 [com.kotera.port.render.canvas.FrameTrace] 类文档）：
      * 版面量跳动 ⇒ 视图层在动；全稳而屏仍动 ⇒ canvas 贴图/硬件加速层。
      *
      * 缺省关（`on` 才记），关时 `onDraw` 零成本。
@@ -217,7 +217,7 @@ class DevToolsHost private constructor(
                 // 与设置页开关走同一个环（FrameTraceChannel）：调试通道开的就是玩家那条路，
                 // 免得「devtools 看得到、报告里没有」两份现场对不上。
                 FrameTraceChannel.attach(view)
-                "frameTrace: on（环形缓冲 ${com.eratw.port.render.canvas.CanvasConsoleView.FRAME_TRACE_CAPACITY} 帧；" +
+                "frameTrace: on（环形缓冲 ${com.kotera.port.render.canvas.CanvasConsoleView.FRAME_TRACE_CAPACITY} 帧；" +
                     "复现抖动后 `frames` 读表，报告里也会带上这一段）"
             }
             "off" -> {
@@ -227,7 +227,7 @@ class DevToolsHost private constructor(
             "" -> view.debugFrames()
             else -> view.debugFrames(
                 a.toIntOrNull()?.takeIf { it > 0 }
-                    ?: com.eratw.port.render.canvas.CanvasConsoleView.FRAME_TRACE_CAPACITY,
+                    ?: com.kotera.port.render.canvas.CanvasConsoleView.FRAME_TRACE_CAPACITY,
             )
         }
     }
@@ -467,7 +467,7 @@ class DevToolsHost private constructor(
     /**
      * `callstack`：ERB 函数调用栈（#0 = 最内帧）+ VM 线程 Java 栈顶 5 帧。
      * 反射口径与 [ErrorReportCollector.vmStackLines] 一致（`ProcessRuntime.vm` → `funcStack`/`depth`）；
-     * 帧名走运行期 [com.eratw.port.core.proc.FunctionTable]（[ErrorReportCollector.functionNameResolver]），
+     * 帧名走运行期 [com.kotera.port.core.proc.FunctionTable]（[ErrorReportCollector.functionNameResolver]），
      * 不读 `program.functions`：`.erbc` 产物档那张惰性表在调试线程上解码会与 VM 线程抢未加锁的
      * 实例缓冲（报告路径上同样的问题已收口）。帧序/截断统一由 [VmStack.frameLines] 判
      * （`depth` 是栈顶下标而不是帧数，见那里的说明）。字段名变更时优雅降级。
@@ -511,7 +511,7 @@ class DevToolsHost private constructor(
         val pending = host.pendingRequest()
         val pendingText = pending?.let {
             val def = if (it.hasDef) {
-                if (it.type == com.eratw.port.core.host.InputRequest.InputType.INT) it.defInt.toString() else "\"${it.defStr}\""
+                if (it.type == com.kotera.port.core.host.InputRequest.InputType.INT) it.defInt.toString() else "\"${it.defStr}\""
             } else {
                 "无默认"
             }
@@ -534,7 +534,7 @@ class DevToolsHost private constructor(
      *
      * 用途是把三条只能靠玩家描述的反馈变成可读数：①某人被 `CHK_DATENOW` 判成"正在约会"
      * 时到底哪几个角色的 `CFLAG:约会中` 不等于基准（4.980 基准 `MAIN_MAP` 与 4.981 基准
-     * `GET_HOME_MAP()` 双口径各出一行，出处见 core 侧 [com.eratw.port.core.proc.DatingForensics]）；
+     * `GET_HOME_MAP()` 双口径各出一行，出处见 core 侧 [com.kotera.port.core.proc.DatingForensics]）；
      * ②路人子那两半闸（`TALENT:路人` 与 `TFLAG:一日一回` 的第 9 位）当时各是什么；
      * ③「约去约会后人消失」道中链——`FLAG:约会的对象`、MASTER/对象的
      * `CFLAG:現在位置/同行/约会中`、`TFLAG:约会道中`（97xx = ROAD_TO 道中 MAPID 段）。
@@ -543,7 +543,7 @@ class DevToolsHost private constructor(
      */
     private fun datingForensics(): String {
         val session = host.debugSession() ?: return "（未装载）"
-        val f = runCatching { com.eratw.port.core.proc.datingForensics(session.store, EratwForensicsLayout.ERATW) }
+        val f = runCatching { com.kotera.port.core.proc.datingForensics(session.store, EratwForensicsLayout.ERATW) }
             .getOrElse { return "读数失败：${it.javaClass.simpleName}: ${it.message}" }
         return racePrefix() + if (f.isEmpty) {
             "（不可用：MAIN_MAP / RANDOM_CHARANUM 未声明——语料没装或不是 eraTW 包）"
@@ -1101,7 +1101,7 @@ internal fun formatAuthoredAt(millis: Long): String =
     SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(millis))
 /**
  * DevTools 的 `lockwatch` 子命令（OBS2-L2，2026-11-05；契约 §2 L2 第 4 项）——
- * [com.eratw.port.core.diag.LockWatch] 的**真机出口**。
+ * [com.kotera.port.core.diag.LockWatch] 的**真机出口**。
  *
  * ## 为什么这一格要单独成对象
  *

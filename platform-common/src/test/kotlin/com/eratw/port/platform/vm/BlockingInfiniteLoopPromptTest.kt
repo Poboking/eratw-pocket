@@ -1,8 +1,8 @@
 package com.eratw.port.platform.vm
 
-import com.eratw.port.core.code.InfiniteLoopAlert
-import com.eratw.port.core.code.InfiniteLoopAnswer
-import com.eratw.port.core.lexer.LangVariant
+import com.kotera.port.core.code.InfiniteLoopAlert
+import com.kotera.port.core.code.InfiniteLoopAnswer
+import com.kotera.port.core.lexer.LangVariant
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

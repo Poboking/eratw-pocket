@@ -19,16 +19,16 @@ import android.provider.Settings
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
-import com.eratw.port.core.code.InfiniteLoopAlert
-import com.eratw.port.core.code.VirtualMachine
-import com.eratw.port.core.diag.ErrorReport
-import com.eratw.port.core.diag.ErrorReportUpload
-import com.eratw.port.core.diag.FileReadTrail
-import com.eratw.port.core.err.CodeEE
-import com.eratw.port.core.host.DaemonFailure
-import com.eratw.port.core.host.SingleDaemonSlot
-import com.eratw.port.core.proc.ProcessRuntime
-import com.eratw.port.core.proc.VmIntrospection
+import com.kotera.port.core.code.InfiniteLoopAlert
+import com.kotera.port.core.code.VirtualMachine
+import com.kotera.port.core.diag.ErrorReport
+import com.kotera.port.core.diag.ErrorReportUpload
+import com.kotera.port.core.diag.FileReadTrail
+import com.kotera.port.core.err.CodeEE
+import com.kotera.port.core.host.DaemonFailure
+import com.kotera.port.core.host.SingleDaemonSlot
+import com.kotera.port.core.proc.ProcessRuntime
+import com.kotera.port.core.proc.VmIntrospection
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -1015,7 +1015,7 @@ private fun arithmeticSceneLines(error: Throwable?): List<String> = runCatching 
      * 用前缀而非 `contains` 判 tag：路径/详情里偶然出现同样字样的存档行不许被误归到模组包小节。
      */
     private const val MOD_PKG_GC_LINE_PREFIX =
-        com.eratw.port.core.save.SaveDiagnostics.PREFIX + " " + MOD_PKG_GC_TAG + " "
+        com.kotera.port.core.save.SaveDiagnostics.PREFIX + " " + MOD_PKG_GC_TAG + " "
 
     /**
      * `core/save/SaveDiagnostics` 的环形缓冲 → 报告里**按 tag 分两节**：
@@ -1038,7 +1038,7 @@ private fun arithmeticSceneLines(error: Throwable?): List<String> = runCatching 
      * 口径与 [datingLines] 一致：只出数值与相对路径，不取绝对路径（报告可能被贴到公开场合）。
      */
     internal fun saveDiagLines(): List<String> {
-        val trail = runCatching { com.eratw.port.core.save.SaveDiagnostics.snapshot() }.getOrNull()
+        val trail = runCatching { com.kotera.port.core.save.SaveDiagnostics.snapshot() }.getOrNull()
         if (trail.isNullOrEmpty()) return emptyList()
         // 同一枚环形缓冲被两条链共用（存档侧 / 模组包侧），但**节名不同**：按 tag 分节展示，
         // 否则一行模组包 GC 证据会被塞进「存档落盘留痕」，维护者按节名找不到、还会误判成存档写盘问题。

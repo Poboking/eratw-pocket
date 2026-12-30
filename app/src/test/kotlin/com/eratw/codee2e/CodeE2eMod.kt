@@ -1,7 +1,7 @@
 package com.eratw.codee2e
 
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.ModContext
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.ModContext
 
 /**
  * 跨模块真产物 e2e 夹具的**载体入口类**：本类 FQN 与 modgen 侧 `RealCodeProductFixtureTest.ENTRYPOINT`

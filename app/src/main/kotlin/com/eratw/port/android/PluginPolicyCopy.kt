@@ -14,7 +14,7 @@ package com.eratw.port.android
  * ## 只放通用文案
  *
  * 本表只回答「这张卡叫什么、启用了什么」。**某个插件自己的配置面文案不属于这里** ——
- * 按插件分段（如 [AiChatCopy]），加第二个插件时不往同一张表堆键。
+ * 按插件分段（如 [PluginConfigPanels] 内的各插件面板），加第二个插件时不往同一张表堆键。
  * 插件展示名同样由面板注册表 [PluginConfigPanels.displayName] 分发，本表不为任何
  * 具体插件留键。
  *
@@ -48,7 +48,7 @@ data class PluginPolicyCopy(
         val ZH: PluginPolicyCopy = PluginPolicyCopy(
             lang = SettingsLanguage.ZH,
             title = "扩展插件",
-            intro = "当前版本已启用以下扩展插件。它们由移植开发组或受信任的作者提供；相关功能会根据下方设置调用外部 AI 服务。未填写服务信息时，不会发送网络请求。",
+            intro = "当前版本已启用以下扩展插件。它们由移植开发组或受信任的作者提供；相关功能在游戏内完成配置后调用外部 AI 服务。未配置服务信息时，不会发送网络请求。",
         )
 
         /** English：与 [ZH] 逐条同形，措辞另写。 */
@@ -56,8 +56,8 @@ data class PluginPolicyCopy(
             lang = SettingsLanguage.EN,
             title = "Extensions",
             intro = "The extensions below are enabled in this build: they are provided by the port " +
-                "team or trusted authors, and their scripts call the external model API with the " +
-                "settings below. With nothing configured, no network request is made",
+                "team or trusted authors, and their scripts call the external model API once " +
+                "configured in game. With nothing configured, no network request is made",
         )
 
         /** 日本語：与 [ZH] 逐条同形，措辞另写。 */
@@ -65,7 +65,7 @@ data class PluginPolicyCopy(
             lang = SettingsLanguage.JA,
             title = "拡張プラグイン",
             intro = "本版では以下の拡張プラグインが有効です：移植開発チームまたは信頼された作者が提供し、" +
-                "関連スクリプトは下記の設定で外部モデル API を呼び出します。未設定の場合、通信は行われません",
+                "関連スクリプトはゲーム内で設定した後に外部モデル API を呼び出します。未設定の場合、通信は行われません",
         )
     }
 }

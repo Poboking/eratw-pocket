@@ -1,16 +1,16 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.code.SymbolCatalog
-import com.eratw.port.core.mod.FunctionHookWiring
-import com.eratw.port.core.mod.ModAudioWiring
-import com.eratw.port.core.mod.ModContextImpl
-import com.eratw.port.core.mod.ModEventWiring
-import com.eratw.port.core.vars.ModCsvLoadContext
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.EventBucket
-import com.eratw.port.modapi.EventResult
-import com.eratw.port.modapi.ModContext
+import com.kotera.port.core.code.SymbolCatalog
+import com.kotera.port.core.mod.FunctionHookWiring
+import com.kotera.port.core.mod.ModAudioWiring
+import com.kotera.port.core.mod.ModContextImpl
+import com.kotera.port.core.mod.ModEventWiring
+import com.kotera.port.core.vars.ModCsvLoadContext
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.EventBucket
+import com.kotera.port.modapi.EventResult
+import com.kotera.port.modapi.ModContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -426,7 +426,7 @@ class ModSessionTeardownInventoryTest {
         private const val MOD_LINK_CATALOG_SLOT = "mod.chain.catalog"
         private const val MOD_EMBEDDED_MODULES_SLOT = "mod.chain.embeddedmodules"
         private const val PROBE_STRING_KEY = "probe.hello"
-        private const val CORE_MOD_DIR = "core-vm/src/main/kotlin/com/eratw/port/core/mod/"
+        private const val CORE_MOD_DIR = "core-vm/src/main/kotlin/com/kotera/port/core/mod/"
 
         /** 真源枚举①：值必须整串是 `mod.<小写分词>`（排除 `mod.install pkg=` 日志前缀）。 */
         private val AUX_SLOT_DEFINITION = Regex(
@@ -449,18 +449,18 @@ class ModSessionTeardownInventoryTest {
             FUNCTIONHOOKS_SLOT to
                 "FunctionHookWiring.uninstall(store, host.hookPipeline, host.kojoRouteRegistry)：" +
                 "按实例同一性置 Handle.pipeline=null + Handle.route=null" +
-                "（core-vm/src/main/kotlin/com/eratw/port/core/mod/FunctionHookWiring.kt:71-79）",
+                "（core-vm/src/main/kotlin/com/kotera/port/core/mod/FunctionHookWiring.kt:71-79）",
             EVENTS_HANDLERS_SLOT to
                 "ModEventWiring.uninstall(store, host.eventHandlers)：置 registry=null + adoptTriggerBridge(null)" +
-                "（core-vm/src/main/kotlin/com/eratw/port/core/mod/ModEventWiring.kt:80-87）",
+                "（core-vm/src/main/kotlin/com/kotera/port/core/mod/ModEventWiring.kt:80-87）",
             AUDIO_SINK_SLOT to
                 "ModAudioWiring.uninstall(store)：停声后置 sink/resources=null，晚到 play 返回 false" +
-                "（core-vm/src/main/kotlin/com/eratw/port/core/mod/ModAudioWiring.kt:71-77）",
+                "（core-vm/src/main/kotlin/com/kotera/port/core/mod/ModAudioWiring.kt:71-77）",
             "mod.events.trigger" to
                 "同一次事件面收口里间接摘除：ModEventWiring.uninstall → detachModTriggerTarget" +
-                "（core-vm/src/main/kotlin/com/eratw/port/core/mod/ModEventWiring.kt:80-95 与 " +
+                "（core-vm/src/main/kotlin/com/kotera/port/core/mod/ModEventWiring.kt:80-95 与 " +
                 "ModEventTriggerWiring.kt 的文件级 detachModTriggerTarget：无条件置 target=null + 清延迟队列）。" +
-                "目标实例由 ProcessRuntime 装配期挂上（core-vm/src/main/kotlin/com/eratw/port/core/proc/" +
+                "目标实例由 ProcessRuntime 装配期挂上（core-vm/src/main/kotlin/com/kotera/port/core/proc/" +
                 "ProcessRuntime.kt:4816），只有引擎自己持有引用 ⇒ 收口按会话级前提无条件解绑。",
         )
 
@@ -471,7 +471,7 @@ class ModSessionTeardownInventoryTest {
         private val ALLOWLIST: Map<String, String> = linkedMapOf(
             "mod.csv.load" to
                 "装载相位单源上下文：ModCsvLoadContext.install 用 store.aux.slot create-if-absent" +
-                "（core-vm/src/main/kotlin/com/eratw/port/core/vars/ModCsvLoadContext.kt:35/:38/:41-42），" +
+                "（core-vm/src/main/kotlin/com/kotera/port/core/vars/ModCsvLoadContext.kt:35/:38/:41-42），" +
                 "无 uninstall/删槽 API；attach 只读消费（app/src/main/kotlin/com/eratw/port/android/" +
                 "ModRuntimeAssembly.kt:634 起 of(store)），收口后无生产读点 ⇒ 随会话 store 丢弃。",
             MOD_LINK_CATALOG_SLOT to

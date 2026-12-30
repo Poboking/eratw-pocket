@@ -13,11 +13,11 @@ import java.io.File
  * 三件事，全在同一处：
  *
  * 1. **依赖方向**：`settings.gradle.kts` + 各模块 `build.gradle.kts` 里的 `project(":…")` 依赖
- *    （壳层仓里引擎面走 `com.eratw.port:<名>` 坐标，本闸把坐标折回同名模块一起判）
+ *    （壳层仓里引擎面走 `com.kotera.port:<名>` 坐标，本闸把坐标折回同名模块一起判）
  *    按配置拆开后逐条比对白名单。以前这些纪律只写在构建脚本的注释里 —— 注释管不住人，
  *    也管不住 agent；
  * 2. **源码边界**：作者面（`himera-api` 与 `samples/`）的 main 源集不得出现 `android.` 或
- *    `com.eratw.port.core.` 的 import（作者只依赖作者面，引擎内部不进作者编译面）；
+ *    `com.kotera.port.core.` 的 import（作者只依赖作者面，引擎内部不进作者编译面）；
  * 3. **载体清单漂移**：`himera-runtime` 的显式 `himeraCarriers` 与引擎仓 `samples/` 下真正声明了
  *    `@ModCarrier` 的模块必须双向相等 —— 漏登记 = 载体静默不生效，多登记 = 指向不存在的
  *    载体或把模板当产品。缺省档（无 `-PhimeraSamples`）生成的注册表必须是空表。
@@ -25,7 +25,7 @@ import java.io.File
  * ## 与契约 §2 的两处偏离（写在闸里，不写在人脑子里）
  *
  * CONTRACT-HIMERA-W1 §2 把第 2、5 条写成「`himera-runtime` 只依赖 `himera-api`
- * （`core-vm` 只许 test）」和「**任何**模块 main 不得 import `com.eratw.port.core.*`」。
+ * （`core-vm` 只许 test）」和「**任何**模块 main 不得 import `com.kotera.port.core.*`」。
  * 落地时这两条与代码事实冲突：宿主机层的 76 个文件里，`ModRuntimeHost` / `SaveDiagnostics`
  * 这类类型的**定义**就在 `core-vm`（9 个文件直接 import core），宿主是引擎的消费方而不是
  * 作者面。把宿主抬到 `core-vm` 之上是一次独立的模块手术，不属于「改名 + 立闸」这一刀。
@@ -33,7 +33,7 @@ import java.io.File
  *
  * - §2-2 改为「`himera-runtime` 的 main 依赖闭包 ⊆ {`core-vm`, `himera-api`, `render-api`}
  *   ∪ 载体清单里的 `samples/` 下的样例模块」，并**禁**它碰 app / platform / render / render-canvas / tools；
- * - §2-5 改为「作者面（`himera-api` + `samples/`）main 不得 import `com.eratw.port.core.`」，
+ * - §2-5 改为「作者面（`himera-api` + `samples/`）main 不得 import `com.kotera.port.core.`」，
  *   宿主侧 9 处 core import 属在册事实，不在本闸管辖（它本来就是引擎消费方）。
  *
  * 两处收窄都写进 BOARD 的收口回执。要恢复契约原字面，须先把宿主层从 `core-vm` 的
@@ -69,12 +69,12 @@ class HimeraArchitectureTest {
         engineDir != null,
     )
 
-    /** 依赖配置名 → 该配置下点名的模块路径；`com.eratw.port:<artifact>` 坐标折回 `:<artifact>` 形态。 */
+    /** 依赖配置名 → 该配置下点名的模块路径；`com.kotera.port:<artifact>` 坐标折回 `:<artifact>` 形态。 */
     private fun moduleDeps(moduleDir: File): Map<String, List<String>> {
         val script = File(moduleDir, "build.gradle.kts")
         assertTrue("缺构建脚本：$script", script.isFile)
         val pattern = Regex(
-            """^\s*(api|implementation|compileOnly|runtimeOnly|testImplementation|testCompileOnly|testRuntimeOnly|androidTestImplementation)\s*\(\s*(?:project\("([^"]+)"\)|"com\.eratw\.port:([^"]+)")""",
+            """^\s*(api|implementation|compileOnly|runtimeOnly|testImplementation|testCompileOnly|testRuntimeOnly|androidTestImplementation)\s*\(\s*(?:project\("([^"]+)"\)|"com\.(?:eratw|kotera)\.port:([^"]+)")""",
         )
         val result = linkedMapOf<String, MutableList<String>>()
         script.readLines()
@@ -293,7 +293,7 @@ class HimeraArchitectureTest {
         (listOf(engineModule(":himera-api")) + File(engineDir, "samples").listFiles().orEmpty().filter { it.isDirectory })
             .forEach { dir ->
                 mainSources(dir).forEach { file ->
-                    importsOf(file).filter { it.startsWith("com.eratw.port.core.") || it.startsWith("com.eratw.port.android.") }
+                    importsOf(file).filter { it.startsWith("com.kotera.port.core.") || it.startsWith("com.eratw.port.android.") }
                         .forEach { imp -> offenders += "${file.relativeTo(engineDir ?: projectDir).invariantSeparatorsPath} -> $imp" }
                 }
             }

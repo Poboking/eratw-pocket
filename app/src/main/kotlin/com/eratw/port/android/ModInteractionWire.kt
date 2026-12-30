@@ -1,12 +1,12 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.diag.DiagnosticDomain
-import com.eratw.port.core.diag.DiagnosticOutcome
-import com.eratw.port.core.diag.RuntimeDiagnostics
-import com.eratw.port.core.mod.InteractionPipeline
-import com.eratw.port.core.mod.WitnessFrame
-import com.eratw.port.modapi.EntityId
-import com.eratw.port.modapi.InteractionContext
+import com.kotera.port.core.diag.DiagnosticDomain
+import com.kotera.port.core.diag.DiagnosticOutcome
+import com.kotera.port.core.diag.RuntimeDiagnostics
+import com.kotera.port.core.mod.InteractionPipeline
+import com.kotera.port.core.mod.WitnessFrame
+import com.kotera.port.modapi.EntityId
+import com.kotera.port.modapi.InteractionContext
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -150,16 +150,16 @@ internal class ModInteractionWire(
         }
 
     /**
-     * 绑定到 [com.eratw.port.core.mod.FunctionHookWiring] 的 COM 派发触发器：
+     * 绑定到 [com.kotera.port.core.mod.FunctionHookWiring] 的 COM 派发触发器：
      * [keys] 是「算一次互动发起」的函数键集（装配策略，归一为大写），命中即跑一帧 COM 级
      * 交互（id = [COM_INTERACTION_ID]）。键集为空 = 恒不命中（显式关态）。
      */
     fun comTrigger(
         keys: Set<String> = DEFAULT_COM_TRIGGER_KEYS,
         contextProvider: () -> InteractionContext,
-    ): com.eratw.port.core.mod.ComDispatchTrigger {
+    ): com.kotera.port.core.mod.ComDispatchTrigger {
         val normalized = keys.mapTo(HashSet(keys.size)) { it.trim().uppercase() }
-        return object : com.eratw.port.core.mod.ComDispatchTrigger {
+        return object : com.kotera.port.core.mod.ComDispatchTrigger {
             override fun matches(functionKey: String): Boolean =
                 normalized.contains(functionKey.trim().uppercase())
 

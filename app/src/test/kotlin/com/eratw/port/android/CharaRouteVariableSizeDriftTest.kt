@@ -1,14 +1,14 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.data.csv.VariableSizeLoader
-import com.eratw.port.core.fn.NativeMethodRegistry
-import com.eratw.port.core.mod.ModDeclarationAdapter
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.vars.VariableRegistry
-import com.eratw.port.core.vars.VariableSizes
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.CharaRouteDecl
-import com.eratw.port.modapi.ModManifest
+import com.kotera.port.core.data.csv.VariableSizeLoader
+import com.kotera.port.core.fn.NativeMethodRegistry
+import com.kotera.port.core.mod.ModDeclarationAdapter
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.vars.VariableRegistry
+import com.kotera.port.core.vars.VariableSizes
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.CharaRouteDecl
+import com.kotera.port.modapi.ModManifest
 import java.nio.file.Files
 import java.nio.file.Path
 import org.junit.Assert.assertEquals

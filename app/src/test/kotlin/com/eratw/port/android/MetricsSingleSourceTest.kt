@@ -27,8 +27,8 @@ class MetricsSingleSourceTest {
     }
 
     private fun cellMetrics(): String = sourceOf(
-        "../render/src/main/kotlin/com/eratw/port/render/glyph/CellMetrics.kt",
-        "render/src/main/kotlin/com/eratw/port/render/glyph/CellMetrics.kt",
+        "../render/src/main/kotlin/com/kotera/port/render/glyph/CellMetrics.kt",
+        "render/src/main/kotlin/com/kotera/port/render/glyph/CellMetrics.kt",
     )
 
     private fun canvasView(): String = sourceOf(

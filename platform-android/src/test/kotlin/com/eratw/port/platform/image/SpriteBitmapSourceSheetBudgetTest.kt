@@ -1,7 +1,7 @@
 package com.eratw.port.platform.image
 
-import com.eratw.port.core.host.MemoryBudget
-import com.eratw.port.core.host.MemoryTier
+import com.kotera.port.core.host.MemoryBudget
+import com.kotera.port.core.host.MemoryTier
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

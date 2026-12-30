@@ -1,14 +1,14 @@
 package com.eratw.port.android.hybrid
 
-import com.eratw.port.core.screen.ScreenKey
-import com.eratw.port.render.canvas.ConsoleGridMetrics
-import com.eratw.port.render.frame.FragmentFrame
-import com.eratw.port.render.frame.FragmentSnapshot
-import com.eratw.port.render.frame.HitPolicy
-import com.eratw.port.render.frame.LayerClaim
-import com.eratw.port.render.frame.LayerKind
-import com.eratw.port.render.view.ConsoleScreen
-import com.eratw.port.render.view.ScreenRows
+import com.kotera.port.core.screen.ScreenKey
+import com.kotera.port.render.canvas.ConsoleGridMetrics
+import com.kotera.port.render.frame.FragmentFrame
+import com.kotera.port.render.frame.FragmentSnapshot
+import com.kotera.port.render.frame.HitPolicy
+import com.kotera.port.render.frame.LayerClaim
+import com.kotera.port.render.frame.LayerKind
+import com.kotera.port.render.view.ConsoleScreen
+import com.kotera.port.render.view.ScreenRows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

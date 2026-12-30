@@ -1,12 +1,12 @@
 package com.eratw.port.android.hybrid
 
 import com.eratw.port.android.UriNames
-import com.eratw.port.core.patch.ScreenManifestRef
-import com.eratw.port.platform.storage.ModStore
-import com.eratw.port.render.api.PackageScreenManifest
-import com.eratw.port.render.api.ScreenDeclValidator
-import com.eratw.port.render.api.ScreenManifestCodec
-import com.eratw.port.render.api.ScreenManifestFormatException
+import com.kotera.port.core.patch.ScreenManifestRef
+import com.kotera.port.platform.storage.ModStore
+import com.kotera.port.render.api.PackageScreenManifest
+import com.kotera.port.render.api.ScreenDeclValidator
+import com.kotera.port.render.api.ScreenManifestCodec
+import com.kotera.port.render.api.ScreenManifestFormatException
 import java.io.File
 import java.security.MessageDigest
 

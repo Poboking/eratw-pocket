@@ -41,11 +41,11 @@ import com.eratw.port.android.ui.design.ShellField
 import com.eratw.port.android.ui.design.ShellPress
 import com.eratw.port.android.ui.design.ShellSpace
 import com.eratw.port.android.ui.design.ShellType
-import com.eratw.port.core.mod.ModSettingsSnapshot
-import com.eratw.port.core.patch.BoolSettingDeclaration
-import com.eratw.port.core.patch.EnumSettingDeclaration
-import com.eratw.port.core.patch.IntSettingDeclaration
-import com.eratw.port.core.patch.SettingDeclaration
+import com.kotera.port.core.mod.ModSettingsSnapshot
+import com.kotera.port.core.patch.BoolSettingDeclaration
+import com.kotera.port.core.patch.EnumSettingDeclaration
+import com.kotera.port.core.patch.IntSettingDeclaration
+import com.kotera.port.core.patch.SettingDeclaration
 import com.eratw.port.platform.storage.GameStorage
 import java.io.File
 

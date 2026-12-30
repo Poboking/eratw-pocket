@@ -2,8 +2,8 @@ package com.eratw.port.android
 
 import android.content.Context
 import android.util.Log
-import com.eratw.port.core.diag.ErrorReportUpload
-import com.eratw.port.platform.storage.AtomicFiles
+import com.kotera.port.core.diag.ErrorReportUpload
+import com.kotera.port.platform.storage.AtomicFiles
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile

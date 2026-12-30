@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.config.EffectiveConfig
-import com.eratw.port.core.frontend.RenameDictionary
+import com.kotera.port.core.config.EffectiveConfig
+import com.kotera.port.core.frontend.RenameDictionary
 import java.io.File
 
 /**

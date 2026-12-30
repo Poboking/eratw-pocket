@@ -1,6 +1,6 @@
 package com.eratw.port.platform.input
 
-import com.eratw.port.render.scroll.Viewport
+import com.kotera.port.render.scroll.Viewport
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

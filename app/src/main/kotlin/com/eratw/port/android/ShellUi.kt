@@ -117,10 +117,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.eratw.port.android.hybrid.HybridOverlaySlot
 import com.eratw.port.android.hybrid.HybridOverlayState
-import com.eratw.port.core.host.ConsoleOption
-import com.eratw.port.core.host.OptionOrigin
-import com.eratw.port.core.host.PALETTE_MIN_SWATCH_RUN
-import com.eratw.port.core.host.paletteSwatchMask
+import com.kotera.port.core.host.ConsoleOption
+import com.kotera.port.core.host.OptionOrigin
+import com.kotera.port.core.host.PALETTE_MIN_SWATCH_RUN
+import com.kotera.port.core.host.paletteSwatchMask
 import com.eratw.port.android.ui.design.ProvideShellTheme
 import com.eratw.port.android.ui.design.ShellButton
 import com.eratw.port.android.ui.design.ShellField
@@ -134,8 +134,8 @@ import com.eratw.port.android.ui.design.shellThemeOf
 import com.eratw.port.android.portrait.PortraitShellContent
 import com.eratw.port.platform.input.ImeOwner
 import com.eratw.port.platform.input.InputBarState
-import com.eratw.port.render.canvas.CanvasConsoleView
-import com.eratw.port.render.input.MacroKeys
+import com.kotera.port.render.canvas.CanvasConsoleView
+import com.kotera.port.render.input.MacroKeys
 import com.eratw.port.uicontract.ShellMacro
 import kotlinx.coroutines.delay
 import kotlin.math.cos

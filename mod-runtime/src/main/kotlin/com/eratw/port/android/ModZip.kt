@@ -1,7 +1,7 @@
 /** C 档：java.io/java.nio/java.util.zip/concurrent 压缩与并发，依赖本模块 ModStore，JVM 专属。 */
 package com.eratw.port.android
 
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.platform.storage.ModStore
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream

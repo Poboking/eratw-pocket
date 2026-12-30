@@ -1,6 +1,6 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.diag.ErrorReportUpload
+import com.kotera.port.core.diag.ErrorReportUpload
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.concurrent.CountDownLatch

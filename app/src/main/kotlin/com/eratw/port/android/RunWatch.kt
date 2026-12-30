@@ -5,9 +5,9 @@ import android.content.Context
 import android.os.Debug
 import android.os.SystemClock
 import android.util.Log
-import com.eratw.port.core.host.BusyIndicator
-import com.eratw.port.core.host.MemorySnapshot
-import com.eratw.port.core.host.MemorySnapshotLog
+import com.kotera.port.core.host.BusyIndicator
+import com.kotera.port.core.host.MemorySnapshot
+import com.kotera.port.core.host.MemorySnapshotLog
 import java.io.File
 import java.util.concurrent.Executors
 

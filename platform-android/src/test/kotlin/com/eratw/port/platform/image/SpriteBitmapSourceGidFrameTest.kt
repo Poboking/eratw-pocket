@@ -1,11 +1,11 @@
 package com.eratw.port.platform.image
 
-import com.eratw.port.core.host.GRAPHICS_SLOT
-import com.eratw.port.core.host.GraphicsBuffer
-import com.eratw.port.core.host.GraphicsPool
-import com.eratw.port.core.host.RuntimeAux
-import com.eratw.port.render.view.ImageFrame
-import com.eratw.port.render.view.ImageFrameSource
+import com.kotera.port.core.host.GRAPHICS_SLOT
+import com.kotera.port.core.host.GraphicsBuffer
+import com.kotera.port.core.host.GraphicsPool
+import com.kotera.port.core.host.RuntimeAux
+import com.kotera.port.render.view.ImageFrame
+import com.kotera.port.render.view.ImageFrameSource
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

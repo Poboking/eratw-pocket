@@ -1,7 +1,7 @@
 package com.eratw.port.android.hybrid
 
-import com.eratw.port.core.host.NativeUiRequest
-import com.eratw.port.core.host.NativeUiResult
+import com.kotera.port.core.host.NativeUiRequest
+import com.kotera.port.core.host.NativeUiResult
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.Condition
 import java.util.concurrent.locks.ReentrantLock
@@ -27,7 +27,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * 与 FragmentSurface 的 800ms 就绪等待是两回事：那是「等设备就位」，这是「等人按键」。
  */
 class NativeUiGate(
-    /** 单次等待上限（毫秒）。VM 侧 [com.eratw.port.core.fn.NativeUiMethod] 的缺省同值。 */
+    /** 单次等待上限（毫秒）。VM 侧 [com.kotera.port.core.fn.NativeUiMethod] 的缺省同值。 */
     val timeoutMs: Long = DEFAULT_TIMEOUT_MS,
     /**
      * 单调时钟（毫秒）。缺省用 [System.nanoTime] 换算。

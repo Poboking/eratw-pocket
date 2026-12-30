@@ -1,4 +1,4 @@
-package com.eratw.port.render.canvas
+package com.kotera.port.render.canvas
 
 /**
  * 帧图片 RGBA 影子缓存（`CanvasConsoleView.frameImagePixels` 的本体）：textureId → RGBA8 字节。

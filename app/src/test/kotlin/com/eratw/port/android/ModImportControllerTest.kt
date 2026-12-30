@@ -1,26 +1,26 @@
 package com.eratw.port.android
 
 
-import com.eratw.port.core.compile.ErbProgramCompiler
-import com.eratw.port.core.compile.ExprCallTable
-import com.eratw.port.core.compile.FuncSig
-import com.eratw.port.core.compile.PatchCompiler
-import com.eratw.port.core.expr.OperandType
-import com.eratw.port.core.lexer.LogicalLineReader
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.core.loader.ModPatchLoader
-import com.eratw.port.core.mod.ErbModuleContainer
-import com.eratw.port.core.mod.ModChainAssembler
-import com.eratw.port.core.mod.ModChainRuntimePlan
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.patch.ManifestSource
-import com.eratw.port.core.proc.FuncMeta
-import com.eratw.port.core.stmt.FuncLabelStmt
-import com.eratw.port.core.stmt.LineParser
-import com.eratw.port.core.stmt.SharpStmt
-import com.eratw.port.core.stmt.Statement
-import com.eratw.port.core.stmt.SymbolTable
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.core.compile.ErbProgramCompiler
+import com.kotera.port.core.compile.ExprCallTable
+import com.kotera.port.core.compile.FuncSig
+import com.kotera.port.core.compile.PatchCompiler
+import com.kotera.port.core.expr.OperandType
+import com.kotera.port.core.lexer.LogicalLineReader
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.core.loader.ModPatchLoader
+import com.kotera.port.core.mod.ErbModuleContainer
+import com.kotera.port.core.mod.ModChainAssembler
+import com.kotera.port.core.mod.ModChainRuntimePlan
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.patch.ManifestSource
+import com.kotera.port.core.proc.FuncMeta
+import com.kotera.port.core.stmt.FuncLabelStmt
+import com.kotera.port.core.stmt.LineParser
+import com.kotera.port.core.stmt.SharpStmt
+import com.kotera.port.core.stmt.Statement
+import com.kotera.port.core.stmt.SymbolTable
+import com.kotera.port.platform.storage.ModStore
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1125,7 +1125,7 @@ class ModImportControllerTest {
     // ------------------------------------------------------------------
 
     /** mini base：A_ONE/A_TWO/A_SUM，用 [ErbProgramCompiler] 全量编译（基线 0）。 */
-    private fun compileMiniBase(): com.eratw.port.core.code.Program {
+    private fun compileMiniBase(): com.kotera.port.core.code.Program {
         val source = """
             @A_ONE
             CALL A_TWO(1)
@@ -1139,7 +1139,7 @@ class ModImportControllerTest {
             RETURNF 1
         """.trimIndent() + "\n"
         val sym = SymbolTable()
-            .declareVariable("N", com.eratw.port.core.expr.OperandType.INT, 1)
+            .declareVariable("N", com.kotera.port.core.expr.OperandType.INT, 1)
         val parser = LineParser(sym)
         val reader = LogicalLineReader(LogicalLineReader.readAllLines(source.toByteArray(Charsets.UTF_8)), "mini.ERB")
         val groups = ArrayList<Pair<String, List<Statement>>>()

@@ -1,9 +1,9 @@
 package com.eratw.port.android.hybrid
 
-import com.eratw.port.render.frame.FragmentKind
-import com.eratw.port.render.frame.FragmentSnapshot
-import com.eratw.port.render.frame.HitPolicy
-import com.eratw.port.render.frame.LayerKind
+import com.kotera.port.render.frame.FragmentKind
+import com.kotera.port.render.frame.FragmentSnapshot
+import com.kotera.port.render.frame.HitPolicy
+import com.kotera.port.render.frame.LayerKind
 
 /** 语料里角色列表屏的函数键（能力表示.ERB，引擎侧归一化为大写）。 */
 private const val CHARA_LIST_FUNCTION_NAME = "SHOW_CHARA_LIST"

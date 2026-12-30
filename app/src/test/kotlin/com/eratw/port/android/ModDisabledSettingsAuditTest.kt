@@ -1,20 +1,20 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.fn.NativeMethodRegistry
-import com.eratw.port.core.mod.ModDeclarationAdapter
-import com.eratw.port.core.patch.BoolSettingDeclaration
-import com.eratw.port.core.patch.IntSettingDeclaration
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.patch.ModuleDescriptor
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.IntSettingDecl
-import com.eratw.port.modapi.ModContext
-import com.eratw.port.modapi.ModManifest
-import com.eratw.port.modfamily.FamilyDeclarations
-import com.eratw.port.modfamily.FamilyMod
-import com.eratw.port.modfamily.generated.FamilyFacade
-import com.eratw.port.modfamily.generated.FamilyView
+import com.kotera.port.core.fn.NativeMethodRegistry
+import com.kotera.port.core.mod.ModDeclarationAdapter
+import com.kotera.port.core.patch.BoolSettingDeclaration
+import com.kotera.port.core.patch.IntSettingDeclaration
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.patch.ModuleDescriptor
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.IntSettingDecl
+import com.kotera.port.modapi.ModContext
+import com.kotera.port.modapi.ModManifest
+import com.kotera.port.modfamily.FamilyDeclarations
+import com.kotera.port.modfamily.FamilyMod
+import com.kotera.port.modfamily.generated.FamilyFacade
+import com.kotera.port.modfamily.generated.FamilyView
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
@@ -213,7 +213,7 @@ class ModDisabledSettingsAuditTest {
     private fun familyOf(providers: List<Pair<String, EraMod>>): FamilyMod =
         providers.first { it.first == FamilyDeclarations.PACKAGE_ID }.second as FamilyMod
 
-    private fun viewOf(session: ModRuntimeSession, child: com.eratw.port.modapi.EntityId): FamilyView {
+    private fun viewOf(session: ModRuntimeSession, child: com.kotera.port.modapi.EntityId): FamilyView {
         val context = checkNotNull(session.host.contextOf(FamilyDeclarations.PACKAGE_ID)) {
             "激活的 mod 必须有 context"
         }

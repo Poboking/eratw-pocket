@@ -2,7 +2,7 @@
 package com.eratw.port.android.market
 
 import com.eratw.port.modhost.ModHostLog
-import com.eratw.port.platform.storage.AtomicFiles
+import com.kotera.port.platform.storage.AtomicFiles
 import java.io.File
 import java.io.IOException
 

@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
 import android.content.Context
-import com.eratw.port.core.update.UpdatePolicy
+import com.kotera.port.core.update.UpdatePolicy
 
 /**
  * 更新 UI 的**纯判读层**：弹窗文案、蜂窝判定、手动检查报障、已最新版读数，全部是与 Android
@@ -72,7 +72,7 @@ object UpdateUiText {
      * 多包修复逐拍消化。单调账读 [UiPrefs.modPatchAppliedVersion]（导入成功后才记账），
      * 体积闸与数据通道同一把（[UpdateUi.AUTO_APPLY_MAX_BYTES]，钱包论证只对大件成立）。
      */
-    fun modPatchJobFor(copy: UpdateCopy, info: com.eratw.port.core.update.UpdateInfo, context: Context): DownloadJob? {
+    fun modPatchJobFor(copy: UpdateCopy, info: com.kotera.port.core.update.UpdateInfo, context: Context): DownloadJob? {
         return info.modPatches.firstOrNull { entry ->
             entry.version > UiPrefs.modPatchAppliedVersion(context, entry.packageId) &&
                 entry.artifact.sizeBytes <= UpdateUi.AUTO_APPLY_MAX_BYTES
@@ -291,7 +291,7 @@ object UpdateUiText {
      *
      * 纯判定，不碰 Android：网络类型由壳层用 `UpdateManager.isUnmetered` 算好传进来，
      * 开关读数由壳层从偏好取。两条口径都与 core 的
-     * [com.eratw.port.core.update.UpdatePolicy.autoDownloadAllowed] 同源：`isUnmetered` 为真就放行。
+     * [com.kotera.port.core.update.UpdatePolicy.autoDownloadAllowed] 同源：`isUnmetered` 为真就放行。
      * 关（缺省）时永远返回 false ⇒ 既有蜂窝二次确认路径一个字都不改、照旧再问一次。
      *
      * 挡下之后给的是「已设为仅 Wi-Fi」的说明，**不给「仍要下载」的绕行**：

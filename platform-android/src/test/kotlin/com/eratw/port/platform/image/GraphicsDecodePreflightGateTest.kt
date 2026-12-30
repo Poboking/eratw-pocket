@@ -1,8 +1,8 @@
 package com.eratw.port.platform.image
 
-import com.eratw.port.core.host.ImageDecoderHost
-import com.eratw.port.core.image.PngImage
-import com.eratw.port.render.memory.PixelPreflight
+import com.kotera.port.core.host.ImageDecoderHost
+import com.kotera.port.core.image.PngImage
+import com.kotera.port.render.memory.PixelPreflight
 import java.io.File
 import java.nio.file.Files
 import org.junit.After

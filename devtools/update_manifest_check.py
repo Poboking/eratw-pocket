@@ -12,13 +12,13 @@ line: continue`、后写覆盖前写），与设备端 `UpdateManifest.parse` �
 
 判式来源（逐条带出处，语义单源在 Kotlin，不在本文件）：
 
-- 解析层：[UpdateManifest.kt:251-301](../../core-vm/src/main/kotlin/com/eratw/port/core/update/UpdateManifest.kt)
+- 解析层：[UpdateManifest.kt:251-301](../../core-vm/src/main/kotlin/com/kotera/port/core/update/UpdateManifest.kt)
   —— 行扫描、`#` 注释、空行、无空格行、重复键、`update-format` 必需且 ≤ [FORMAT_SUPPORTED]、
   apk 组五键 / assets 组四键「要么齐全、要么整组缺席」。
-- 策略层：[UpdatePolicy.kt:88-147](../../core-vm/src/main/kotlin/com/eratw/port/core/update/UpdatePolicy.kt)
+- 策略层：[UpdatePolicy.kt:88-147](../../core-vm/src/main/kotlin/com/kotera/port/core/update/UpdatePolicy.kt)
   —— `normalizeMirror` / `isArtifactFileName` / `normalizeSha`；常量 `MAX_MIRRORS`（:53）、
   `MAX_MIRROR_CHARS`（:68）与本文件逐字同值，改一边必须改另一边。
-- 验签层：[ManifestSignature.kt:117-164](../../core-vm/src/main/kotlin/com/eratw/port/core/update/ManifestSignature.kt)
+- 验签层：[ManifestSignature.kt:117-164](../../core-vm/src/main/kotlin/com/kotera/port/core/update/ManifestSignature.kt)
   —— 三态（VERIFIED / INVALID / UNSIGNED）、签名行恒为最后一行、被签字节 = 文件头到签名行起点。
 - 直译参考：`update_drill.py` 里那份设备端直译（L2 起反过来 import 本模块，判式只留一份）。
 

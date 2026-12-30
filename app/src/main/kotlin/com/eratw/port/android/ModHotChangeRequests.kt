@@ -10,9 +10,9 @@ import java.util.concurrent.ConcurrentLinkedQueue
  * 三类变更共用同一条页边界纪律：设置页只入队（UI 线程零 VM 触碰），[GameHost] 在 VM
  * 线程的会话页边界 drain 后统一消费：
  * - [Request.Add]：新装 / 启用 —— 把单模块**尾部追加**进运行中程序
- *   （[com.eratw.port.core.proc.GameSession.appendModModule]），不整链重建；
+ *   （[com.kotera.port.core.proc.GameSession.appendModModule]），不整链重建；
  * - [Request.Update]：已启用包换版本 —— 产物已由市场更新链写好，按盘面**重建链**换视图
- *   （[com.eratw.port.core.proc.GameSession.rebuildModViews]）；
+ *   （[com.kotera.port.core.proc.GameSession.rebuildModViews]）；
  * - [Request.Remove]：卸载 —— 产物已在设置页删掉，按盘面重建链换视图。
  *
  * 成功 = 下一回合即生效、不重开会话；失败 / 有活跃尾段帧 / 更新引入声明面时旧会话保持

@@ -1,9 +1,9 @@
-package com.eratw.port.render.canvas
+package com.kotera.port.render.canvas
 
-import com.eratw.port.render.RunKind
-import com.eratw.port.render.displaylist.DrawCmd
-import com.eratw.port.render.displaylist.InlineGraphic
-import com.eratw.port.render.view.GraphicsLayer
+import com.kotera.port.render.RunKind
+import com.kotera.port.render.displaylist.DrawCmd
+import com.kotera.port.render.displaylist.InlineGraphic
+import com.kotera.port.render.view.GraphicsLayer
 import java.nio.file.Path
 import kotlin.io.path.readText
 import kotlin.test.Test

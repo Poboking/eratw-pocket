@@ -115,7 +115,7 @@ class CompositedSpriteBudgetGateTest {
      */
     @Test
     fun `桌面现取预算档下的四象限`() {
-        val budget = com.eratw.port.core.host.GraphicsPool.sharedPixelBudgetBytes()
+        val budget = com.kotera.port.core.host.GraphicsPool.sharedPixelBudgetBytes()
         assertTrue("前置：桌面现取预算必须是一个可知读数（实际 $budget）", budget > 0L && budget != Long.MAX_VALUE)
         val over = budget + 1L
         val line = RunTrail.RELEASE_AT_PERCENT

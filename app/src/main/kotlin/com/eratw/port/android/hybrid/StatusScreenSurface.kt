@@ -1,9 +1,9 @@
 package com.eratw.port.android.hybrid
 
-import com.eratw.port.render.frame.FragmentKind
-import com.eratw.port.render.frame.FragmentSnapshot
-import com.eratw.port.render.frame.HitPolicy
-import com.eratw.port.render.frame.LayerKind
+import com.kotera.port.render.frame.FragmentKind
+import com.kotera.port.render.frame.FragmentSnapshot
+import com.kotera.port.render.frame.HitPolicy
+import com.kotera.port.render.frame.LayerKind
 
 /** 语料里状态屏的函数键（INFO.ERB，引擎侧归一化为大写）。 */
 private const val STATUS_FUNCTION_NAME = "SHOW_STATUS"

@@ -2,8 +2,8 @@ package com.eratw.port.android.hybrid
 
 import android.content.SharedPreferences
 import com.eratw.port.android.UiPrefs
-import com.eratw.port.render.canvas.ConsoleGridMetrics
-import com.eratw.port.render.frame.LayerKind
+import com.kotera.port.render.canvas.ConsoleGridMetrics
+import com.kotera.port.render.frame.LayerKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

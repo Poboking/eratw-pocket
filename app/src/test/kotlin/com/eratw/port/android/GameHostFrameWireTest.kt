@@ -27,7 +27,7 @@ class GameHostFrameWireTest {
         val candidates = listOf(
             File("src/main/kotlin/com/eratw/port/$relative"),
             File("../app/src/main/kotlin/com/eratw/port/$relative"),
-            File("../core-vm/src/main/kotlin/com/eratw/port/$relative"),
+            File("../core-vm/src/main/kotlin/com/kotera/port/$relative"),
         )
         val file = candidates.firstOrNull { it.isFile }
             ?: error("找不到 $relative（试了 ${candidates.joinToString { it.path }}）")

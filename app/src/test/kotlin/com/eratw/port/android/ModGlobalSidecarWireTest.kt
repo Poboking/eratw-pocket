@@ -1,19 +1,19 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.mod.ModDeclarationAdapter
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.save.FileSystemOps
-import com.eratw.port.core.save.GlobalSidecarSaveWiring
-import com.eratw.port.core.save.RootedSaveFileIo
-import com.eratw.port.core.save.SaveConfig
-import com.eratw.port.core.save.SidecarBinding
-import com.eratw.port.core.save.SidecarFormatException
-import com.eratw.port.core.save.SidecarSaveBundle
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.ArchetypeDecl
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.ModContext
-import com.eratw.port.modapi.ModManifest
+import com.kotera.port.core.mod.ModDeclarationAdapter
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.save.FileSystemOps
+import com.kotera.port.core.save.GlobalSidecarSaveWiring
+import com.kotera.port.core.save.RootedSaveFileIo
+import com.kotera.port.core.save.SaveConfig
+import com.kotera.port.core.save.SidecarBinding
+import com.kotera.port.core.save.SidecarFormatException
+import com.kotera.port.core.save.SidecarSaveBundle
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.ArchetypeDecl
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.ModContext
+import com.kotera.port.modapi.ModManifest
 import java.nio.file.Files
 import java.nio.file.Path
 import org.junit.Assert.assertEquals
@@ -76,7 +76,7 @@ class ModGlobalSidecarWireTest {
         ModRuntimeAssembly.attach(
             gameRoot = root.toFile(),
             store = store,
-            nativeRegistry = com.eratw.port.core.fn.NativeMethodRegistry(),
+            nativeRegistry = com.kotera.port.core.fn.NativeMethodRegistry(),
             onVmThread = { true },
             enabled = true,
             logSink = { line -> logs += line },
@@ -97,7 +97,7 @@ class ModGlobalSidecarWireTest {
         val session = ModRuntimeAssembly.attach(
             gameRoot = root.toFile(),
             store = store,
-            nativeRegistry = com.eratw.port.core.fn.NativeMethodRegistry(),
+            nativeRegistry = com.kotera.port.core.fn.NativeMethodRegistry(),
             onVmThread = { true },
             enabled = false,
             logSink = { line -> logs += line },

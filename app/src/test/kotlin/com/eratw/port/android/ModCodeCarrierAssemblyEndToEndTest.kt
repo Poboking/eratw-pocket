@@ -1,10 +1,10 @@
 package com.eratw.port.android
 
 import com.eratw.codee2e.CodeE2eMod
-import com.eratw.port.core.compile.PatchCompiler
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.core.proc.FuncMeta
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.core.compile.PatchCompiler
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.core.proc.FuncMeta
+import com.kotera.port.platform.storage.ModStore
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File

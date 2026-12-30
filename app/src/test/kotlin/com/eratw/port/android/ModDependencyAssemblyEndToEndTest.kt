@@ -1,14 +1,14 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.fn.NativeMethodRegistry
-import com.eratw.port.core.mod.ModDependencyCycleException
-import com.eratw.port.core.mod.ModDependencyMissingException
-import com.eratw.port.core.mod.ModDependencyUnavailableException
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.patch.ModuleDescriptor
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.ModContext
+import com.kotera.port.core.fn.NativeMethodRegistry
+import com.kotera.port.core.mod.ModDependencyCycleException
+import com.kotera.port.core.mod.ModDependencyMissingException
+import com.kotera.port.core.mod.ModDependencyUnavailableException
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.patch.ModuleDescriptor
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.ModContext
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path

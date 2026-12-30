@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.update.Artifact
-import com.eratw.port.core.update.ModPatchChannel
+import com.kotera.port.core.update.Artifact
+import com.kotera.port.core.update.ModPatchChannel
 
 // 更新 UI 的两个**纯数据类型**（EP4 U0 从 UpdateUi.kt 的段 C 拆出）。
 //

@@ -50,10 +50,10 @@ val carrierDirs: List<File> = activeCarriers.map { path ->
 
 dependencies {
     // 下沉文件用到 core 的类型（ModRuntimeHost 等）；api 因为它出现在公开签名上。
-    api("com.eratw.port:core-vm")
+    api("com.kotera.port:core-vm")
     // 载体必须在运行期可见（生成的注册表直接引用它的声明 object）；刻意用 implementation。
-    carrierDirs.forEach { dir -> implementation("com.eratw.port:samples-${dir.name}") }
-    implementation("com.eratw.port:core-platform")
+    carrierDirs.forEach { dir -> implementation("com.kotera.port:samples-${dir.name}") }
+    implementation("com.kotera.port:core-platform")
     // 单测与 :app / :platform 同口径：JUnit4。
     testImplementation(libs.junit4)
     testImplementation(kotlin("test"))

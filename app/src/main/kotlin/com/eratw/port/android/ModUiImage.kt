@@ -21,8 +21,8 @@ import androidx.compose.ui.unit.dp
 import com.eratw.port.android.ui.EratwInk
 import com.eratw.port.android.ui.design.ShellShape
 import com.eratw.port.android.ui.design.ShellType
-import com.eratw.port.core.mod.ModResourceStore
-import com.eratw.port.modapi.ModUiElement
+import com.kotera.port.core.mod.ModResourceStore
+import com.kotera.port.modapi.ModUiElement
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext

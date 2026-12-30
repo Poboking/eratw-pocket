@@ -2,7 +2,7 @@ package com.eratw.port.android.portrait
 
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.eratw.port.core.host.ConsoleOption
+import com.kotera.port.core.host.ConsoleOption
 
 /**
  * 竖屏三区壳的**纯函数层**：断点分级、形态判据、立绘宽度常量。

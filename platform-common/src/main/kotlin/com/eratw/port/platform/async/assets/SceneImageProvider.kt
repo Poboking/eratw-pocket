@@ -4,7 +4,7 @@ package com.eratw.port.platform.async.assets
  * 渲染侧按资源名取图的薄缝（ASYNC-P2 取图收口）。
  *
  * 生产实现 [AssetTableImageProvider] 把取图统一接到 core-async 的
- * `AssetTable.acquire`（[com.eratw.port.core.async.resource.AssetTable.load]）；
+ * `AssetTable.acquire`（[com.kotera.port.core.async.resource.AssetTable.load]）；
  * 台架 / 既有纯 JVM 测试可注入假实现。`SpriteBitmapSource` 只依赖本接口，
  * 不认识 AssetTable / 协程 / 邮箱，分层不后退。
  *

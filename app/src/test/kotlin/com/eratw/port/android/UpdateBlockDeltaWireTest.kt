@@ -1,11 +1,11 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.update.Artifact
-import com.eratw.port.core.update.AssetsChannel
-import com.eratw.port.core.update.DataArtifactKind
-import com.eratw.port.core.update.UpdateInfo
-import com.eratw.port.core.update.UpdateManifest
-import com.eratw.port.core.update.UpdatePolicy
+import com.kotera.port.core.update.Artifact
+import com.kotera.port.core.update.AssetsChannel
+import com.kotera.port.core.update.DataArtifactKind
+import com.kotera.port.core.update.UpdateInfo
+import com.kotera.port.core.update.UpdateManifest
+import com.kotera.port.core.update.UpdatePolicy
 import com.eratw.port.platform.storage.BlockDeltaAssetTree
 import com.eratw.port.platform.storage.ZipAssetTree
 import java.io.File

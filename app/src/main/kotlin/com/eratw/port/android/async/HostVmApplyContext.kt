@@ -1,8 +1,8 @@
 package com.eratw.port.android.async
 
-import com.eratw.port.core.host.ConsoleSink
-import com.eratw.port.core.host.async.VmApplyContext
-import com.eratw.port.core.vars.VariableStore
+import com.kotera.port.core.host.ConsoleSink
+import com.kotera.port.core.host.async.VmApplyContext
+import com.kotera.port.core.vars.VariableStore
 
 /**
  * GameHost 帧泵排空邮箱时用的 VM 线程上下文（ASYNC-C 第一期）。

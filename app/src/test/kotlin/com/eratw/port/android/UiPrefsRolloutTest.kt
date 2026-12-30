@@ -1,8 +1,8 @@
 package com.eratw.port.android
 
 import android.content.SharedPreferences
-import com.eratw.port.core.update.MirrorHealth
-import com.eratw.port.core.update.UpdatePolicy
+import com.kotera.port.core.update.MirrorHealth
+import com.kotera.port.core.update.UpdatePolicy
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

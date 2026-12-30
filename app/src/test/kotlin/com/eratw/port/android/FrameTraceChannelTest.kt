@@ -1,8 +1,8 @@
 package com.eratw.port.android
 
 import android.content.SharedPreferences
-import com.eratw.port.render.canvas.FrameSample
-import com.eratw.port.render.canvas.FrameTrace
+import com.kotera.port.render.canvas.FrameSample
+import com.kotera.port.render.canvas.FrameTrace
 import org.junit.After
 import org.junit.Test
 import org.junit.Assert.assertEquals

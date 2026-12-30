@@ -1,20 +1,20 @@
 package com.eratw.port.android.async
 
-import com.eratw.port.core.async.EngineAsyncRuntime
-import com.eratw.port.core.async.JobSystem
-import com.eratw.port.core.async.SystemEngineClock
-import com.eratw.port.core.async.VmMailbox
-import com.eratw.port.core.fn.EmDataNames
-import com.eratw.port.core.host.NoopConsoleSink
-import com.eratw.port.core.host.async.VmApplyContext
-import com.eratw.port.core.save.EmSaveSets
-import com.eratw.port.core.save.FileSystemOps
-import com.eratw.port.core.save.SaveCapture
-import com.eratw.port.core.save.SaveCodec
-import com.eratw.port.core.save.SaveConfig
-import com.eratw.port.core.save.SaveFileIo
-import com.eratw.port.core.vars.CharacterTemplate
-import com.eratw.port.core.vars.VariableStore
+import com.kotera.port.core.async.EngineAsyncRuntime
+import com.kotera.port.core.async.JobSystem
+import com.kotera.port.core.async.SystemEngineClock
+import com.kotera.port.core.async.VmMailbox
+import com.kotera.port.core.fn.EmDataNames
+import com.kotera.port.core.host.NoopConsoleSink
+import com.kotera.port.core.host.async.VmApplyContext
+import com.kotera.port.core.save.EmSaveSets
+import com.kotera.port.core.save.FileSystemOps
+import com.kotera.port.core.save.SaveCapture
+import com.kotera.port.core.save.SaveCodec
+import com.kotera.port.core.save.SaveConfig
+import com.kotera.port.core.save.SaveFileIo
+import com.kotera.port.core.vars.CharacterTemplate
+import com.kotera.port.core.vars.VariableStore
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -271,7 +271,7 @@ class AsyncSavePipelineStructureTest {
     @Test
     fun `SaveSnapshot 普通档字节等于公开物化路与同步 saveData`() {
         val store = minimalStore()
-        val cfg = SaveConfig.ERATW
+        val cfg = SaveConfig.KOTERA
         val text = "异步存档字节等价"
 
         val asyncBytes = SaveSnapshot.produce(
@@ -300,7 +300,7 @@ class AsyncSavePipelineStructureTest {
     @Test
     fun `SaveSnapshot 全局档字节等于公开物化路与同步 saveGlobal`() {
         val store = minimalStore()
-        val cfg = SaveConfig.ERATW
+        val cfg = SaveConfig.KOTERA
 
         val asyncBytes = SaveSnapshot.produce(
             store,

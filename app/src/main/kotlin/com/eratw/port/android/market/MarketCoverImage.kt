@@ -28,7 +28,7 @@ import com.eratw.port.android.ui.EratwInk
 import com.eratw.port.android.ui.EratwText
 import com.eratw.port.android.ui.EratwTextTone
 import com.eratw.port.android.ui.design.ShellMotion
-import com.eratw.port.platform.net.HttpsRedirects
+import com.kotera.port.platform.net.HttpsRedirects
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection

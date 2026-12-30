@@ -5,10 +5,10 @@ import com.eratw.port.android.ModImportController
 import com.eratw.port.android.ModImportFailureKind
 import com.eratw.port.android.ModPackageInventory
 import com.eratw.port.android.ModRuntimeAssembly
-import com.eratw.port.core.compile.PatchCompiler
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.core.proc.FuncMeta
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.core.compile.PatchCompiler
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.core.proc.FuncMeta
+import com.kotera.port.platform.storage.ModStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull

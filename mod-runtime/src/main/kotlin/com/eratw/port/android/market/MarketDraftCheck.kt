@@ -1,7 +1,7 @@
 /** C 档：依赖同包 jvmMain 的 MarketPackBuilder/MarketContract/ProblemCodes 等（传递闭包含 java.nio/zip）。 */
 package com.eratw.port.android.market
 
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.platform.storage.ModStore
 
 /**
  * 发布打包的**判定面**（从 MarketPackBuilder 拆出）：表单/文件集的一次性校验与 build 用

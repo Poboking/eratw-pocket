@@ -1,6 +1,6 @@
-package com.eratw.port.render.canvas
+package com.kotera.port.render.canvas
 
-import com.eratw.port.core.host.BusyIndicator
+import com.kotera.port.core.host.BusyIndicator
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

@@ -1,10 +1,10 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.code.CodeBuilder
-import com.eratw.port.core.code.Opcode
-import com.eratw.port.core.code.Program
-import com.eratw.port.core.code.SlotAddr
-import com.eratw.port.core.save.SaveDiagnostics
+import com.kotera.port.core.code.CodeBuilder
+import com.kotera.port.core.code.Opcode
+import com.kotera.port.core.code.Program
+import com.kotera.port.core.code.SlotAddr
+import com.kotera.port.core.save.SaveDiagnostics
 import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertEquals

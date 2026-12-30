@@ -1,20 +1,20 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.config.ConfigKey
-import com.eratw.port.core.config.ConfigStore
-import com.eratw.port.core.config.EffectiveConfig
-import com.eratw.port.core.config.EmueraConfigParser
-import com.eratw.port.core.compile.PatchCompiler
-import com.eratw.port.core.expr.OperandType
-import com.eratw.port.core.frontend.RenameDictionary
-import com.eratw.port.core.mod.ErbModuleContainer
-import com.eratw.port.core.mod.PatchImportTranscoder
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.patch.WriteGrantDeclaration
-import com.eratw.port.core.stmt.SymbolTable
+import com.kotera.port.core.config.ConfigKey
+import com.kotera.port.core.config.ConfigStore
+import com.kotera.port.core.config.EffectiveConfig
+import com.kotera.port.core.config.EmueraConfigParser
+import com.kotera.port.core.compile.PatchCompiler
+import com.kotera.port.core.expr.OperandType
+import com.kotera.port.core.frontend.RenameDictionary
+import com.kotera.port.core.mod.ErbModuleContainer
+import com.kotera.port.core.mod.PatchImportTranscoder
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.patch.WriteGrantDeclaration
+import com.kotera.port.core.stmt.SymbolTable
 import com.eratw.port.modhost.ModHostLog
-import com.eratw.port.platform.storage.AtomicFiles
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.platform.storage.AtomicFiles
+import com.kotera.port.platform.storage.ModStore
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -301,7 +301,7 @@ internal fun ModImportController.validateImportWriteGrants(
  * 单一 return 构成 detekt ReturnCount 合规形；判据与装载相位两侧对齐，改一处须同步另一处。
  */
 private fun importGrantRejectionReason(
-    table: com.eratw.port.core.stmt.SymbolTable,
+    table: com.kotera.port.core.stmt.SymbolTable,
     grant: WriteGrantDeclaration,
 ): String? {
     val info = table.resolveVariable(grant.name, null)

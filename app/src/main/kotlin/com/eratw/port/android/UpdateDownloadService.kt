@@ -13,9 +13,9 @@ import android.os.IBinder
 import android.os.Looper
 import android.util.Log
 import android.widget.Toast
-import com.eratw.port.core.update.Artifact
-import com.eratw.port.core.update.ModPatchChannel
-import com.eratw.port.core.update.UpdatePolicy
+import com.kotera.port.core.update.Artifact
+import com.kotera.port.core.update.ModPatchChannel
+import com.kotera.port.core.update.UpdatePolicy
 import com.eratw.port.platform.storage.GameStorage
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean

@@ -1,6 +1,6 @@
 package com.eratw.port.android.hybrid
 
-import com.eratw.port.core.mod.ModRenderSink
+import com.kotera.port.core.mod.ModRenderSink
 
 /**
  * 会话级渲染声明的撤销柄（HYBRID-OPEN-W4A 装配层接线）。

@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.loader.ModPatchLoader
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.core.loader.ModPatchLoader
+import com.kotera.port.platform.storage.ModStore
 import java.io.File
 
 /**
@@ -48,7 +48,7 @@ import java.io.File
  * ## TODO(verify)
  *
  * `.rt2` 转码链是移植侧扩展（原版 Emuera 无 Mod 代码容器可比），**无 C# 反编译锚**；语义权威 =
- * `CONTRACT-RT2-M2-4.md` / [com.eratw.port.core.mod.PatchImportTranscoder] KDoc /
+ * `CONTRACT-RT2-M2-4.md` / [com.kotera.port.core.mod.PatchImportTranscoder] KDoc /
  * `LinkableModule` 契约。真机开态升级路径（迁移包经 `ModChainAssembly.assemble` 单向配对
  * 消费、模块函数/事件成员真执行）仍 📱 挂账，本波不假造完成。
  */

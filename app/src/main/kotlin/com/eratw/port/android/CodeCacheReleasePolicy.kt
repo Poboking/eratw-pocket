@@ -148,7 +148,7 @@ internal fun stmtEntryBudgetFor(maxMiB: Long): Int = when {
  * - `≥ 384 MiB`（含 512 MiB 挡 / 576 MB largeHeap / 大堆档）→ 524,288（**不再抬档**）。
  *
  * 注意：这是**上界**不是常驻 —— 节点块只在真解码到的工作集上分配，堆压回收闸
- * （[com.eratw.port.core.code.Program.releaseRuntimeCodeCaches]）仍是最后一道兜底。
+ * （[com.kotera.port.core.code.Program.releaseRuntimeCodeCaches]）仍是最后一道兜底。
  */
 internal fun nodeEntryBudgetFor(maxMiB: Long): Int =
     if (maxMiB < TIER_MID_MIN_MIB) TIER_BASE_NODES else TIER_MID_NODES

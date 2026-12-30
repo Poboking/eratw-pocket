@@ -1,12 +1,12 @@
 package com.eratw.port.android.async
 
-import com.eratw.port.core.fn.EmDataNames
-import com.eratw.port.core.save.SaveCapture
-import com.eratw.port.core.save.SaveCodec
-import com.eratw.port.core.save.SaveConfig
-import com.eratw.port.core.save.SaveWiring
-import com.eratw.port.core.vars.ModCsvValueBagSink
-import com.eratw.port.core.vars.VariableStore
+import com.kotera.port.core.fn.EmDataNames
+import com.kotera.port.core.save.SaveCapture
+import com.kotera.port.core.save.SaveCodec
+import com.kotera.port.core.save.SaveConfig
+import com.kotera.port.core.save.SaveWiring
+import com.kotera.port.core.vars.ModCsvValueBagSink
+import com.kotera.port.core.vars.VariableStore
 
 /**
  * 异步存档的目标档型。
@@ -39,7 +39,7 @@ internal data class SaveSnapshotOptions(
  * `SaveCapture.emitNormal` / `emitGlobal` 是 core-vm 模块内 `internal` 发射口（逐条目直写
  * `SaveFormat.SaveWriter`，零拷贝列视图），`:app` 模块不可见。本对象复用其**公开物化入口**
  * [SaveCapture.normal] / [SaveCapture.global]：它们内部先以同一发射口写进字节缓冲、再用同一
- * 解码器读回 `com.eratw.port.core.data.save.SaveData`；core-vm 的
+ * 解码器读回 `com.kotera.port.core.data.save.SaveData`；core-vm 的
  * `SaveStreamByteIdentityTest` 已钉死物化产物与流式发射产物逐字节一致，随后经 [SaveCodec.write]
  * 编码成与同步 `FileSystemOps.saveData` 同格式的容器字节。app 侧不手写任何条目枚举。
  *

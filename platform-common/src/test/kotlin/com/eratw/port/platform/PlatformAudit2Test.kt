@@ -4,9 +4,9 @@ import com.eratw.port.platform.input.KeyMacroController
 import com.eratw.port.platform.input.MacroFile
 import com.eratw.port.platform.storage.GameAssetInstaller
 import com.eratw.port.platform.storage.GameAssetTree
-import com.eratw.port.render.input.InputSession
-import com.eratw.port.render.input.KeyMacroTable
-import com.eratw.port.render.input.MacroKeys
+import com.kotera.port.render.input.InputSession
+import com.kotera.port.render.input.KeyMacroTable
+import com.kotera.port.render.input.MacroKeys
 import java.io.File
 import java.io.InputStream
 import org.junit.Assert.assertEquals

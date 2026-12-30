@@ -1,12 +1,12 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.config.ConfigKey
-import com.eratw.port.core.config.ConfigSpecTable
-import com.eratw.port.core.config.ConfigValue
-import com.eratw.port.core.config.DEFAULT_CONFIG_CANDIDATES
-import com.eratw.port.core.config.EMUERA_CONFIG_FILE_NAME
-import com.eratw.port.core.config.EmueraConfigParser
-import com.eratw.port.core.config.FIXED_CONFIG_CANDIDATES
+import com.kotera.port.core.config.ConfigKey
+import com.kotera.port.core.config.ConfigSpecTable
+import com.kotera.port.core.config.ConfigValue
+import com.kotera.port.core.config.DEFAULT_CONFIG_CANDIDATES
+import com.kotera.port.core.config.EMUERA_CONFIG_FILE_NAME
+import com.kotera.port.core.config.EmueraConfigParser
+import com.kotera.port.core.config.FIXED_CONFIG_CANDIDATES
 import com.eratw.port.platform.storage.ConfigValueMigration
 import java.io.IOException
 import java.nio.file.Files
@@ -15,7 +15,7 @@ import java.nio.file.Path
 /**
  * Android 出厂缺省覆盖（CONFIG-OVERLAY 的策略面，2026-11-09）。
  *
- * 机制在 core（[com.eratw.port.core.config.ConfigOverlay]），**策略在这里**：本对象只说
+ * 机制在 core（[com.kotera.port.core.config.ConfigOverlay]），**策略在这里**：本对象只说
  * 「安卓这台设备上，哪几个配置项的出厂缺省该和桌面不同、为什么」。
  *
  * ## 为什么需要（ADR-005 例外登记项）

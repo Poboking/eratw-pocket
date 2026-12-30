@@ -1,7 +1,7 @@
 /** C 档：依赖未上移的 core-vm config.ConfigClampLanguage（该类仍在 core-vm 的 jvmMain）。 */
 package com.eratw.port.android
 
-import com.eratw.port.core.config.ConfigClampLanguage
+import com.kotera.port.core.config.ConfigClampLanguage
 
 /**
  * 设置页的显示语言（**只作用于设置页**，游戏画面与其它壳层界面不跟随）。

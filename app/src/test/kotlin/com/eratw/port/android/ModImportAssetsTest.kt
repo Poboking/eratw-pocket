@@ -1,9 +1,9 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.compile.PatchCompiler
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.core.proc.FuncMeta
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.core.compile.PatchCompiler
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.core.proc.FuncMeta
+import com.kotera.port.platform.storage.ModStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -448,9 +448,9 @@ class ModImportAssetsTest {
     @Test
     fun `资源限额与名字规则与 ModResourceStore 源码保持同源`() {
         // Gradle 单测工作目录是模块根（app/），兜一层仓库根形态；两处都不在就明确红。
-        val source = File("../core-vm/src/main/kotlin/com/eratw/port/core/mod/ModResourceStore.kt")
+        val source = File("../core-vm/src/main/kotlin/com/kotera/port/core/mod/ModResourceStore.kt")
             .takeIf { it.isFile }
-            ?: File("core-vm/src/main/kotlin/com/eratw/port/core/mod/ModResourceStore.kt")
+            ?: File("core-vm/src/main/kotlin/com/kotera/port/core/mod/ModResourceStore.kt")
         val text = source.readText()
 
         assertTrue(

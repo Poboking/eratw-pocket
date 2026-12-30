@@ -6,9 +6,9 @@ import com.eratw.port.android.market.JsonObject
 import com.eratw.port.android.market.JsonString
 import com.eratw.port.android.market.MarketJson
 import com.eratw.port.android.market.PACK_ID_RE
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.patch.ModuleDescriptor
-import com.eratw.port.modapi.ModApi
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.patch.ModuleDescriptor
+import com.kotera.port.modapi.ModApi
 import java.io.File
 
 /**
@@ -285,7 +285,7 @@ internal class PackMeta(
      * 声明序、按包名去重。
      *
      * 导入端：缺依赖 / 声明非法 ⇒ 拒绝导入（见 [requiresFailureMessage]），并把这份声明原样
-     * 写进产物 manifest 的 `requires` 段——装配期由 [com.eratw.port.core.patch.ModuleLinkOrder]
+     * 写进产物 manifest 的 `requires` 段——装配期由 [com.kotera.port.core.patch.ModuleLinkOrder]
      * 做存在性与版本区间裁决（同一份语法、同一条判据，不在导入端另判版本）。
      */
     val requires: List<String> = emptyList(),
@@ -587,7 +587,7 @@ internal fun carrierPackageIds(): Set<String> =
  * - 「其余」不含本次要装的包自己（[selfPackageId]）：require 指向自身是链接期「依赖环」拒载面，
  *   不能因为盘上有一份同 id 的旧包就当成已满足；
  * - 只判存在性，不判版本区间——区间越界是装配期
- *   [com.eratw.port.core.patch.ModuleLinkOrder] 的 `checkRequiresVersion` 的活，导入端不另判；
+ *   [com.kotera.port.core.patch.ModuleLinkOrder] 的 `checkRequiresVersion` 的活，导入端不另判；
  * - 声明序、按包名去重。
  *
  * KDoc 同款判据已在 `ModManageScanner`（装后静态面，ModDX2-C）；两处应共用本函数，

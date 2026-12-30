@@ -1,11 +1,11 @@
 package com.eratw.port.android
 
-import com.eratw.port.modfamily.FamilyDeclarations
-import com.eratw.port.modlivingworld.CharacterDeclarations
-import com.eratw.port.modlivingworld.EventDeclarations
-import com.eratw.port.modlivingworld.MemoryDeclarations as LwMemoryDeclarations
-import com.eratw.port.modlivingworld.RelationshipDeclarations
-import com.eratw.port.modmemory.MemoryDeclarations
+import com.kotera.port.modfamily.FamilyDeclarations
+import com.kotera.port.modlivingworld.CharacterDeclarations
+import com.kotera.port.modlivingworld.EventDeclarations
+import com.kotera.port.modlivingworld.MemoryDeclarations as LwMemoryDeclarations
+import com.kotera.port.modlivingworld.RelationshipDeclarations
+import com.kotera.port.modmemory.MemoryDeclarations
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue

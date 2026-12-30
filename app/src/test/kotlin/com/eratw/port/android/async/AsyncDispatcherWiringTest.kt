@@ -1,15 +1,15 @@
 package com.eratw.port.android.async
 
-import com.eratw.port.core.async.CoreAsyncDispatcher
-import com.eratw.port.core.async.EngineAsyncRuntime
-import com.eratw.port.core.async.EngineScope
-import com.eratw.port.core.async.VirtualClock
-import com.eratw.port.core.host.NoopConsoleSink
-import com.eratw.port.core.host.RuntimeAux
-import com.eratw.port.core.host.async.GameAsyncWiring
-import com.eratw.port.core.host.async.VmApplyContext
-import com.eratw.port.core.host.async.asyncDispatcher
-import com.eratw.port.core.vars.VariableStore
+import com.kotera.port.core.async.CoreAsyncDispatcher
+import com.kotera.port.core.async.EngineAsyncRuntime
+import com.kotera.port.core.async.EngineScope
+import com.kotera.port.core.async.VirtualClock
+import com.kotera.port.core.host.NoopConsoleSink
+import com.kotera.port.core.host.RuntimeAux
+import com.kotera.port.core.host.async.GameAsyncWiring
+import com.kotera.port.core.host.async.VmApplyContext
+import com.kotera.port.core.host.async.asyncDispatcher
+import com.kotera.port.core.vars.VariableStore
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -60,7 +60,7 @@ class AsyncDispatcherWiringTest {
         GameAsyncWiring.install(aux, newDispatcher())
         try {
             val read = asyncDispatcher(aux)
-            assertFalse("语句层读到的必须是装入的包装器，不能是 Noop", read is com.eratw.port.core.host.async.NoopAsyncDispatcher)
+            assertFalse("语句层读到的必须是装入的包装器，不能是 Noop", read is com.kotera.port.core.host.async.NoopAsyncDispatcher)
             assertEquals("install 后门门面代际重置为 0", 0L, GameAsyncWiring.currentGeneration())
 
             val gen = GameAsyncWiring.bumpGeneration("test-attachSession")
@@ -82,7 +82,7 @@ class AsyncDispatcherWiringTest {
 
         assertTrue(
             "卸载后语句层必须回落 NoopAsyncDispatcher",
-            asyncDispatcher(aux) is com.eratw.port.core.host.async.NoopAsyncDispatcher,
+            asyncDispatcher(aux) is com.kotera.port.core.host.async.NoopAsyncDispatcher,
         )
         assertEquals("卸载后门门面代际归零", 0L, GameAsyncWiring.currentGeneration())
     }

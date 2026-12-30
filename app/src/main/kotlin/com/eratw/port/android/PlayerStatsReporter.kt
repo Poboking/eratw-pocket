@@ -1,6 +1,6 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.diag.ErrorReportUpload
+import com.kotera.port.core.diag.ErrorReportUpload
 import java.security.SecureRandom
 
 /**

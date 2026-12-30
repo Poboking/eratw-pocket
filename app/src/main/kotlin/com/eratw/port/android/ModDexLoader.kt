@@ -182,7 +182,7 @@ internal sealed interface LoadOutcome {
  * 7. sha256 复算：与文件名前缀比对不符即 [LoadOutcome.IntegrityFailed]（D1 的落地校验点）；
  * 8. 建类加载器：只经 [DexLoaderFactory]，包标签用运行期身份，抛异常收敛成 [LoadOutcome.LoaderFailed]。
  *
- * 本类只管到「类加载器就绪」；把包内入口类实例化为 [com.eratw.port.modapi.EraMod]
+ * 本类只管到「类加载器就绪」；把包内入口类实例化为 [com.kotera.port.modapi.EraMod]
  * 由 [ModDexModuleLoader] 负责，载体注册表/运行时装配不在本切片。
  *
  * ## 接线（MODDX4-DEX C4 起生产链已通）

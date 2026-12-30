@@ -1,31 +1,31 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.diag.DiagnosticDomain
-import com.eratw.port.core.diag.DiagnosticOutcome
-import com.eratw.port.core.entity.EntityIdCodec
-import com.eratw.port.core.entity.RealCharaSlotProjector
-import com.eratw.port.core.fn.NativeMethodRegistry
-import com.eratw.port.core.mod.ModContextImpl
-import com.eratw.port.core.mod.ModDeclarationAdapter
-import com.eratw.port.core.mod.ModRuntimeHost
-import com.eratw.port.core.mod.ModStorageStore
-import com.eratw.port.core.patch.DeclarationConflictException
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.patch.ManifestFormatException
-import com.eratw.port.core.save.SidecarBinding
-import com.eratw.port.core.save.SidecarSaveBundle
-import com.eratw.port.core.save.SidecarSaveWiring
-import com.eratw.port.core.vars.CharacterTemplate
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.ArchetypeDecl
-import com.eratw.port.modapi.EntityId
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.GlobalDimDecl
-import com.eratw.port.modapi.JobDecl
-import com.eratw.port.modapi.JobHandler
-import com.eratw.port.modapi.ModContext
-import com.eratw.port.modapi.ModManifest
-import com.eratw.port.modfamily.FamilyDeclarations
+import com.kotera.port.core.diag.DiagnosticDomain
+import com.kotera.port.core.diag.DiagnosticOutcome
+import com.kotera.port.core.entity.EntityIdCodec
+import com.kotera.port.core.entity.RealCharaSlotProjector
+import com.kotera.port.core.fn.NativeMethodRegistry
+import com.kotera.port.core.mod.ModContextImpl
+import com.kotera.port.core.mod.ModDeclarationAdapter
+import com.kotera.port.core.mod.ModRuntimeHost
+import com.kotera.port.core.mod.ModStorageStore
+import com.kotera.port.core.patch.DeclarationConflictException
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.patch.ManifestFormatException
+import com.kotera.port.core.save.SidecarBinding
+import com.kotera.port.core.save.SidecarSaveBundle
+import com.kotera.port.core.save.SidecarSaveWiring
+import com.kotera.port.core.vars.CharacterTemplate
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.ArchetypeDecl
+import com.kotera.port.modapi.EntityId
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.GlobalDimDecl
+import com.kotera.port.modapi.JobDecl
+import com.kotera.port.modapi.JobHandler
+import com.kotera.port.modapi.ModContext
+import com.kotera.port.modapi.ModManifest
+import com.kotera.port.modfamily.FamilyDeclarations
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
@@ -210,7 +210,7 @@ class ModRuntimeAssemblyWireTest {
     ) : EraMod {
         var fired: Int = 0
             private set
-        var runtime: com.eratw.port.modapi.RuntimeScheduler? = null
+        var runtime: com.kotera.port.modapi.RuntimeScheduler? = null
             private set
 
         override fun onLoad(context: ModContext) {

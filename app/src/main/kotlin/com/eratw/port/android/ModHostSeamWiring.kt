@@ -1,11 +1,11 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.diag.RuntimeDiagnostics
-import com.eratw.port.core.mod.ModAudioWiring
-import com.eratw.port.core.mod.ModRuntimeHost
-import com.eratw.port.core.mod.uiElementsOf
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.ModUiElement
+import com.kotera.port.core.diag.RuntimeDiagnostics
+import com.kotera.port.core.mod.ModAudioWiring
+import com.kotera.port.core.mod.ModRuntimeHost
+import com.kotera.port.core.mod.uiElementsOf
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.ModUiElement
 
 /**
  * RT2 P0-LAST 的会话级交互缝绑定：建「交互生产触发点 + UiApi 真接线」两件套并挂到会话。
@@ -58,7 +58,7 @@ internal fun bindHostSeams(
         ModWitnessFrameReader(store).readContext(ModInteractionWire.COM_INTERACTION_ID)
     }
     session.comDispatchTrigger = comTrigger
-    com.eratw.port.core.mod.FunctionHookWiring.installComTrigger(store, comTrigger)
+    com.kotera.port.core.mod.FunctionHookWiring.installComTrigger(store, comTrigger)
     // M5 实体里程碑日变节拍（FAMILY-READY 批次 5）：页边界按 DAY 变化触发一轮实体遍历；
     // 无注册 handler 时 onBoundary 直接 0 返回（连角色枚举都不发生）。
     session.milestoneWire = MilestoneDayWire(host.milestoneRegistry, store, logSink)

@@ -1,23 +1,23 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.fn.NativeMethodRegistry
-import com.eratw.port.core.mod.DecisionPipeline
-import com.eratw.port.core.mod.ModDeclarationAdapter
-import com.eratw.port.core.mod.DecisionSeed
-import com.eratw.port.core.mod.DecisionState
-import com.eratw.port.core.mod.DecisionStateCodec
-import com.eratw.port.core.save.SidecarBinding
-import com.eratw.port.core.save.SidecarSaveBundle
-import com.eratw.port.core.save.SidecarSaveWiring
-import com.eratw.port.core.save.SidecarStateSegments
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.ActionCandidate
-import com.eratw.port.modapi.ActionSelectionContext
-import com.eratw.port.modapi.EntityId
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.GameTime
-import com.eratw.port.modapi.ModContext
-import com.eratw.port.modapi.ModManifest
+import com.kotera.port.core.fn.NativeMethodRegistry
+import com.kotera.port.core.mod.DecisionPipeline
+import com.kotera.port.core.mod.ModDeclarationAdapter
+import com.kotera.port.core.mod.DecisionSeed
+import com.kotera.port.core.mod.DecisionState
+import com.kotera.port.core.mod.DecisionStateCodec
+import com.kotera.port.core.save.SidecarBinding
+import com.kotera.port.core.save.SidecarSaveBundle
+import com.kotera.port.core.save.SidecarSaveWiring
+import com.kotera.port.core.save.SidecarStateSegments
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.ActionCandidate
+import com.kotera.port.modapi.ActionSelectionContext
+import com.kotera.port.modapi.EntityId
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.GameTime
+import com.kotera.port.modapi.ModContext
+import com.kotera.port.modapi.ModManifest
 import java.nio.file.Files
 import java.nio.file.Path
 import org.junit.Assert.assertEquals
@@ -47,7 +47,7 @@ class DecisionSeedFollowsSaveWireTest {
     }
 
     private fun writeManifest(root: Path, fileName: String, manifest: ModManifest) {
-        val bytes = com.eratw.port.core.patch.ManifestCodec.encode(
+        val bytes = com.kotera.port.core.patch.ManifestCodec.encode(
             ModDeclarationAdapter.toDescriptor(manifest),
         )
         Files.write(root.resolve("mods").resolve("rt2").resolve(fileName), bytes)
@@ -59,7 +59,7 @@ class DecisionSeedFollowsSaveWireTest {
             "mod_a.manifest",
             ModManifest(
                 packageId = "mod.a",
-                archetypes = listOf(com.eratw.port.modapi.ArchetypeDecl("mod.a.trait")),
+                archetypes = listOf(com.kotera.port.modapi.ArchetypeDecl("mod.a.trait")),
             ),
         )
     }

@@ -1,8 +1,8 @@
 package com.eratw.port.platform.input
 
-import com.eratw.port.render.input.InputSession
-import com.eratw.port.render.input.KeyMacroTable
-import com.eratw.port.render.input.MacroKeys
+import com.kotera.port.render.input.InputSession
+import com.kotera.port.render.input.KeyMacroTable
+import com.kotera.port.render.input.MacroKeys
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -11,7 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * [KeyMacroController] 的判据：F1-F12 只预填、显式提交才产出 [com.eratw.port.render.input.Submission]、
+ * [KeyMacroController] 的判据：F1-F12 只预填、显式提交才产出 [com.kotera.port.render.input.Submission]、
  * 组切换沿用宏表语义、无宏时不提交。
  *
  * ## 期望值出处

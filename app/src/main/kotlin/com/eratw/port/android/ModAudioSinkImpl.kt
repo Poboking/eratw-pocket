@@ -2,9 +2,9 @@ package com.eratw.port.android
 
 import android.os.Handler
 import android.os.HandlerThread
-import com.eratw.port.core.audio.ChannelDecoder
-import com.eratw.port.core.audio.SoundChannel
-import com.eratw.port.core.mod.ModAudioSink
+import com.kotera.port.core.audio.ChannelDecoder
+import com.kotera.port.core.audio.SoundChannel
+import com.kotera.port.core.mod.ModAudioSink
 import com.eratw.port.platform.audio.MediaPlayerChannelDecoder
 import java.io.File
 import java.io.IOException

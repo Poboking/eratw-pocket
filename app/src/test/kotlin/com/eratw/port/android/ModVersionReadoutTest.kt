@@ -1,11 +1,11 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.mod.ModDataMigrationException
-import com.eratw.port.core.mod.ModDataVersionDowngradeException
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.patch.ModuleDescriptor
-import com.eratw.port.modapi.ModApi
-import com.eratw.port.modapi.registry.ModRegistry
+import com.kotera.port.core.mod.ModDataMigrationException
+import com.kotera.port.core.mod.ModDataVersionDowngradeException
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.patch.ModuleDescriptor
+import com.kotera.port.modapi.ModApi
+import com.kotera.port.modapi.registry.ModRegistry
 import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertEquals

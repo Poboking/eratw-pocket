@@ -1,9 +1,9 @@
 package com.eratw.port.android
 
 import android.content.pm.PackageInstaller
-import com.eratw.port.core.update.Artifact
-import com.eratw.port.core.update.DataArtifactKind
-import com.eratw.port.core.update.UpdateTelemetry
+import com.kotera.port.core.update.Artifact
+import com.kotera.port.core.update.DataArtifactKind
+import com.kotera.port.core.update.UpdateTelemetry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull

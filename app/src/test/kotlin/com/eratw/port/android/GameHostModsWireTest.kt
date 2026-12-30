@@ -18,7 +18,7 @@ import org.junit.Test
  * `host?.memoryCensusReportLine(),` 同构），改锚「具名实参绑定 + 块内拓扑」
  * （口径同 [ResourceCensusWiringTest] 的 A2 重锚）：
  * - `modsDirectory` / `baseProgramSha256` 是 GameSession 构造器的具名形参
- *   （core-vm/src/main/kotlin/com/eratw/port/core/proc/GameSession.kt:392/:399，均 `= null` 缺省），
+ *   （core-vm/src/main/kotlin/com/kotera/port/core/proc/GameSession.kt:392/:399，均 `= null` 缺省），
  *   对端改名直接编译红，锚不可能静默漂移；
  * - 右值只要求「侧车声明 `programSha256` + 导入端同源 `modsDirFor(` + `lowercase(`」这些
  *   编译期绑定名出现在同一绑定表达式里，对换行、改拆分、换 `?.let`/`?.run`/`?.also` 等写法鲁棒；

@@ -54,10 +54,17 @@
         缺这一行时类照样编译通过、debug 包里也照样有那份字节码，只是**永远不会被执行**——
         与上面 INTERNET 权限同一条「静默失效」的教训，所以这一行也归 manifest 体检管。
     -->
+    <!--
+        usesCleartextTraffic（261220 AI 对话补丁）：上游补丁的 TTS 默认地址是
+        http://127.0.0.1:9880（本地 GPT-SoVITS），自定义中转 / 本地模型也常走明文 http；
+        targetSdk 28+ 缺省禁明文，不放开这条的话「TTS 朗读」与 http 中转会在真机静默失败。
+        与上游 PC 插件（HttpClient 不限制 scheme）同口径。
+    -->
     <application
         android:name=".EratwApplication"
         android:allowBackup="false"
         android:largeHeap="true"
+        android:usesCleartextTraffic="true"
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"

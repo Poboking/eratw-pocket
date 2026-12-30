@@ -1,15 +1,15 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.host.CBG_SLOT
-import com.eratw.port.core.host.CbgPool
-import com.eratw.port.core.host.GRAPHICS_SLOT
-import com.eratw.port.core.host.GraphicsBuffer
-import com.eratw.port.core.host.GraphicsPool
-import com.eratw.port.core.host.MemoryGovernor as CoreMemoryGovernor
-import com.eratw.port.core.host.RuntimeAux
-import com.eratw.port.core.host.SPRITE_SLOT
-import com.eratw.port.core.host.SpriteEvictScratch
-import com.eratw.port.core.host.SpritePool
+import com.kotera.port.core.host.CBG_SLOT
+import com.kotera.port.core.host.CbgPool
+import com.kotera.port.core.host.GRAPHICS_SLOT
+import com.kotera.port.core.host.GraphicsBuffer
+import com.kotera.port.core.host.GraphicsPool
+import com.kotera.port.core.host.MemoryGovernor as CoreMemoryGovernor
+import com.kotera.port.core.host.RuntimeAux
+import com.kotera.port.core.host.SPRITE_SLOT
+import com.kotera.port.core.host.SpriteEvictScratch
+import com.kotera.port.core.host.SpritePool
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

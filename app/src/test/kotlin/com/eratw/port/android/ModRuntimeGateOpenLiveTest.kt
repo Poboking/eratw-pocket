@@ -1,15 +1,15 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.code.Program
-import com.eratw.port.core.host.NoopInputSink
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.core.loader.ProgramLoader
-import com.eratw.port.core.mod.ErbModuleContainer
-import com.eratw.port.core.mod.ModChainRuntimePlan
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.patch.ModuleDescriptor
-import com.eratw.port.core.proc.GameSession
-import com.eratw.port.erbcc.compile.ErbModuleCompiler
+import com.kotera.port.core.code.Program
+import com.kotera.port.core.host.NoopInputSink
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.core.loader.ProgramLoader
+import com.kotera.port.core.mod.ErbModuleContainer
+import com.kotera.port.core.mod.ModChainRuntimePlan
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.patch.ModuleDescriptor
+import com.kotera.port.core.proc.GameSession
+import com.kotera.port.erbcc.compile.ErbModuleCompiler
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path

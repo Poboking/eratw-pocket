@@ -1,8 +1,8 @@
 /** C 档：依赖尚非 KMP 的 mod-api（EntityId/SuccessionBridge），且使用 JVM synchronized。 */
 package com.eratw.port.android
 
-import com.eratw.port.modapi.EntityId
-import com.eratw.port.modapi.SuccessionBridge
+import com.kotera.port.modapi.EntityId
+import com.kotera.port.modapi.SuccessionBridge
 
 /**
  * 设置页「家督继任」的玩家面数据桥（task-160 / Lane HB；ADR-015 S3 手动继任的玩家入口）。

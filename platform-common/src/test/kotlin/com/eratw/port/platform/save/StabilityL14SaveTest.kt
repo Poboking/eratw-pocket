@@ -1,10 +1,10 @@
 package com.eratw.port.platform.save
 
-import com.eratw.port.core.data.save.SaveData
-import com.eratw.port.core.data.save.SaveFormat
-import com.eratw.port.core.fn.SaveFileKind
-import com.eratw.port.core.save.SaveConfig
-import com.eratw.port.core.vars.GameBaseData
+import com.kotera.port.core.data.save.SaveData
+import com.kotera.port.core.data.save.SaveFormat
+import com.kotera.port.core.fn.SaveFileKind
+import com.kotera.port.core.save.SaveConfig
+import com.kotera.port.core.vars.GameBaseData
 import java.io.File
 import java.io.OutputStream
 import org.junit.Assert.assertArrayEquals
@@ -34,7 +34,7 @@ class StabilityL14SaveTest {
     @get:Rule
     val temp = TemporaryFolder()
 
-    private val eraConfig = SaveConfig.ERATW
+    private val eraConfig = SaveConfig.KOTERA
 
     private val eraBase = GameBaseData(gameCode = 7153L, version = 0L, versionDefined = false, allowVersion = 12L)
 

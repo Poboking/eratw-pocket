@@ -1,4 +1,4 @@
-package com.eratw.port.render.canvas
+package com.kotera.port.render.canvas
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -17,80 +17,80 @@ import android.view.MotionEvent
 import android.view.View
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
-import com.eratw.port.render.GlyphKey
-import com.eratw.port.render.Grid
-import com.eratw.port.render.HitTarget
-import com.eratw.port.render.RenderLine
-import com.eratw.port.render.RunKind
-import com.eratw.port.render.adapter.ConsoleFeed
-import com.eratw.port.render.adapter.DivChildDraw
-import com.eratw.port.render.adapter.DivOverlayFrame
-import com.eratw.port.render.adapter.DivOverlayPlanner
-import com.eratw.port.render.adapter.DivOverlayRow
-import com.eratw.port.render.adapter.HtmlRunFlatten
-import com.eratw.port.render.button.ButtonAcceptance
-import com.eratw.port.render.button.ButtonLayer
-import com.eratw.port.render.displaylist.DrawCmd
-import com.eratw.port.render.displaylist.InlineGraphic
-import com.eratw.port.render.font.BundledFontFamilies
-import com.eratw.port.render.font.BundledFontFamily
-import com.eratw.port.render.font.GlyphFallback
-import com.eratw.port.render.font.ResolvedFontFamilyCache
-import com.eratw.port.render.glyph.CellMetrics
-import com.eratw.port.render.glyph.GlyphCache
-import com.eratw.port.render.sprite.AnimeRepaintPlan
-import com.eratw.port.render.sprite.planAnimeRepaint
-import com.eratw.port.core.host.BusyIndicator
-import com.eratw.port.core.host.CbgLayerSnapshot
-import com.eratw.port.core.host.CbgFrameGeometry
-import com.eratw.port.core.host.FontDisplayWidth
-import com.eratw.port.render.view.CbgDrawOrder
-import com.eratw.port.render.view.ConsoleScreen
-import com.eratw.port.render.view.ScreenLayout
-import com.eratw.port.render.view.BackgroundBakeGuard
-import com.eratw.port.render.view.GraphicGeometry
-import com.eratw.port.render.view.GraphicTapAnchor
-import com.eratw.port.render.view.GraphicsLayer
-import com.eratw.port.render.view.ScreenScene
-import com.eratw.port.render.view.ShapePositionShift
-import com.eratw.port.render.view.hitRowForCell
-import com.eratw.port.render.view.ImageFrame
-import com.eratw.port.render.view.ImageFrameSource
-import com.eratw.port.render.view.Ktx2FrameSource
-import com.eratw.port.render.view.Ktx2UploadSink
-import com.eratw.port.render.view.ImageLayerGeometry
-import com.eratw.port.render.view.OptionButtonScanner
-import com.eratw.port.render.ir.Clip
-import com.eratw.port.render.ir.FrameIrBridge
-import com.eratw.port.render.ir.FrameIrEncoder
-import com.eratw.port.render.ir.FrameIrIds
-import com.eratw.port.render.ir.FrameIrSink
-import com.eratw.port.render.ir.FrameImage
-import com.eratw.port.render.ir.FrameImages
-import com.eratw.port.render.ir.FrameIrSceneAssembler
-import com.eratw.port.render.ir.FrameMainChrome
-import com.eratw.port.render.ir.FrameSceneGeometry
-import com.eratw.port.render.ir.FrameSceneRequest
-import com.eratw.port.render.ir.FrameImagePlacement
-import com.eratw.port.render.ir.FrameSceneImageResolver
-import com.eratw.port.render.ir.FrameSceneInline
-import com.eratw.port.render.ir.FrameInlineScene
-import com.eratw.port.render.ir.PixelArea
-import com.eratw.port.render.ir.FloatRect
-import com.eratw.port.render.ir.SceneQuad
-import com.eratw.port.render.ir.SceneSolid
-import com.eratw.port.render.ir.SceneText
-import com.eratw.port.render.ir.SourceBox
-import com.eratw.port.render.ir.TexSize
-import com.eratw.port.render.ir.applyFocusedFore
+import com.kotera.port.render.GlyphKey
+import com.kotera.port.render.Grid
+import com.kotera.port.render.HitTarget
+import com.kotera.port.render.RenderLine
+import com.kotera.port.render.RunKind
+import com.kotera.port.render.adapter.ConsoleFeed
+import com.kotera.port.render.adapter.DivChildDraw
+import com.kotera.port.render.adapter.DivOverlayFrame
+import com.kotera.port.render.adapter.DivOverlayPlanner
+import com.kotera.port.render.adapter.DivOverlayRow
+import com.kotera.port.render.adapter.HtmlRunFlatten
+import com.kotera.port.render.button.ButtonAcceptance
+import com.kotera.port.render.button.ButtonLayer
+import com.kotera.port.render.displaylist.DrawCmd
+import com.kotera.port.render.displaylist.InlineGraphic
+import com.kotera.port.render.font.BundledFontFamilies
+import com.kotera.port.render.font.BundledFontFamily
+import com.kotera.port.render.font.GlyphFallback
+import com.kotera.port.render.font.ResolvedFontFamilyCache
+import com.kotera.port.render.glyph.CellMetrics
+import com.kotera.port.render.glyph.GlyphCache
+import com.kotera.port.render.sprite.AnimeRepaintPlan
+import com.kotera.port.render.sprite.planAnimeRepaint
+import com.kotera.port.core.host.BusyIndicator
+import com.kotera.port.core.host.CbgLayerSnapshot
+import com.kotera.port.core.host.CbgFrameGeometry
+import com.kotera.port.core.host.FontDisplayWidth
+import com.kotera.port.render.view.CbgDrawOrder
+import com.kotera.port.render.view.ConsoleScreen
+import com.kotera.port.render.view.ScreenLayout
+import com.kotera.port.render.view.BackgroundBakeGuard
+import com.kotera.port.render.view.GraphicGeometry
+import com.kotera.port.render.view.GraphicTapAnchor
+import com.kotera.port.render.view.GraphicsLayer
+import com.kotera.port.render.view.ScreenScene
+import com.kotera.port.render.view.ShapePositionShift
+import com.kotera.port.render.view.hitRowForCell
+import com.kotera.port.render.view.ImageFrame
+import com.kotera.port.render.view.ImageFrameSource
+import com.kotera.port.render.view.Ktx2FrameSource
+import com.kotera.port.render.view.Ktx2UploadSink
+import com.kotera.port.render.view.ImageLayerGeometry
+import com.kotera.port.render.view.OptionButtonScanner
+import com.kotera.port.render.ir.Clip
+import com.kotera.port.render.ir.FrameIrBridge
+import com.kotera.port.render.ir.FrameIrEncoder
+import com.kotera.port.render.ir.FrameIrIds
+import com.kotera.port.render.ir.FrameIrSink
+import com.kotera.port.render.ir.FrameImage
+import com.kotera.port.render.ir.FrameImages
+import com.kotera.port.render.ir.FrameIrSceneAssembler
+import com.kotera.port.render.ir.FrameMainChrome
+import com.kotera.port.render.ir.FrameSceneGeometry
+import com.kotera.port.render.ir.FrameSceneRequest
+import com.kotera.port.render.ir.FrameImagePlacement
+import com.kotera.port.render.ir.FrameSceneImageResolver
+import com.kotera.port.render.ir.FrameSceneInline
+import com.kotera.port.render.ir.FrameInlineScene
+import com.kotera.port.render.ir.PixelArea
+import com.kotera.port.render.ir.FloatRect
+import com.kotera.port.render.ir.SceneQuad
+import com.kotera.port.render.ir.SceneSolid
+import com.kotera.port.render.ir.SceneText
+import com.kotera.port.render.ir.SourceBox
+import com.kotera.port.render.ir.TexSize
+import com.kotera.port.render.ir.applyFocusedFore
 // div 覆盖块的几何权威只有一份（S4 §2 P4-5 5e）：共享实现住在 :render-ir 的 scene 包，
 // 蓝图式写法（`DivScenePlanner.*`）在此文件里一律指向它，不再有 render-canvas 私有副本。
-import com.eratw.port.render.ir.scene.DivScenePlanner
-import com.eratw.port.render.view.RowRasterCache
-import com.eratw.port.render.view.RunChrome
-import com.eratw.port.render.view.RowLayout
-import com.eratw.port.render.view.ScreenSurfacePlanner
-import com.eratw.port.render.glyph.FontWidthRuler
+import com.kotera.port.render.ir.scene.DivScenePlanner
+import com.kotera.port.render.view.RowRasterCache
+import com.kotera.port.render.view.RunChrome
+import com.kotera.port.render.view.RowLayout
+import com.kotera.port.render.view.ScreenSurfacePlanner
+import com.kotera.port.render.glyph.FontWidthRuler
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -1498,7 +1498,7 @@ class CanvasConsoleView @JvmOverloads constructor(
      * 而按命令极值建行会把脚本预留的纯 `<br>` 空行整排丢掉 ⇒ 立绘/动图被底对齐贴死在
      * `contentBottom`、主体压在可视区下方被裁（玩家报的「动图落在屏的底边以下」）。
      * 因果链与逐条行号见 `render/view/RowLayout.kt` 的类文档；同一件事在纯 JVM 合成侧的
-     * 算式是 [com.eratw.port.render.view.ScreenComposer.rowTopPx]，无压缩时两张表逐值相同（钉在 `RowLayoutTest`）。
+     * 算式是 [com.kotera.port.render.view.ScreenComposer.rowTopPx]，无压缩时两张表逐值相同（钉在 `RowLayoutTest`）。
      *
      * 命令源由调用方给（**帧路复用同一份展平结果**，命中路自己展平一次）：旧实现每帧要展平
      * 两遍 —— 旧 `rowMetrics` 里一次 `console.list.render()`、[drawScreen] 里再一次
@@ -1724,7 +1724,7 @@ class CanvasConsoleView @JvmOverloads constructor(
      * 选项按钮提交路（原版 `:799-805` 的点击语义）同走这里。
      * 未贴底时归零、重算窗口并重绘；已贴底或无屏返回 false（与 [snapToBottomForTap] 同构）。
      *
-     * `noFocus` = 当前等待请求带 [com.eratw.port.core.host.InputRequest.noFocus]
+     * `noFocus` = 当前等待请求带 [com.kotera.port.core.host.InputRequest.noFocus]
      * （4.981 NF 族）：原版 `MainWindow.cs:1591` 在 `IsWaitInputNoFocusState` 下整段跳过
      * `Value = Maximum`，所以这一路同样不贴底、返回 false。缺省 false = 基线路径不变。
      */
@@ -6763,7 +6763,7 @@ class CanvasConsoleView @JvmOverloads constructor(
  * 判式匹配一段的**全部可取图名**：主图名、按下换图名（`InlineGraphic.Image.buttonResource`，
  * 按下态下 `drawResource(pressed)` 的真实取图名）、竖带切片名（`bandResources`，标题图
  * 35 片逐片取名）。**不含**遮罩名（`mappingResource`）：遮罩不参与绘制、只被命中路径读像素
- * （出处：`render/src/main/kotlin/com/eratw/port/render/displaylist/DrawCmd.kt:75-80` 的
+ * （出处：`render/src/main/kotlin/com/kotera/port/render/displaylist/DrawCmd.kt:75-80` 的
  * mappingResource KDoc 与 `ConsoleButtonString.cs:138-152` 的取色链），它就绪不改像素，
  * 不该引起重画。`InlineGraphic.Rect` / `InlineGraphic.Space` 不消费位图，恒不匹配。
  */

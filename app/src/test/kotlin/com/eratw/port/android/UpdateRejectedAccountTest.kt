@@ -1,11 +1,11 @@
 package com.eratw.port.android
 
 import android.content.SharedPreferences
-import com.eratw.port.core.update.Artifact
-import com.eratw.port.core.update.AssetsChannel
-import com.eratw.port.core.update.DataArtifactKind
-import com.eratw.port.core.update.UpdateInfo
-import com.eratw.port.core.update.UpdateManifest
+import com.kotera.port.core.update.Artifact
+import com.kotera.port.core.update.AssetsChannel
+import com.kotera.port.core.update.DataArtifactKind
+import com.kotera.port.core.update.UpdateInfo
+import com.kotera.port.core.update.UpdateManifest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

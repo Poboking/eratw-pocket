@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.host.DaemonFailure
-import com.eratw.port.core.host.SingleDaemonSlot
+import com.kotera.port.core.host.DaemonFailure
+import com.kotera.port.core.host.SingleDaemonSlot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before

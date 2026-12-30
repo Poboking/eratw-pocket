@@ -1,18 +1,18 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.host.ResourceContents
-import com.eratw.port.core.host.ResourceFileHost
-import com.eratw.port.core.host.SpritePool
-import com.eratw.port.core.image.PngImage
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.core.mod.EraA3AssetOverlay
-import com.eratw.port.core.mod.ModDx3AssetMap
-import com.eratw.port.core.patch.BaseSignatureCatalog
-import com.eratw.port.core.patch.LinkOrder
-import com.eratw.port.core.patch.ModuleLinker
-import com.eratw.port.core.proc.FuncMeta
-import com.eratw.port.core.audio.ChannelDecoder
-import com.eratw.port.core.compile.PatchCompiler
+import com.kotera.port.core.host.ResourceContents
+import com.kotera.port.core.host.ResourceFileHost
+import com.kotera.port.core.host.SpritePool
+import com.kotera.port.core.image.PngImage
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.core.mod.EraA3AssetOverlay
+import com.kotera.port.core.mod.ModDx3AssetMap
+import com.kotera.port.core.patch.BaseSignatureCatalog
+import com.kotera.port.core.patch.LinkOrder
+import com.kotera.port.core.patch.ModuleLinker
+import com.kotera.port.core.proc.FuncMeta
+import com.kotera.port.core.audio.ChannelDecoder
+import com.kotera.port.core.compile.PatchCompiler
 import com.eratw.port.platform.audio.FileSoundSourceResolver
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -101,7 +101,7 @@ class EraW1AssetOverlayWiringTest {
 
     private fun controllerIn(root: File): ModImportController =
         ModImportController(
-            modStore = com.eratw.port.platform.storage.ModStore(File(root, "mods")),
+            modStore = com.kotera.port.platform.storage.ModStore(File(root, "mods")),
             baseSource = {
                 BaseCompileContext(
                     miniMetadata(),
@@ -144,9 +144,9 @@ class EraW1AssetOverlayWiringTest {
 
     private val baseMetas = listOf(FuncMeta(index = 0, key = "ENTRY"))
 
-    private fun baseProgram() = com.eratw.port.core.code.CodeBuilder().let { b ->
+    private fun baseProgram() = com.kotera.port.core.code.CodeBuilder().let { b ->
         val entry = b.declareFunction("ENTRY", b.here(), arity = 0, slotCount = 1)
-        b.emit(com.eratw.port.core.code.Opcode._RET, 0, 0, 0, 0)
+        b.emit(com.kotera.port.core.code.Opcode._RET, 0, 0, 0, 0)
         b.build(entry)
     }
 

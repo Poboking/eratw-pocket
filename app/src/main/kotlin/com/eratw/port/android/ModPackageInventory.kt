@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.save.SaveDiagnostics
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.core.save.SaveDiagnostics
+import com.kotera.port.platform.storage.ModStore
 import java.io.File
 
 /**

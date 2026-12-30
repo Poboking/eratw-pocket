@@ -1,15 +1,15 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.code.CodeBuilder
-import com.eratw.port.core.code.Opcode
-import com.eratw.port.core.code.SlotAddr
-import com.eratw.port.core.mod.CompiledModule
-import com.eratw.port.core.mod.ErbModuleContainer
-import com.eratw.port.core.mod.ErbResourceInput
-import com.eratw.port.core.mod.ModResourceStore
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.patch.ModuleDescriptor
-import com.eratw.port.core.proc.FuncMeta
+import com.kotera.port.core.code.CodeBuilder
+import com.kotera.port.core.code.Opcode
+import com.kotera.port.core.code.SlotAddr
+import com.kotera.port.core.mod.CompiledModule
+import com.kotera.port.core.mod.ErbModuleContainer
+import com.kotera.port.core.mod.ErbResourceInput
+import com.kotera.port.core.mod.ModResourceStore
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.patch.ModuleDescriptor
+import com.kotera.port.core.proc.FuncMeta
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

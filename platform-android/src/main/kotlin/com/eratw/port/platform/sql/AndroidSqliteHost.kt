@@ -1,8 +1,8 @@
 package com.eratw.port.platform.sql
 
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
-import com.eratw.port.core.sql.SqlDriver
-import com.eratw.port.sqlite.AndroidXSqliteDriver
+import com.kotera.port.core.sql.SqlDriver
+import com.kotera.port.sqlite.AndroidXSqliteDriver
 import java.io.File
 
 /**

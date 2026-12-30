@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.save.SaveDiagnostics
-import com.eratw.port.platform.storage.AtomicFiles
+import com.kotera.port.core.save.SaveDiagnostics
+import com.kotera.port.platform.storage.AtomicFiles
 import java.io.File
 import java.nio.file.Files
 import java.security.MessageDigest

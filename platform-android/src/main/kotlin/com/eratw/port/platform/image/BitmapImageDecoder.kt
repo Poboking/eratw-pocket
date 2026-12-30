@@ -3,10 +3,10 @@ package com.eratw.port.platform.image
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
-import com.eratw.port.core.host.GraphicsBuffer
-import com.eratw.port.core.host.ImageDecoderHost
-import com.eratw.port.core.image.PngImage
-import com.eratw.port.render.memory.PixelPreflight
+import com.kotera.port.core.host.GraphicsBuffer
+import com.kotera.port.core.host.ImageDecoderHost
+import com.kotera.port.core.image.PngImage
+import com.kotera.port.render.memory.PixelPreflight
 
 /**
  * 系统解码器接进 core 的图形缓冲（M10-GFX 的解码侧）。

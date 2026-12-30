@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.proc.ForensicsLayout
-import com.eratw.port.core.proc.ForensicsLabels
+import com.kotera.port.core.proc.ForensicsLayout
+import com.kotera.port.core.proc.ForensicsLabels
 
 /**
  * eraTW 语料（4.980 / 4.981）的现场诊断坐标——**eraTW 业务知识的唯一落点**。
@@ -12,7 +12,7 @@ import com.eratw.port.core.proc.ForensicsLabels
  * 引擎的 era 游戏 jar 都携带 eraTW 语料坐标（业务零耦合铁律的唯一实质破口）。
  * 现外置到 app：别的 era 游戏宿主不提供本文件、不注入本布局 ⇒ core 诊断口整段 isEmpty。
  *
- * 通用读数算法仍留在 core（[com.eratw.port.core.proc.datingForensics]），只认注入的坐标参数。
+ * 通用读数算法仍留在 core（[com.kotera.port.core.proc.datingForensics]），只认注入的坐标参数。
  *
  * ## 溯源（AutoConst 头，改语料同步这里）
  * - CFLAG_约会中=12（AutoConst_CFLAG.ERH:24）/ 現在位置=300（:90）/ 同行=320（:105）

@@ -1,12 +1,12 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.host.ResourceContents
-import com.eratw.port.core.host.ResourceFileHost
-import com.eratw.port.core.host.SoundResourcePaths
-import com.eratw.port.core.host.SpritePool
-import com.eratw.port.core.image.PngImage
-import com.eratw.port.core.mod.EraA3AssetOverlay
-import com.eratw.port.core.mod.ModDx3AssetMap
+import com.kotera.port.core.host.ResourceContents
+import com.kotera.port.core.host.ResourceFileHost
+import com.kotera.port.core.host.SoundResourcePaths
+import com.kotera.port.core.host.SpritePool
+import com.kotera.port.core.image.PngImage
+import com.kotera.port.core.mod.EraA3AssetOverlay
+import com.kotera.port.core.mod.ModDx3AssetMap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue

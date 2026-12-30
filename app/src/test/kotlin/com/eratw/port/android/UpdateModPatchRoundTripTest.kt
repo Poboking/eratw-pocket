@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
 import android.content.SharedPreferences
-import com.eratw.port.core.update.Artifact
+import com.kotera.port.core.update.Artifact
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

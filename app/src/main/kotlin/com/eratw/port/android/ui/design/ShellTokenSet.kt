@@ -14,7 +14,7 @@ import com.eratw.port.android.ui.EratwInk
  * ## 为什么还要这一层（既有单例不是够用了吗）
  * 五份单例是编译期常量，调用点直接写 `ShellType.Title` / `ShellShape.Card` —— 这足够覆盖
  * 「整个壳层同拍」，却覆盖不了「同一次组合里换一套令牌」。新版声明式渲染由数据驱动（Mod 包送来
- * 一棵节点树，见 [com.eratw.port.render.frame.RenderNode]），节点树上没有「当前主题」这个概念，
+ * 一棵节点树，见 [com.kotera.port.render.frame.RenderNode]），节点树上没有「当前主题」这个概念，
  * 只能从组合链上读；而 Kotlin `object` 根本读不到组合链。
  *
  * ## 零视觉回归的落地口径（三层，旧组件一行不改）

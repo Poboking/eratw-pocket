@@ -1,12 +1,12 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.compile.PatchCompiler
-import com.eratw.port.core.loader.ModPatchLoader
-import com.eratw.port.core.mod.ModDx3AssetMap
-import com.eratw.port.core.mod.PatchImportTranscoder
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.platform.storage.ModStore
-import com.eratw.port.modapi.ModApi
+import com.kotera.port.core.compile.PatchCompiler
+import com.kotera.port.core.loader.ModPatchLoader
+import com.kotera.port.core.mod.ModDx3AssetMap
+import com.kotera.port.core.mod.PatchImportTranscoder
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.platform.storage.ModStore
+import com.kotera.port.modapi.ModApi
 import java.io.File
 import java.io.IOException
 import java.util.zip.ZipException
@@ -783,7 +783,7 @@ class ModImportController(
         val assetMapName = packageId + ModDx3AssetMap.SIDECAR_EXTENSION
 
         // manifest 由 pack.json 派生：RT2MANIFEST/4（displayName 非空触发 /4 元数据段）。
-        val descriptor = com.eratw.port.core.patch.ModuleDescriptor(
+        val descriptor = com.kotera.port.core.patch.ModuleDescriptor(
             packageId = packageId,
             version = declared.version,
             displayName = selfName,
@@ -947,7 +947,7 @@ class ModImportController(
          * 设备端并集产物的固定文件名（mods 根，[ModPatchLoader.PATCH_EXTENSION] 口径）。
          *
          * 存在理由：补丁窗口恒锚定裸 base 产物（I3），装载器按文件名序逐张叠加时，第二张
-         * 同样锚裸 base 的窗口必撞 [com.eratw.port.core.code.ProgramOverlay] 的窗口对齐闸
+         * 同样锚裸 base 的窗口必撞 [com.kotera.port.core.code.ProgramOverlay] 的窗口对齐闸
          * ——多张设备端补丁**结构性不能并存**。所以导入链的产物只此一张：mods 里全部
          * 留档 .ERB + 本次新源一次性并集重编（= 原版 PC「全部口上一起装载」的设备端等价形）。
          */

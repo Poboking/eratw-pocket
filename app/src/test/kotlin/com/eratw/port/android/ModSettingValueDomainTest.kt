@@ -1,8 +1,8 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.patch.BoolSettingDeclaration
-import com.eratw.port.core.patch.IntSettingDeclaration
-import com.eratw.port.core.patch.StrSettingDeclaration
+import com.kotera.port.core.patch.BoolSettingDeclaration
+import com.kotera.port.core.patch.IntSettingDeclaration
+import com.kotera.port.core.patch.StrSettingDeclaration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

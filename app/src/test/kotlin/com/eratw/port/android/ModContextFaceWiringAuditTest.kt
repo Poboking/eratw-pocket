@@ -1,13 +1,13 @@
 package com.eratw.port.android
 
-import com.eratw.port.modapi.EntityId
-import com.eratw.port.modapi.EventBucket
-import com.eratw.port.modapi.EventResult
-import com.eratw.port.modapi.HookPhase
-import com.eratw.port.modapi.HookResult
-import com.eratw.port.modapi.InteractionPhase
-import com.eratw.port.modapi.InteractionResult
-import com.eratw.port.modapi.QueryPlan
+import com.kotera.port.modapi.EntityId
+import com.kotera.port.modapi.EventBucket
+import com.kotera.port.modapi.EventResult
+import com.kotera.port.modapi.HookPhase
+import com.kotera.port.modapi.HookResult
+import com.kotera.port.modapi.InteractionPhase
+import com.kotera.port.modapi.InteractionResult
+import com.kotera.port.modapi.QueryPlan
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull

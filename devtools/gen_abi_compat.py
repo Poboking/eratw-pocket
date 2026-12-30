@@ -7,7 +7,7 @@
 从活版本常量派生，人只维护 ModApi.kt 的 KDoc。
 
 单一真源（本脚本不抄任何版本号）：
-  himera-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt
+  himera-api/src/main/kotlin/com/kotera/port/modapi/ModApi.kt
     * object ModApi 的 const val VERSION: Int = N        => 表行上限（rows = 1..N）
     * 该对象 KDoc 里「（反引号）N（反引号）= ...」的版本表条目  => 每行的注释说明 + 行号区间锚
 
@@ -36,7 +36,7 @@ import sys
 from pathlib import Path
 from typing import Dict, List, NoReturn, Tuple
 
-MOD_API_REL = Path("himera-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt")
+MOD_API_REL = Path("himera-api/src/main/kotlin/com/kotera/port/modapi/ModApi.kt")
 # 子模块形态：模块拆分后 himera-api 在引擎子模块 Kotera/（本仓内）。--root 仍指
 # 壳层仓（资产落在 <root>/app/...），真源按「<root>/himera-api → <root>/Kotera/himera-api」
 # 顺序解析；单仓/子模块两种检出都能跑。
@@ -57,7 +57,7 @@ HEADER = """\
 # mod-api ABI 兼容表（ADR-013 D2 闸 2 的信息面）
 #
 # 本文件是**生成产物**，禁止手改 —— 生成器：devtools/gen_abi_compat.py
-#   唯一真源 = himera-api/src/main/kotlin/com/eratw/port/modapi/ModApi.kt
+#   唯一真源 = himera-api/src/main/kotlin/com/kotera/port/modapi/ModApi.kt
 #     · 行集合 = object ModApi 的 const val VERSION（1..VERSION，逐行恒等 surface<TAB>minEngineApi）
 #     · 每行说明 = 该对象 KDoc 里「`N` = …」条目的首段（逐字截取）+ 条目行号区间
 #   重新生成：./gradlew --configure-on-demand :app:genAbiCompatTsv

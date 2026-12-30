@@ -1,6 +1,6 @@
 package com.eratw.port.platform.storage
 
-import com.eratw.port.core.update.UpdatePolicy
+import com.kotera.port.core.update.UpdatePolicy
 import com.eratw.port.platform.config.ConfigFileStore
 import java.io.ByteArrayOutputStream
 import java.io.File

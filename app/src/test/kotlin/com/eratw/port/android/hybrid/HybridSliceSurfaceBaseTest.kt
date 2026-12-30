@@ -1,14 +1,14 @@
 package com.eratw.port.android.hybrid
 
-import com.eratw.port.core.screen.ScreenKey
-import com.eratw.port.core.screen.ScreenKeyBuilder
-import com.eratw.port.core.screen.ScreenRow
-import com.eratw.port.render.frame.FragmentControl
-import com.eratw.port.render.frame.FragmentKind
-import com.eratw.port.render.frame.FragmentRect
-import com.eratw.port.render.frame.FragmentSnapshot
-import com.eratw.port.render.frame.HitPolicy
-import com.eratw.port.render.frame.LayerKind
+import com.kotera.port.core.screen.ScreenKey
+import com.kotera.port.core.screen.ScreenKeyBuilder
+import com.kotera.port.core.screen.ScreenRow
+import com.kotera.port.render.frame.FragmentControl
+import com.kotera.port.render.frame.FragmentKind
+import com.kotera.port.render.frame.FragmentRect
+import com.kotera.port.render.frame.FragmentSnapshot
+import com.kotera.port.render.frame.HitPolicy
+import com.kotera.port.render.frame.LayerKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -103,7 +103,7 @@ class HybridSliceSurfaceBaseTest {
             FragmentKind.BUTTON_GROUP,
             FragmentRect(2, 3, 0, 100),
         ).copy(
-            id = com.eratw.port.render.frame.FragmentId(key.stableId, "buttons", 1),
+            id = com.kotera.port.render.frame.FragmentId(key.stableId, "buttons", 1),
             controls = listOf(FragmentControl("[B]", "2", 0, 3)),
         )
 

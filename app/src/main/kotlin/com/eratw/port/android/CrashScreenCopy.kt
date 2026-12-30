@@ -8,7 +8,7 @@ import java.util.Locale
  * 崩溃摘要的数据面：崩溃处理器采到的四样读数（异常类型、时间、线程、取证与报告）。
  *
  * 刻意只留**玩家读得懂的那一层**：异常类型与线程名是原样字符串，资源取证行是宿主已经
- * 折好的一行（[com.eratw.port.core.host.ResourceContents.censusLine] 的产物），报告名是
+ * 折好的一行（[com.kotera.port.core.host.ResourceContents.censusLine] 的产物），报告名是
  * 落盘文件名。堆栈全文一律不进这里 —— 那一份在报告正文里，崩溃屏只给摘要。
  *
  * @property exceptionType 异常类简名（`e.javaClass.simpleName`；空则退回全名）

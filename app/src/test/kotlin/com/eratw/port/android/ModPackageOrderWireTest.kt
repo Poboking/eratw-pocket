@@ -1,9 +1,9 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.patch.LinkOrder
-import com.eratw.port.core.patch.LinkOrderException
-import com.eratw.port.core.patch.ModuleDescriptor
-import com.eratw.port.core.patch.ModuleLinkOrder
+import com.kotera.port.core.patch.LinkOrder
+import com.kotera.port.core.patch.LinkOrderException
+import com.kotera.port.core.patch.ModuleDescriptor
+import com.kotera.port.core.patch.ModuleLinkOrder
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -134,7 +134,7 @@ class ModPackageOrderWireTest {
         )
         assertTrue(
             "GameHost 装配点未把配置接进 linkOrder",
-            host.contains("linkOrder = com.eratw.port.core.patch.LinkOrder(modPackageOrder)"),
+            host.contains("linkOrder = com.kotera.port.core.patch.LinkOrder(modPackageOrder)"),
         )
         assertTrue(
             "MainActivity 未在 UI 线程读偏好传参（线程纪律：装配期不许摸偏好表）",

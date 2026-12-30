@@ -1,8 +1,8 @@
 package com.eratw.port.android.hybrid
 
-import com.eratw.port.core.patch.ScreenManifestRef
-import com.eratw.port.render.api.PackageScreenManifest
-import com.eratw.port.render.api.ScreenManifestCodec
+import com.kotera.port.core.patch.ScreenManifestRef
+import com.kotera.port.render.api.PackageScreenManifest
+import com.kotera.port.render.api.ScreenManifestCodec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

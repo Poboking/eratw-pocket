@@ -1,19 +1,19 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.compile.ConstantKeywordResolver
-import com.eratw.port.core.compile.PatchCompiler
-import com.eratw.port.core.data.csv.GameData
-import com.eratw.port.core.data.csv.GameDataLoader
-import com.eratw.port.core.data.csv.UserKeywordTables
-import com.eratw.port.core.expr.OperandType
-import com.eratw.port.core.frontend.ErbPreprocessor
-import com.eratw.port.core.frontend.sizeConsts
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.core.loader.ModPatchLoader
-import com.eratw.port.core.stmt.SymbolTable
-import com.eratw.port.core.vars.DimParseConfig
-import com.eratw.port.core.vars.DimParser
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.core.compile.ConstantKeywordResolver
+import com.kotera.port.core.compile.PatchCompiler
+import com.kotera.port.core.data.csv.GameData
+import com.kotera.port.core.data.csv.GameDataLoader
+import com.kotera.port.core.data.csv.UserKeywordTables
+import com.kotera.port.core.expr.OperandType
+import com.kotera.port.core.frontend.ErbPreprocessor
+import com.kotera.port.core.frontend.sizeConsts
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.core.loader.ModPatchLoader
+import com.kotera.port.core.stmt.SymbolTable
+import com.kotera.port.core.vars.DimParseConfig
+import com.kotera.port.core.vars.DimParser
+import com.kotera.port.platform.storage.ModStore
 import java.io.File
 
 // 导入源的预扫与编译期符号表（原 ModImportController.kt 的类内纯函数块）。
@@ -88,7 +88,7 @@ private fun functionNameAt(preprocessor: ErbPreprocessor, lineIndex: Int, rawLin
  * 编译期符号表（[PatchCompiler] 的 `symbolTable` 参数）：
  *
  * 1. **CSV 全集**（[GameDataLoader]）：运行期注册表里真实存在的系统/CSV 变量逐条
- *    声明（[com.eratw.port.core.vars.VarDef.toVarInfo] 同源）——补丁解析期可见的变量集
+ *    声明（[com.kotera.port.core.vars.VarDef.toVarInfo] 同源）——补丁解析期可见的变量集
  *    与运行期一致，不多不少；目录缺失时 [GameDataLoader.load] 返回 null，跳过
  *    （内建符号兜底仍在）。
  * 2. **base 全局 `#DIM`**（侧车 `global-dims` 段原文重解析，[DimParser] 同一口径）：
@@ -102,7 +102,7 @@ private fun functionNameAt(preprocessor: ErbPreprocessor, lineIndex: Int, rawLin
  * 1. base `#DIM CONST` 常量在补丁里按变量引用解析（运行期查表），而 PC 全量编译
  *    可能把它折值进指令——同源差异待真机口上实测核对（C1 类尾 TODO 的宏展开同族）。
  *    卡点 = 真机上行为分歧的取证样本；无样本前改折值口径 = 脑补 PC 侧行为。
- * 2. 变量下标里的名字键（`CFLAG:ARG:口上セレクタ`）解析期走 [com.eratw.port.core.expr.Parser]
+ * 2. 变量下标里的名字键（`CFLAG:ARG:口上セレクタ`）解析期走 [com.kotera.port.core.expr.Parser]
  *    的 indexOwner 保守放行路径，与全量编译「CSV 名字表命中与否」的严格判定有差：
  *    打错名字在补丁侧要到运行期才报错（不静默错值，方向安全）。收口 = Parser
  *    下标判定面收紧，属 core 车道所有权 ⇒ 需组长接线。
@@ -155,7 +155,7 @@ private fun declareConstNames(sym: SymbolTable, dimCfg: DimParseConfig) {
     }
 }
 
-/** CSV 全集：运行期注册表里真实存在的系统/CSV 变量逐条声明（[com.eratw.port.core.vars.VarDef.toVarInfo] 同源）。 */
+/** CSV 全集：运行期注册表里真实存在的系统/CSV 变量逐条声明（[com.kotera.port.core.vars.VarDef.toVarInfo] 同源）。 */
 private fun declareCsvVariables(sym: SymbolTable, gameData: GameData) {
     for (def in gameData.registry.all()) {
         val info = def.toVarInfo()

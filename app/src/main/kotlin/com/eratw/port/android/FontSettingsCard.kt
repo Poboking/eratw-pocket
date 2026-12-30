@@ -12,8 +12,8 @@ import com.eratw.port.android.ui.design.ShellRadioRow
 import com.eratw.port.android.ui.design.ShellRadioRowStyle
 import com.eratw.port.android.ui.design.ShellRowHairline
 import com.eratw.port.android.ui.design.ShellType
-import com.eratw.port.render.font.BundledFontFamilies
-import com.eratw.port.render.font.BundledFontFamily
+import com.kotera.port.render.font.BundledFontFamilies
+import com.kotera.port.render.font.BundledFontFamily
 import java.util.Locale
 
 /**

@@ -4,7 +4,7 @@ import com.eratw.port.android.market.JsonNumber
 import com.eratw.port.android.market.JsonObject
 import com.eratw.port.android.market.JsonString
 import com.eratw.port.android.market.MarketJson
-import com.eratw.port.platform.storage.AtomicFiles
+import com.kotera.port.platform.storage.AtomicFiles
 import java.io.File
 import java.io.IOException
 

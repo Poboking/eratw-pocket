@@ -1,17 +1,17 @@
 package com.eratw.port.platform.async.assets
 
-import com.eratw.port.core.async.EngineScope
-import com.eratw.port.core.async.JobSystem
-import com.eratw.port.core.async.VirtualClock
-import com.eratw.port.core.async.VmMailbox
-import com.eratw.port.core.async.resource.AssetDecoder
-import com.eratw.port.core.async.resource.AssetKey
-import com.eratw.port.core.async.resource.AssetState
-import com.eratw.port.core.async.resource.AssetStaging
-import com.eratw.port.core.async.resource.AssetTable
-import com.eratw.port.core.host.NoopConsoleSink
-import com.eratw.port.core.host.async.VmApplyContext
-import com.eratw.port.core.vars.VariableStore
+import com.kotera.port.core.async.EngineScope
+import com.kotera.port.core.async.JobSystem
+import com.kotera.port.core.async.VirtualClock
+import com.kotera.port.core.async.VmMailbox
+import com.kotera.port.core.async.resource.AssetDecoder
+import com.kotera.port.core.async.resource.AssetKey
+import com.kotera.port.core.async.resource.AssetState
+import com.kotera.port.core.async.resource.AssetStaging
+import com.kotera.port.core.async.resource.AssetTable
+import com.kotera.port.core.host.NoopConsoleSink
+import com.kotera.port.core.host.async.VmApplyContext
+import com.kotera.port.core.vars.VariableStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -34,7 +34,7 @@ class SceneImageReadyNotificationTest {
         override val store = VariableStore()
     }
 
-    private class FakeSource : com.eratw.port.core.async.resource.AssetSource {
+    private class FakeSource : com.kotera.port.core.async.resource.AssetSource {
         override fun read(key: AssetKey): ByteArray = ByteArray(0)
     }
 
@@ -95,7 +95,7 @@ class SceneImageReadyNotificationTest {
             return created
         }
 
-        fun drainUntil(handle: com.eratw.port.core.async.resource.AssetHandle<*>, generation: Long = 1L) {
+        fun drainUntil(handle: com.kotera.port.core.async.resource.AssetHandle<*>, generation: Long = 1L) {
             val ctx = TestContext(generation)
             val deadline = System.nanoTime() + 5_000_000_000L
             while (!handle.state.isTerminal() && System.nanoTime() < deadline) {

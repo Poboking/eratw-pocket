@@ -1,6 +1,6 @@
 package com.eratw.port.platform.input
 
-import com.eratw.port.core.host.InputRequest
+import com.kotera.port.core.host.InputRequest
 
 /**
  * 底部输入条的渲染状态 —— 纯逻辑，不碰 Android API，由 `MainActivity` 只做像素映射。
@@ -84,7 +84,7 @@ data class InputBarState(
      * 本次等待是否允许宏预填（WIRE-5 / C-MACRO-FLAG@1）。
      *
      * **单一来源**：由 [of] 从 `pending.macroEnabled` 推导，即
-     * `InputRequest.macroEnabled`（`core-vm/src/main/kotlin/com/eratw/port/core/host/InputSink.kt:86`，
+     * `InputRequest.macroEnabled`（`core-vm/src/main/kotlin/com/kotera/port/core/host/InputSink.kt:86`，
      * 下发点 `StatementExecutor.kt:3907`）。壳层只**镜像**（`MainActivity.refreshShell` 每帧把
      * 它刷进 `ShellState.macroEnabled`），不另存独立真源（R4-AC3）。
      *

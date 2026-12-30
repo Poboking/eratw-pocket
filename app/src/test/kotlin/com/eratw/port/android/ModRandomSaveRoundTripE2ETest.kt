@@ -1,39 +1,39 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.code.CodeBuilder
-import com.eratw.port.core.code.Opcode
-import com.eratw.port.core.code.Program
-import com.eratw.port.core.entity.ComponentFieldSpec
-import com.eratw.port.core.entity.ComponentFieldType
-import com.eratw.port.core.entity.ComponentSchema
-import com.eratw.port.core.entity.EntityArchetype
-import com.eratw.port.core.entity.EntityKernel
-import com.eratw.port.core.entity.RelationshipSchema
-import com.eratw.port.core.err.CodeEE
-import com.eratw.port.core.fn.NativeMethodRegistry
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.core.mod.ModContextImpl
-import com.eratw.port.core.mod.ModDeclarationAdapter
-import com.eratw.port.core.mod.ModRandomApi
-import com.eratw.port.core.patch.DeclarationRegistry
-import com.eratw.port.core.patch.DeclarationSnapshot
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.proc.FuncMeta
-import com.eratw.port.core.proc.GameSession
-import com.eratw.port.core.proc.SessionIdentity
-import com.eratw.port.core.proc.SessionRuntime
-import com.eratw.port.core.proc.SessionUi
-import com.eratw.port.core.rand.Sfmt19937
-import com.eratw.port.core.save.FileSystemOps
-import com.eratw.port.core.save.RootedSaveFileIo
-import com.eratw.port.core.save.SaveConfig
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.ArchetypeDecl
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.ModContext
-import com.eratw.port.modapi.ModManifest
-import com.eratw.port.modapi.RandomApi
-import com.eratw.port.modapi.RuntimeScheduler
+import com.kotera.port.core.code.CodeBuilder
+import com.kotera.port.core.code.Opcode
+import com.kotera.port.core.code.Program
+import com.kotera.port.core.entity.ComponentFieldSpec
+import com.kotera.port.core.entity.ComponentFieldType
+import com.kotera.port.core.entity.ComponentSchema
+import com.kotera.port.core.entity.EntityArchetype
+import com.kotera.port.core.entity.EntityKernel
+import com.kotera.port.core.entity.RelationshipSchema
+import com.kotera.port.core.err.CodeEE
+import com.kotera.port.core.fn.NativeMethodRegistry
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.core.mod.ModContextImpl
+import com.kotera.port.core.mod.ModDeclarationAdapter
+import com.kotera.port.core.mod.ModRandomApi
+import com.kotera.port.core.patch.DeclarationRegistry
+import com.kotera.port.core.patch.DeclarationSnapshot
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.proc.FuncMeta
+import com.kotera.port.core.proc.GameSession
+import com.kotera.port.core.proc.SessionIdentity
+import com.kotera.port.core.proc.SessionRuntime
+import com.kotera.port.core.proc.SessionUi
+import com.kotera.port.core.rand.Sfmt19937
+import com.kotera.port.core.save.FileSystemOps
+import com.kotera.port.core.save.RootedSaveFileIo
+import com.kotera.port.core.save.SaveConfig
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.ArchetypeDecl
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.ModContext
+import com.kotera.port.modapi.ModManifest
+import com.kotera.port.modapi.RandomApi
+import com.kotera.port.modapi.RuntimeScheduler
 import java.nio.file.Files
 import java.nio.file.Path
 import org.junit.Assert.assertArrayEquals
@@ -51,7 +51,7 @@ import org.junit.Test
  * 硬闸口径（全部走生产缝，不自造引擎/存档实现）：
  * 1. store 取自 `GameSession.store`（生产宿主 `GameHost` 也是拿 `fresh.store` 去 attach）；
  * 2. 装配走 `ModRuntimeAssembly.attach`（生产构造点，缺省 `newHost`/缺省决策管线）；
- * 3. 存档走 `FileSystemOps.saveData/loadData` + `SaveConfig.ERATW` 真落盘（`sav/save01.sav`
+ * 3. 存档走 `FileSystemOps.saveData/loadData` + `SaveConfig.KOTERA` 真落盘（`sav/save01.sav`
  *    + 配对侧车 `sav/save01.sav.rt2`），不直打 `SidecarSaveWiring` 端口、不手搓 bundle；
  * 4. 决策种子从生产管线读：`session.decisionState!!.pipeline.snapshotState().decisionSeed`；
  * 5. mod 随机面从生产宿主读：`session.host.contextOf(packageId)!!.rng`。
@@ -153,7 +153,7 @@ class ModRandomSaveRoundTripE2ETest {
 
     /** eratw 实机二进制槽档口径的生产消费点（真落盘 `.sav` + `.sav.rt2`）。 */
     private fun slotOps(store: VariableStore, root: Path): FileSystemOps =
-        FileSystemOps(store, RootedSaveFileIo(root), SaveConfig.ERATW)
+        FileSystemOps(store, RootedSaveFileIo(root), SaveConfig.KOTERA)
 
     private fun seedOf(session: ModRuntimeSession): Long {
         val state = session.decisionState
@@ -284,7 +284,7 @@ class ModRandomSaveRoundTripE2ETest {
         val drawnA = draws(rngOf(attachedA, "mod.a"), REPLAY_DRAWS)
         val opsA = slotOps(sessionA.store, root)
         assertTrue("真存档必须成功（FileSystemOps.saveData 生产路）", opsA.saveData(SLOT_NO, SAVE_TEXT))
-        val savRelative = SaveConfig.ERATW.normalPath(SLOT_NO)
+        val savRelative = SaveConfig.KOTERA.normalPath(SLOT_NO)
         val savPath = root.resolve(savRelative)
         val rt2Path = root.resolve("$savRelative.rt2")
         assertTrue("槽档必须真落盘：$savPath", Files.isRegularFile(savPath))

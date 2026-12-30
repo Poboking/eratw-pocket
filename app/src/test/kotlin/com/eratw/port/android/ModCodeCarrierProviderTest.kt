@@ -1,7 +1,7 @@
 package com.eratw.port.android
 
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.ModContext
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.ModContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files

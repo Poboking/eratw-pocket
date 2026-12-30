@@ -1,22 +1,22 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.code.ResolverPolicy
-import com.eratw.port.core.code.SymbolCandidate
-import com.eratw.port.core.code.SymbolCatalog
-import com.eratw.port.core.fn.NativeMethodRegistry
-import com.eratw.port.core.mod.FunctionHookWiring
-import com.eratw.port.core.mod.ModRuntimeHost
-import com.eratw.port.core.patch.HookDeclaration
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.patch.ModuleDescriptor
-import com.eratw.port.core.patch.HookPhase as EngineHookPhase
-import com.eratw.port.core.proc.FuncMeta
-import com.eratw.port.core.vars.VariableStore
-import com.eratw.port.modapi.EraMod
-import com.eratw.port.modapi.HookPhase as ModHookPhase
-import com.eratw.port.modapi.HookResult
-import com.eratw.port.modapi.ModContext
-import com.eratw.port.modapi.ModValue
+import com.kotera.port.core.code.ResolverPolicy
+import com.kotera.port.core.code.SymbolCandidate
+import com.kotera.port.core.code.SymbolCatalog
+import com.kotera.port.core.fn.NativeMethodRegistry
+import com.kotera.port.core.mod.FunctionHookWiring
+import com.kotera.port.core.mod.ModRuntimeHost
+import com.kotera.port.core.patch.HookDeclaration
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.patch.ModuleDescriptor
+import com.kotera.port.core.patch.HookPhase as EngineHookPhase
+import com.kotera.port.core.proc.FuncMeta
+import com.kotera.port.core.vars.VariableStore
+import com.kotera.port.modapi.EraMod
+import com.kotera.port.modapi.HookPhase as ModHookPhase
+import com.kotera.port.modapi.HookResult
+import com.kotera.port.modapi.ModContext
+import com.kotera.port.modapi.ModValue
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,7 +44,7 @@ private const val SEL_NEIGHBOR: String = "M_KOJO_K12_B"
  * `knownFunctionKeys` 灌入之后。
  *
  * 为什么这条只能是端到端用例：`ModRuntimeAssembly.attach` 里 selector 展开发生在首取 lazy 那一
- * 瞬间，universe 若是空集，S9 判据在装配期抛 [com.eratw.port.core.mod.HookDeclarationException]；
+ * 瞬间，universe 若是空集，S9 判据在装配期抛 [com.kotera.port.core.mod.HookDeclarationException]；
  * 那个抛点不在 `install` 的逐 mod try/catch 内，所以整局装配中断，而非单个 mod 失效。精确键声明
  * 不消费 universe，这也是该装配序 bug 此前被全绿测试掩盖的原因。
  *

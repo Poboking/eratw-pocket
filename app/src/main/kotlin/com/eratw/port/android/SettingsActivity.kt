@@ -146,31 +146,31 @@ import com.eratw.port.android.ui.design.ShellType
 import com.eratw.port.android.ui.design.ShellVisibility
 import com.eratw.port.android.ui.design.rememberShellFade
 import com.eratw.port.android.ui.design.shellThemeOf
-import com.eratw.port.core.config.ConfigClampLabels
-import com.eratw.port.core.config.ConfigClampNotice
-import com.eratw.port.core.config.ConfigGroup
-import com.eratw.port.core.config.ConfigKey
-import com.eratw.port.core.config.ConfigStore
-import com.eratw.port.core.config.ConfigValue
-import com.eratw.port.core.config.EmueraConfigWriter
-import com.eratw.port.core.config.SettingsConstraint
-import com.eratw.port.core.config.SettingsEntry
-import com.eratw.port.core.config.SettingsGroupView
-import com.eratw.port.core.config.SettingsKind
-import com.eratw.port.core.policy.NativePluginAssembly
-import com.eratw.port.core.config.SettingsModel
-import com.eratw.port.core.config.SettingsSaveImpact
-import com.eratw.port.core.config.SettingsSetResult
-import com.eratw.port.core.data.csv.CsvLoader
-import com.eratw.port.core.data.csv.GameBaseLoader
-import com.eratw.port.core.fn.ImageLoadTrace
-import com.eratw.port.core.mod.ModSettingsSnapshot
-import com.eratw.port.core.patch.BoolSettingDeclaration
-import com.eratw.port.core.patch.EnumSettingDeclaration
-import com.eratw.port.core.patch.IntSettingDeclaration
-import com.eratw.port.core.patch.SettingDeclaration
-import com.eratw.port.core.save.SaveConfig
-import com.eratw.port.core.vars.GameBaseData
+import com.kotera.port.core.config.ConfigClampLabels
+import com.kotera.port.core.config.ConfigClampNotice
+import com.kotera.port.core.config.ConfigGroup
+import com.kotera.port.core.config.ConfigKey
+import com.kotera.port.core.config.ConfigStore
+import com.kotera.port.core.config.ConfigValue
+import com.kotera.port.core.config.EmueraConfigWriter
+import com.kotera.port.core.config.SettingsConstraint
+import com.kotera.port.core.config.SettingsEntry
+import com.kotera.port.core.config.SettingsGroupView
+import com.kotera.port.core.config.SettingsKind
+import com.kotera.port.core.policy.NativePluginAssembly
+import com.kotera.port.core.config.SettingsModel
+import com.kotera.port.core.config.SettingsSaveImpact
+import com.kotera.port.core.config.SettingsSetResult
+import com.kotera.port.core.data.csv.CsvLoader
+import com.kotera.port.core.data.csv.GameBaseLoader
+import com.kotera.port.core.fn.ImageLoadTrace
+import com.kotera.port.core.mod.ModSettingsSnapshot
+import com.kotera.port.core.patch.BoolSettingDeclaration
+import com.kotera.port.core.patch.EnumSettingDeclaration
+import com.kotera.port.core.patch.IntSettingDeclaration
+import com.kotera.port.core.patch.SettingDeclaration
+import com.kotera.port.core.save.SaveConfig
+import com.kotera.port.core.vars.GameBaseData
 import com.eratw.port.platform.config.SettingsStore
 import com.eratw.port.platform.save.SaveExport
 import com.eratw.port.platform.save.SaveImport
@@ -178,7 +178,7 @@ import com.eratw.port.platform.storage.AndroidAssetTree
 import com.eratw.port.platform.storage.GameStorage
 import com.eratw.port.platform.storage.MaterialSource
 import com.eratw.port.platform.storage.MaterialTarget
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.platform.storage.ModStore
 import com.eratw.port.platform.storage.ResourcePackCleanup
 import com.eratw.port.platform.storage.ResourcePackPhase
 import com.eratw.port.platform.storage.ResourcePackProgress
@@ -249,7 +249,6 @@ import com.eratw.port.android.ui.EratwGhostButton
 import com.eratw.port.android.ui.EratwGhostTone
 import com.eratw.port.android.ui.EratwInk
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -309,8 +308,8 @@ private val TOP_BAR_TITLE_COMPACT = ShellType.Title.copy(fontSize = 18.sp, lineH
  *
  * ## 生效时机（M5-CONFIG 的运行时重载口径）
  *   改动只落在内存模型里，点「保存」才写 `<gameRoot>/emuera.config`；保存前退出即丢弃。
- *   写盘之后按 [com.eratw.port.core.config.ConfigApplyMode] 分两桶处理，**不再一刀切重启**：
- *   * 热更键（[com.eratw.port.core.config.ConfigApplyMode.HOT_KEYS]）⇒ 经 [HotConfigChannel] 推进
+ *   写盘之后按 [com.kotera.port.core.config.ConfigApplyMode] 分两桶处理，**不再一刀切重启**：
+ *   * 热更键（[com.kotera.port.core.config.ConfigApplyMode.HOT_KEYS]）⇒ 经 [HotConfigChannel] 推进
  *     运行中会话的条目表，同一局的下一帧就读到新值（等价原版 `ConfigDialog.cs:1107-1109` 的活推）；
  *   * 重启键 ⇒ 只有它们才需要重开会话，等价原版 `SaveReboot` → `Reboot()`
  *     （spec: `ConfigDialog.cs:672-675`、`MainWindow.cs:1066-1069`、`:1022-1026`）。
@@ -322,7 +321,7 @@ private val TOP_BAR_TITLE_COMPACT = ShellType.Title.copy(fontSize = 18.sp, lineH
  *   那条路仍在 [MainActivity] 的 `onActivityResult`（`recreate()`），不走本表。
  *
  *   字号/行距本体（`emuera.config` 的 `FONT SIZE` / `LINE HEIGHT`）在「字体」页，
- *   由 [GameHost] 在每次会话开始前灌进 [com.eratw.port.render.canvas.CanvasConsoleView]
+ *   由 [GameHost] 在每次会话开始前灌进 [com.kotera.port.render.canvas.CanvasConsoleView]
  *   （`applySourceFontMetrics`），重开游戏生效；列数守护会在屏宽不足时压小实际字号。
  *
  * ## Compose 侧的两个新设置（存 [UiPrefs]，与 `emuera.config` 解耦）
@@ -3993,7 +3992,7 @@ class SettingsActivity : ComponentActivity() {
  *
  * ## 落地口径
  * 真正的写入与重算在 core 的 `SettingsModel.pushHotInto` → `EffectiveConfig.reloadHot`：
- * 只写 [com.eratw.port.core.config.ConfigApplyMode.HOT_KEYS] 里的键，重启键一个字节都不动。
+ * 只写 [com.kotera.port.core.config.ConfigApplyMode.HOT_KEYS] 里的键，重启键一个字节都不动。
  */
 object HotConfigChannel {
 
@@ -4266,13 +4265,6 @@ private fun SettingsScreen(
     var modSortDescending by remember { mutableStateOf(true) }
     var modBatchSelection by remember { mutableStateOf(ModBatchSelection.Empty) }
     val modScanScope = rememberCoroutineScope()
-    // 插件配置卡的状态与作用域外提（2026-12-03 复查）：本屏是懒加载网格，卡滚出视口会被回收。
-    // 卡内 `remember` 一丢，密钥草稿要重敲；卡内 scope 更狠 —— 玩家一点「测试连接」再滚一下，
-    // 协程被连人带请求取消，回来只剩一个复原的按钮、没有任何结果，正是主人实测的「点了没反应」。
-    // 与上面 modQuery / modBatchSelection 外提同一条纪律：要活过回收的 state 不许放卡里。
-    // 容器是**通用**的（Map<pluginId, Any>）：骨架不认识任何具体插件的状态类型，加插件不改这里。
-    val pluginPanelHost = remember { PluginPanelHost() }
-    val pluginPanelScope = rememberCoroutineScope()
     LaunchedEffect(modManageRoot, modScanRequest) {
         modScanBusy = true
         modManageScan = withContext(Dispatchers.IO) { ModManageScanner.scan(modManageRoot) }
@@ -5194,11 +5186,7 @@ private fun SettingsScreen(
                                         )
                                     }
                                     item(key = "plugin-policy", span = StaggeredGridItemSpan.FullLine) {
-                                        PluginPolicyCard(
-                                            text = text,
-                                            host = pluginPanelHost,
-                                            scope = pluginPanelScope,
-                                        )
+                                        PluginPolicyCard(text = text)
                                     }
                                 }
                             }
@@ -6438,16 +6426,16 @@ private fun SaveImportCard(
  *
  * ## 为什么本函数不认识 ai-chat
  *
- * 旧版签名是 `PluginPolicyCard(text, aiChat: AiChatCardState, scope)`，函数体里还有
- * `if (plugin.id == AI_CHAT.id)` —— 加第二个插件就得改骨架，清单头部「不改设置页骨架」的
- * 承诺不成立（AGENTS §2 铁律 11：壳层只做装配转发，领域语义收敛在拥有它的类）。
- * 现在状态容器是通用 [PluginPanelHost]，配置面由 [PluginConfigPanels] 按 id 分派。
+ * 旧版签名把 AI 专属状态对象直接塞进骨架参数，函数体里还有按插件 id 判分支 —— 加第二个
+ * 插件就得改骨架，清单头部「不改设置页骨架」的承诺不成立（AGENTS §2 铁律 11：壳层只做
+ * 装配转发，领域语义收敛在拥有它的类）。现在配置面由 [PluginConfigPanels] 按 id 分派，
+ * 骨架只传展示语言，不再传状态容器/作用域。
  *
- * 文案：通用部分走 [PluginPolicyCopy]，插件专属部分走各自的表（如 [AiChatCopy]）；
+ * 文案：通用部分走 [PluginPolicyCopy]，插件专属部分走各插件自己的面板（如 [PluginConfigPanels]）；
  * 都不进 [SettingsStrings]（它的私有构造器顶到 JVMS 255 参数上限）。
  */
 @Composable
-private fun PluginPolicyCard(text: SettingsStrings, host: PluginPanelHost, scope: CoroutineScope) {
+private fun PluginPolicyCard(text: SettingsStrings) {
     val copy = PluginPolicyCopy.of(text.lang)
     SettingsCard {
         SectionTitle(copy.title)
@@ -6461,7 +6449,7 @@ private fun PluginPolicyCard(text: SettingsStrings, host: PluginPanelHost, scope
         // 分派在注册表里，骨架这一行对「有几个插件、分别是谁」完全无知。
         assembly.activePlugins.forEach { plugin ->
             Spacer(Modifier.height(10.dp))
-            PluginConfigPanels.Panel(plugin, text.lang, host, scope)
+            PluginConfigPanels.Panel(plugin, text.lang)
         }
     }
 }

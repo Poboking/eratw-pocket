@@ -1,6 +1,6 @@
 package com.eratw.port.android
 
-import com.eratw.port.modapi.EraMod
+import com.kotera.port.modapi.EraMod
 import java.lang.reflect.Constructor
 import java.lang.reflect.InvocationTargetException
 

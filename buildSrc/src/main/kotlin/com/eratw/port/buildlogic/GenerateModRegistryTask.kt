@@ -51,8 +51,8 @@ abstract class GenerateModRegistryTask : DefaultTask() {
         targetDir.mkdirs()
         val body = declarations.joinToString("\n") { "        $it," }
         val source = buildString {
-            append("package com.eratw.port.modapi.registry\n\n")
-            append("import com.eratw.port.modapi.ModCarrierDeclaration\n\n")
+            append("package com.kotera.port.modapi.registry\n\n")
+            append("import com.kotera.port.modapi.ModCarrierDeclaration\n\n")
             append("/**\n")
             append(" * 内置载体注册表 —— **生成物，请勿手改**。\n")
             append(" *\n")

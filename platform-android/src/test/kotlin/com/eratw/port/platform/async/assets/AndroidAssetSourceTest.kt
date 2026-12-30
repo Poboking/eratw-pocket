@@ -1,6 +1,6 @@
 package com.eratw.port.platform.async.assets
 
-import com.eratw.port.core.async.resource.AssetKey
+import com.kotera.port.core.async.resource.AssetKey
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

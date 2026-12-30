@@ -1,6 +1,6 @@
 package com.eratw.port.platform.input
 
-import com.eratw.port.render.input.KeyMacroTable
+import com.kotera.port.render.input.KeyMacroTable
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException

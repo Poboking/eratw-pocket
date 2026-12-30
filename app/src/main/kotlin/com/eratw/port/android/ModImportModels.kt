@@ -1,9 +1,9 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.mod.ErbModuleContainer
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.modapi.ModApi
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.core.mod.ErbModuleContainer
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.modapi.ModApi
+import com.kotera.port.platform.storage.ModStore
 
 // 导入域的数据形状与纯函数格式面（原 ModImportController.kt 顶部 + 尾部模型）。
 

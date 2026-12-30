@@ -1,15 +1,15 @@
-package com.eratw.port.render.canvas
+package com.kotera.port.render.canvas
 
 import android.content.Context
 import android.content.res.AssetManager
 import android.util.Log
-import com.eratw.port.core.font.FontAdvanceTable
-import com.eratw.port.core.font.FontSidecarCatalog
-import com.eratw.port.core.font.FontSidecarReader
-import com.eratw.port.render.font.BundledFontFamilies
-import com.eratw.port.render.glyph.CellMetrics
-import com.eratw.port.render.glyph.FontWidthRuler
-import com.eratw.port.render.glyph.TextMetrics
+import com.kotera.port.core.font.FontAdvanceTable
+import com.kotera.port.core.font.FontSidecarCatalog
+import com.kotera.port.core.font.FontSidecarReader
+import com.kotera.port.render.font.BundledFontFamilies
+import com.kotera.port.render.glyph.CellMetrics
+import com.kotera.port.render.glyph.FontWidthRuler
+import com.kotera.port.render.glyph.TextMetrics
 import java.io.IOException
 
 /**

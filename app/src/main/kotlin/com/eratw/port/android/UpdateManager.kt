@@ -10,15 +10,15 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
-import com.eratw.port.core.update.Artifact
-import com.eratw.port.core.update.DataArtifactKind
-import com.eratw.port.core.update.ManifestRead
-import com.eratw.port.core.update.ManifestSignature
-import com.eratw.port.core.update.UpdateInfo
-import com.eratw.port.core.update.UpdateManifest
-import com.eratw.port.core.update.UpdatePolicy
-import com.eratw.port.platform.net.HttpsRedirects
-import com.eratw.port.platform.storage.AtomicFiles
+import com.kotera.port.core.update.Artifact
+import com.kotera.port.core.update.DataArtifactKind
+import com.kotera.port.core.update.ManifestRead
+import com.kotera.port.core.update.ManifestSignature
+import com.kotera.port.core.update.UpdateInfo
+import com.kotera.port.core.update.UpdateManifest
+import com.kotera.port.core.update.UpdatePolicy
+import com.kotera.port.platform.net.HttpsRedirects
+import com.kotera.port.platform.storage.AtomicFiles
 import com.eratw.port.platform.storage.BlockDeltaAssetTree
 import com.eratw.port.platform.storage.GameAssetInstaller
 import com.eratw.port.platform.storage.GameStorage
@@ -547,12 +547,12 @@ object UpdateManager {
         val fetchProblems: List<String>,
         val warnings: List<String>,
         /**
-         * 清单本体读数（PATCH-AUTO）：mod 修复补丁组挂在 [com.eratw.port.core.update.UpdateInfo.modPatches]，
+         * 清单本体读数（PATCH-AUTO）：mod 修复补丁组挂在 [com.kotera.port.core.update.UpdateInfo.modPatches]，
          * 它的判定（单调账 + 体积闸）不进 [UpdateOffer] 的弹窗语义 —— offer 只承载「apk/assets
          * 有没有新版本」这两条大通道，补丁面由 UpdateUi 的自动闸从这份读数直接消费。
          * 清单没取到 = null。
          */
-        val manifestInfo: com.eratw.port.core.update.UpdateInfo? = null,
+        val manifestInfo: com.kotera.port.core.update.UpdateInfo? = null,
     )
 
     /**

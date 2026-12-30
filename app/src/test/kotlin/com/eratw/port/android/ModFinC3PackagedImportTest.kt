@@ -1,24 +1,24 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.compile.ErbProgramCompiler
-import com.eratw.port.core.compile.ExprCallTable
-import com.eratw.port.core.compile.FuncSig
-import com.eratw.port.core.compile.PatchCompiler
-import com.eratw.port.core.lexer.LogicalLineReader
-import com.eratw.port.core.loader.BootMetadata
-import com.eratw.port.core.mod.ErbModuleContainer
-import com.eratw.port.core.mod.ModChainAssembler
-import com.eratw.port.core.mod.ModChainRuntimePlan
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.patch.ManifestSource
-import com.eratw.port.core.patch.ModuleDescriptor
-import com.eratw.port.core.proc.FuncMeta
-import com.eratw.port.core.stmt.FuncLabelStmt
-import com.eratw.port.core.stmt.LineParser
-import com.eratw.port.core.stmt.SharpStmt
-import com.eratw.port.core.stmt.Statement
-import com.eratw.port.core.stmt.SymbolTable
-import com.eratw.port.platform.storage.ModStore
+import com.kotera.port.core.compile.ErbProgramCompiler
+import com.kotera.port.core.compile.ExprCallTable
+import com.kotera.port.core.compile.FuncSig
+import com.kotera.port.core.compile.PatchCompiler
+import com.kotera.port.core.lexer.LogicalLineReader
+import com.kotera.port.core.loader.BootMetadata
+import com.kotera.port.core.mod.ErbModuleContainer
+import com.kotera.port.core.mod.ModChainAssembler
+import com.kotera.port.core.mod.ModChainRuntimePlan
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.patch.ManifestSource
+import com.kotera.port.core.patch.ModuleDescriptor
+import com.kotera.port.core.proc.FuncMeta
+import com.kotera.port.core.stmt.FuncLabelStmt
+import com.kotera.port.core.stmt.LineParser
+import com.kotera.port.core.stmt.SharpStmt
+import com.kotera.port.core.stmt.Statement
+import com.kotera.port.core.stmt.SymbolTable
+import com.kotera.port.platform.storage.ModStore
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
@@ -112,9 +112,9 @@ class ModFinC3PackagedImportTest {
         RETURNF 1
     """.trimIndent() + "\n"
 
-    private fun compileMiniBase(): com.eratw.port.core.code.Program {
+    private fun compileMiniBase(): com.kotera.port.core.code.Program {
         val sym = SymbolTable()
-            .declareVariable("N", com.eratw.port.core.expr.OperandType.INT, 1)
+            .declareVariable("N", com.kotera.port.core.expr.OperandType.INT, 1)
         val parser = LineParser(sym)
         val reader = LogicalLineReader(
             LogicalLineReader.readAllLines(miniBaseSource.toByteArray(Charsets.UTF_8)),

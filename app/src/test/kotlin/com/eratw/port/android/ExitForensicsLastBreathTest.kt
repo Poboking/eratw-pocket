@@ -1,6 +1,6 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.diag.ErrorReport
+import com.kotera.port.core.diag.ErrorReport
 import java.io.File
 import java.nio.file.Files
 import org.junit.After

@@ -1,13 +1,13 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.mod.ModHandlerBudget
-import com.eratw.port.core.mod.ModRuntimeHost
-import com.eratw.port.core.mod.ModSettingsSnapshot
-import com.eratw.port.core.mod.ModStorageStore
-import com.eratw.port.core.mod.footprint
-import com.eratw.port.core.mod.RegisteredFaces
-import com.eratw.port.core.mod.registeredFacesOf
-import com.eratw.port.modapi.TimingSample
+import com.kotera.port.core.mod.ModHandlerBudget
+import com.kotera.port.core.mod.ModRuntimeHost
+import com.kotera.port.core.mod.ModSettingsSnapshot
+import com.kotera.port.core.mod.ModStorageStore
+import com.kotera.port.core.mod.footprint
+import com.kotera.port.core.mod.RegisteredFaces
+import com.kotera.port.core.mod.registeredFacesOf
+import com.kotera.port.modapi.TimingSample
 
 /** 纳秒 → 毫秒的换算基数（账本与阈值内部都是纳秒；屏显口径 = 毫秒）。 */
 private const val NANOS_PER_MILLI: Long = 1_000_000L
@@ -37,7 +37,7 @@ internal fun nanosToMillisRounded(nanos: Long): Long =
 /**
  * 一个包的存储段读数：**序列化字节数 + 段内条目数**（含墓碑位）+ **两条阈值越限位**。
  *
- * 字节数/键数/越限位全部取自 core 公开的只读足迹 [com.eratw.port.core.mod.ModStorageStore.footprint]
+ * 字节数/键数/越限位全部取自 core 公开的只读足迹 [com.kotera.port.core.mod.ModStorageStore.footprint]
  * ——判据单源在 core（阈值常量与「严格大于」口径都只有那一份），app 侧不重算、不改判。
  * 该足迹只编码单段，不触全仓 `ModStorageStore.encode()`（O(全量)，只在存档路径用）。
  *
@@ -239,7 +239,7 @@ internal fun runtimeOverviewDataOf(
  *
  * 缺段判定仍用一次 [ModStorageStore.sectionsSnapshot]（足迹对缺段会返回全 0/不越限，
  * 与「有段但空」同形，不能拿它判「有没有段」）；字节/键/两条越限位一律读 core
- * [com.eratw.port.core.mod.ModStorageStore.footprint]，不在 app 侧重算阈值。
+ * [com.kotera.port.core.mod.ModStorageStore.footprint]，不在 app 侧重算阈值。
  * 可见性放宽到 internal 只为让同模块单测能拿真实 store 钉「越限位是否照 core 读出来」。
  */
 internal fun storageReadoutsOf(

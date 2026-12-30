@@ -1,8 +1,8 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.proc.EngineStamp
-import com.eratw.port.core.proc.EngineStampRead
-import com.eratw.port.core.proc.RuntimeCompatibilityProfile
+import com.kotera.port.core.proc.EngineStamp
+import com.kotera.port.core.proc.EngineStampRead
+import com.kotera.port.core.proc.RuntimeCompatibilityProfile
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -34,7 +34,7 @@ class EngineProfileStampTest {
     fun `合法印章装配成缺省档`() {
         val read = EngineProfileStamp.read(opener(valid))
         assertTrue("期望 Present，实际 $read", read is EngineStampRead.Present)
-        assertEquals(RuntimeCompatibilityProfile.LEGACY_ERATW_4981, (read as EngineStampRead.Present).profile)
+        assertEquals(RuntimeCompatibilityProfile.LEGACY_KOTERA_4981, (read as EngineStampRead.Present).profile)
     }
 
     @Test

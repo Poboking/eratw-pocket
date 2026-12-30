@@ -25,7 +25,7 @@ class GameHostGenerationGateWireTest {
         val candidates = listOf(
             File("src/main/kotlin/com/eratw/port/$relative"),
             File("../app/src/main/kotlin/com/eratw/port/$relative"),
-            File("../core-vm/src/main/kotlin/com/eratw/port/$relative"),
+            File("../core-vm/src/main/kotlin/com/kotera/port/$relative"),
         )
         return candidates.firstOrNull { it.isFile }
             ?.readText(Charsets.UTF_8)

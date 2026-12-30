@@ -1,8 +1,8 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.code.InfiniteLoopAlert
-import com.eratw.port.core.diag.ErrorReport
-import com.eratw.port.core.proc.ProcessRuntime
+import com.kotera.port.core.code.InfiniteLoopAlert
+import com.kotera.port.core.diag.ErrorReport
+import com.kotera.port.core.proc.ProcessRuntime
 import java.io.File
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
@@ -77,7 +77,7 @@ class ErrorReportLoopAlertTest {
     private fun report(vmStack: List<String>): String = ErrorReport(
         kind = "脚本运行报错",
         timestampText = "2026-11-12 00:00:00",
-        errorType = "com.eratw.port.core.err.StepLimitExceeded",
+        errorType = "com.kotera.port.core.err.StepLimitExceeded",
         errorMessage = "疑似无限循环（玩家选择退出）",
         vmStackLines = vmStack,
     ).render()

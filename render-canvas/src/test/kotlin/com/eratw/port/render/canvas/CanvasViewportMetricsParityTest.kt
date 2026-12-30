@@ -1,6 +1,6 @@
-package com.eratw.port.render.canvas
+package com.kotera.port.render.canvas
 
-import com.eratw.port.render.view.ScreenLayout
+import com.kotera.port.render.view.ScreenLayout
 import java.nio.file.Path
 import kotlin.io.path.readText
 import kotlin.math.floor

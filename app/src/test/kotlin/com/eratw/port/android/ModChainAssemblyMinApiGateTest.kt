@@ -1,16 +1,16 @@
 package com.eratw.port.android
 
-import com.eratw.port.core.code.CodeBuilder
-import com.eratw.port.core.code.Opcode
-import com.eratw.port.core.code.Program
-import com.eratw.port.core.code.SlotAddr
-import com.eratw.port.core.mod.CompiledModule
-import com.eratw.port.core.mod.ErbModuleContainer
-import com.eratw.port.core.patch.LinkOrderException
-import com.eratw.port.core.patch.ManifestCodec
-import com.eratw.port.core.patch.ModuleDescriptor
-import com.eratw.port.core.proc.FuncMeta
-import com.eratw.port.modapi.ModApi
+import com.kotera.port.core.code.CodeBuilder
+import com.kotera.port.core.code.Opcode
+import com.kotera.port.core.code.Program
+import com.kotera.port.core.code.SlotAddr
+import com.kotera.port.core.mod.CompiledModule
+import com.kotera.port.core.mod.ErbModuleContainer
+import com.kotera.port.core.patch.LinkOrderException
+import com.kotera.port.core.patch.ManifestCodec
+import com.kotera.port.core.patch.ModuleDescriptor
+import com.kotera.port.core.proc.FuncMeta
+import com.kotera.port.modapi.ModApi
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
