@@ -27,6 +27,7 @@ internal object RustDisplayMapper {
     private const val INPUT_FLAG_MACRO = 1
     private const val INPUT_FLAG_HAS_DEF = 2
 
+    private const val KIND_HTML_WIRE = 3
     private val KIND_MAP = arrayOf(Sink.Kind.TEXT, Sink.Kind.BUTTON, Sink.Kind.PLAIN, Sink.Kind.HTML, Sink.Kind.ERROR)
 
     private class MappedSegments(
@@ -38,6 +39,12 @@ internal object RustDisplayMapper {
         frame.lines.map { line -> toDisplayLine(line, fontWidth) }
 
     fun toDisplayLine(dto: KernelSessionWire.DisplayLineDto, fontWidth: FontDisplayWidth): Sink.DisplayLine {
+        // HTML_PRINT 直行：Rust 侧已把原始 HTML 记成 Kind.HTML 段（保留 shape space /
+        // div xpos / p align / img 等布局）；直接交给 HtmlRunFlatten 展平，不再按可见文本
+        // 重建按钮段（否则列偏移/对齐/图片 inline 位置都会丢）。
+        if (dto.segments.any { it.kind == KIND_HTML_WIRE }) {
+            return toRawHtmlLine(dto)
+        }
         val mapped = mapSegments(dto, fontWidth)
         if (dto.images.isNotEmpty()) {
             mapped.segments.add(buildImageSegment(dto))
@@ -46,6 +53,46 @@ internal object RustDisplayMapper {
             isLineEnd = dto.isLineEnd,
             segments = mapped.segments,
             buttons = mapped.buttons,
+            isLogicalLine = dto.isLogicalLine,
+            isTemporary = dto.isTemporary,
+            alignment = mapAlignment(dto.alignment),
+            backColor = dto.backColor,
+            noBreak = dto.noBreak,
+            serial = dto.serial,
+        )
+    }
+
+    private fun toRawHtmlLine(dto: KernelSessionWire.DisplayLineDto): Sink.DisplayLine {
+        val segments = ArrayList<Sink.Segment>(dto.segments.size)
+        for (seg in dto.segments) {
+            if (seg.text.isEmpty()) continue
+            segments.add(
+                Sink.Segment(
+                    text = seg.text,
+                    foreColor = seg.foreColor,
+                    styleMask = seg.styleMask,
+                    fontName = seg.fontName,
+                    kind = KIND_MAP.getOrElse(seg.kind) { Sink.Kind.TEXT },
+                    htmlOption = seg.htmlOption,
+                ),
+            )
+        }
+        val buttons = dto.buttons.map { b ->
+            Sink.Button(
+                startCol = b.startCol.coerceAtLeast(0),
+                endCol = if (b.endCol > b.startCol) b.endCol else b.startCol + 1,
+                value = b.value,
+                origin = if (b.groupId < 0) OptionOrigin.EXPLICIT else OptionOrigin.HTML,
+                label = b.label,
+                generation = b.generation,
+                groupId = b.groupId,
+                colorRgb = b.colorRgb,
+            )
+        }
+        return Sink.DisplayLine(
+            isLineEnd = dto.isLineEnd,
+            segments = segments,
+            buttons = buttons,
             isLogicalLine = dto.isLogicalLine,
             isTemporary = dto.isTemporary,
             alignment = mapAlignment(dto.alignment),
