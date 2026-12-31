@@ -165,13 +165,14 @@ internal class KernelSessionController {
         private const val SCRIPT_FONT = 18
         private const val RUST_KERNEL_OFF_FILE = "rust-kernel.off"
         private const val HEAP_DIVISOR = 2L
-        private const val HEAP_MIN_BYTES = 512L * 1024L * 1024L
-        private const val HEAP_MAX_BYTES = 1024L * 1024L * 1024L
+        private const val HEAP_MIN_BYTES = 1024L * 1024L * 1024L
+        private const val HEAP_MAX_BYTES = 2048L * 1024L * 1024L
 
         /**
-         * 内核堆软预算：按 ART 可用堆 1/2 推导，下限 512 MiB、上限 1 GiB（只约束 VM 跟踪的脚本堆申请，
-         * 不含 mmap 映射页）。与改动前 `RUST_HEAP_DIVISOR` / `RUST_HEAP_MIN_BYTES` /
-         * `RUST_HEAP_MAX_BYTES` 三常量表达式逐值等价。
+         * 内核堆软预算：下限 1 GiB、上限 2 GiB（只约束 VM 跟踪的脚本堆申请，不含 mmap 映射页）。
+         * Rust VM 的变量/字符串都存在 native 堆，与 ART 的 Java 堆上限无关；eraTW 进入正式回合时
+         * 仅 Variables 一类就要提交约 512 MiB（实测 536,869,418 B），把 ART maxMemory/2 当下限会
+         * 在开局立刻 OOM（`class=2 requested=… limit=536870912`）。
          */
         fun heapSoftLimitFor(maxMemoryBytes: Long): Long =
             (maxMemoryBytes / HEAP_DIVISOR).coerceIn(HEAP_MIN_BYTES, HEAP_MAX_BYTES)

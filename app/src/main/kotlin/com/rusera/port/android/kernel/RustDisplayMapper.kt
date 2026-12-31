@@ -191,12 +191,21 @@ internal object RustDisplayMapper {
         val spans = ArrayList<IntArray>() // [charStart, charEndExclusive, buttonIndex]
         var cursor = 0
         for ((index, b) in buttons.withIndex()) {
-            val found = if (b.label.isEmpty()) -1 else fullText.indexOf(b.label, cursor)
-            val end = if (found < 0) -1 else found + b.label.length
+            val exactStart = b.textStart
+            val exactEnd = b.textEnd
+            val found: Int
+            val end: Int
+            if (exactStart >= 0 && exactEnd > exactStart && exactEnd <= fullText.length) {
+                found = exactStart
+                end = exactEnd
+            } else {
+                found = if (b.label.isEmpty()) -1 else fullText.indexOf(b.label, cursor)
+                end = if (found < 0) -1 else found + b.label.length
+            }
             val overlaps = end >= 0 && spans.any { found < it[1] && end > it[0] }
             if (end >= 0 && !overlaps) {
                 spans.add(intArrayOf(found, end, index))
-                cursor = end
+                cursor = maxOf(cursor, end)
             }
         }
         spans.sortBy { it[0] }

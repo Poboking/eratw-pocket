@@ -59,6 +59,15 @@ internal class LoadPipeline(
 
     fun installProgress(): GameAssetInstaller.Progress? = lastInstallProgress
 
+    /** 与 MainActivity 的随包清单缓存同一失效键：构建标识 + 本次安装 lastUpdateTime。 */
+    private fun bundleInstallStamp(): String {
+        val build = BuildConfig.eratwBuildStamp
+        return runCatching {
+            val updated = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+            "$build:$updated"
+        }.getOrElse { build }
+    }
+
     fun ensureAssetsInstalled(): Boolean {
         assetsReady?.let { return it }
         if (onMainThread()) {
@@ -96,6 +105,7 @@ internal class LoadPipeline(
                 configMigrations = PortFactoryConfig.CONFIG_VALUE_MIGRATIONS,
                 diskDataVersion = diskDataVersion,
                 includeBadFrames = includeBadFrames,
+                bundleStamp = bundleInstallStamp(),
             ).install { progress ->
                 lastInstallProgress = progress
                 val now = System.nanoTime()
@@ -113,6 +123,7 @@ internal class LoadPipeline(
                 TAG,
                 "首启解包完成：写入 ${report.copiedFiles} 个文件 ${bytesToMiB(report.copiedBytes)} MiB，" +
                     "跳过 ${report.skippedFiles} 个已在位，" +
+                    "快速校验=${report.fastPath}，" +
                     "program-sha256 核对=${report.programSha256Verified}，根=${gameRoot.absolutePath}",
             )
             report.recordProblem?.let {

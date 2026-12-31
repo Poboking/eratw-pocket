@@ -469,6 +469,15 @@ class GameAssetInstaller(
      * （它同时是差量删除范围，更新档/差量档缺省 true）。
      */
     private val includeBadFrames: Boolean = true,
+    /**
+     * 本次安装的随包标识（APK 构建标识 + lastUpdateTime）。非 null 时启用快速校验路径：
+     * 若 [FAST_MARKER_FILE] 记录的标识/版本/目录口径与当前一致、文件级摘要版本吻合、
+     * 摘要内所有文件都在盘且长度一致，则不再递归 `walkTree` 遍历数千个 APK assets
+     * （Android 上逐条 `openFd` 会为压缩条目抛异常，冷启实测 ~28s），只校验摘要 +
+     * CSV/plugins 内容 + 配置缺件 + 内置 RT2 两件套，再跑常规收尾。
+     * 任一条件不满足立即回退完整 [plan]（缺文件/换包/让位/测试不传时行为不变）。
+     */
+    private val bundleStamp: String? = null,
 ) {
 
     /** 本轮要不要为落盘的文件算内容摘要（= 调用方给了合法的版本号）；见 [recordDataVersion]。 */
@@ -560,6 +569,7 @@ class GameAssetInstaller(
         val ownedKeptFiles: Int = 0,
         val warnings: List<String> = emptyList(),
         val recordProblem: String? = null,
+        val fastPath: Boolean = false,
     )
 
     /**
@@ -591,7 +601,8 @@ class GameAssetInstaller(
         // 这时候一个字节都还没落，失败是「什么都没发生」而不是「装坏了一版」（见 KDoc）。
         val deltaDeletions = deltaDeletionsOrNull()
         if (deltaDeletions != null) requireDeltaArtifactPair()
-        val steps = plan()
+        var fastPath = false
+        val steps = fastStepsOrNull()?.also { fastPath = true } ?: plan()
         val pending = steps.filter { it.needed }
         val total = pending.sumOf { it.sources.size }
         var copiedFiles = 0
@@ -673,6 +684,7 @@ class GameAssetInstaller(
             deletedPaths = deletions.deletedPaths,
             isDelta = deltaDeletions != null,
         )
+        if (!fastPath && recordProblem == null) writeFastMarkerIfEligible()
         val warnings = ArrayList<String>()
         ownership.problem?.let { warnings += "玩家资产清单不可用，本轮按旧口径全量自愈：$it" }
         warnings += deletions.warnings
@@ -686,8 +698,89 @@ class GameAssetInstaller(
             ownedKeptFiles = ownedKeptFiles,
             warnings = warnings,
             recordProblem = recordProblem,
+            fastPath = fastPath,
         )
     }
+
+    /** 快速路径：摘要 + 当前 APK 标识全部吻合时跳过整棵资产树 walkTree；任一不适配返回 null 回退完整 plan。 */
+    private fun fastStepsOrNull(): List<Step>? {
+        if (forceReplace || bundleStamp == null || recordDataVersion < 0L) return null
+        val marker = readFastMarker() ?: return null
+        if (marker.stamp != bundleStamp || marker.recordVersion != recordDataVersion ||
+            marker.includeBadFrames != includeBadFrames
+        ) return null
+        val digest = readDataDigest(gameRoot) ?: return null
+        if (digest.version != marker.digestVersion || digest.version < recordDataVersion || digest.entries.isEmpty()) {
+            return null
+        }
+        for ((rel, entry) in digest.entries) {
+            val target = File(gameRoot, rel)
+            if (!target.isFile || target.length() != entry.bytes) return null
+        }
+        // 与完整 plan 同口径：CSV/plugins 每轮做内容对账（语料等长换代的唯一保护）。
+        if (!defersToNewerDisk) {
+            for (rel in digest.entries.keys) {
+                if (!CONTENT_CHECK_DIRS.any { rel == it || rel.startsWith("$it/") }) continue
+                val target = File(gameRoot, rel)
+                val apkBytes = runCatching { assets.openFile(rel)?.use { it.readBytes() } }.getOrNull() ?: return null
+                val diskBytes = runCatching { target.readBytes() }.getOrNull() ?: return null
+                if (!diskBytes.contentEquals(apkBytes)) return null
+            }
+        }
+        val steps = ArrayList<Step>()
+        val configTarget = File(gameRoot, CONFIG_FILE)
+        if (!configTarget.isFile) {
+            probe(CONFIG_FILE)?.let { source ->
+                steps += Step(
+                    target = configTarget,
+                    sources = listOf(source),
+                    relPath = CONFIG_FILE,
+                    needed = true,
+                )
+            }
+        }
+        planBuiltinRt2Manifests(steps)
+        ownedKeptFiles = applyOwnership(steps)
+        return steps
+    }
+
+    private fun fastMarkerFile(): File = File(File(gameRoot, UPDATE_DIR), FAST_MARKER_FILE)
+
+    private fun readFastMarker(): FastMarker? = runCatching {
+        val file = fastMarkerFile()
+        if (!file.isFile) return@runCatching null
+        val cols = file.readText(StandardCharsets.UTF_8).trim().split('\t')
+        if (cols.size != 5 || cols[0] != FAST_MARKER_FORMAT) return@runCatching null
+        val record = cols[2].toLongOrNull() ?: return@runCatching null
+        val digestVer = cols[3].toLongOrNull() ?: return@runCatching null
+        val bad = cols[4].toBooleanStrictOrNull() ?: return@runCatching null
+        FastMarker(cols[1], record, digestVer, bad)
+    }.getOrNull()
+
+    private fun writeFastMarkerIfEligible() {
+        val stamp = bundleStamp ?: return
+        if (forceReplace || recordDataVersion < 0L) return
+        val digest = readDataDigest(gameRoot) ?: return
+        if (digest.entries.isEmpty() || digest.version < recordDataVersion) return
+        runCatching {
+            val file = fastMarkerFile()
+            ensureDir(file.parentFile)
+            val tmp = File(file.parentFile, file.name + TMP_SUFFIX)
+            val text = "$FAST_MARKER_FORMAT\t$stamp\t$recordDataVersion\t${digest.version}\t$includeBadFrames\n"
+            FileOutputStream(tmp).use { it.write(text.toByteArray(StandardCharsets.UTF_8)) }
+            if (!tmp.renameTo(file)) {
+                file.delete()
+                if (!tmp.renameTo(file)) tmp.delete()
+            }
+        }
+    }
+
+    private data class FastMarker(
+        val stamp: String,
+        val recordVersion: Long,
+        val digestVersion: Long,
+        val includeBadFrames: Boolean,
+    )
 
     // ------------------------------------------------------------------
     // 配对事务的回滚
@@ -2353,6 +2446,10 @@ class GameAssetInstaller(
 
         /** 文件级摘要的文件名（在 [UPDATE_DIR] 下）。 */
         const val DATA_DIGEST_FILE = "data-digest.txt"
+
+        /** 解包快速校验标记（在 [UPDATE_DIR] 下）：仅由随包解包成功后写入，换包/切换 bad 目录口径即失效。 */
+        const val FAST_MARKER_FILE = "install-fast.txt"
+        private const val FAST_MARKER_FORMAT = "eratw-install-fast-v1"
 
         /** 摘要文件第 1 行的魔数（格式号另起一列，见 [encodeDataDigest]）。 */
         const val DIGEST_MAGIC = "eratw-data-digest"

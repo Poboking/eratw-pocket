@@ -13,6 +13,7 @@ import com.kotera.port.core.mod.resolveSafePackageAsset
 import com.kotera.port.core.image.PngImage
 import com.kotera.port.render.memory.PixelPreflight
 import java.io.File
+import java.io.FileInputStream
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -96,16 +97,39 @@ class ResourceCsvHost(
         file.readBytes()
     }.getOrNull()
 
+    /** 图片尺寸缓存（路径 + 文件长度 → 宽高）；跨启动持久化到 update/，避免每次启动对 2795 张图逐个 decodeFile。 */
+    private val imageSizeCache = ResourceImageSizeCache(gameRoot)
+
     override fun imageSize(path: String, bytes: ByteArray?): IntArray? {
-        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         if (bytes != null) {
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-        } else {
-            val resolved = ResourceCaseFold.resolve(gameRoot, path) ?: return null
-            BitmapFactory.decodeFile(resolved.path, options)
+            if (options.outWidth <= 0 || options.outHeight <= 0) return null
+            return intArrayOf(options.outWidth, options.outHeight)
         }
+        imageSizeCache.getTrusted(path)?.let { return it }
+        val resolved = ResourceCaseFold.resolve(gameRoot, path) ?: return null
+        val length = resolved.length()
+        imageSizeCache.get(path, length)?.let { return it }
+        // PNG/WebP 直接读文件头解码宽高（语料 4170 张图几乎全是这两种），避开 2795 次
+        // BitmapFactory.decodeFile 的 JNI/Skia 打开开销（模拟器实测约 18s）；
+        // 其他格式/异常头回退 BitmapFactory，读数口径不变。
+        val fast = ImageHeaderSize.read(resolved)
+        if (fast != null) {
+            imageSizeCache.put(path, length, fast[0], fast[1])
+            return fast
+        }
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(resolved.path, options)
         if (options.outWidth <= 0 || options.outHeight <= 0) return null
-        return intArrayOf(options.outWidth, options.outHeight)
+        val size = intArrayOf(options.outWidth, options.outHeight)
+        imageSizeCache.put(path, length, size[0], size[1])
+        return size
+    }
+
+    /** 把本轮新测到的图片尺寸落盘（下次启动直接命中，不再逐个 BitmapFactory.decodeFile）。 */
+    fun flushImageSizeCache() {
+        imageSizeCache.flush()
     }
 
     override fun decode(path: String, bytes: ByteArray): PngImage? = decoder.decode(path, bytes)
@@ -470,5 +494,163 @@ internal object ResourceCaseFold {
             }
         }
         return resolved?.takeIf { it.isFile }
+    }
+}
+
+/**
+ * 资源 CSV 图片尺寸持久缓存：键 = 相对路径，值 = (文件长度, 宽, 高)。
+ * 文件长度变化自动失效该条；缓存缺失/损坏只回退到 BitmapFactory 测头，不影响正确性。
+ */
+internal class ResourceImageSizeCache(private val gameRoot: File) {
+    private data class Entry(val length: Long, val width: Int, val height: Int)
+
+    private val entries = ConcurrentHashMap<String, Entry>()
+    private val lock = Any()
+    @Volatile
+    private var loaded = false
+    @Volatile
+    private var dirty = false
+    @Volatile
+    private var trusted = false
+    private val file: File get() = File(gameRoot, "update/resource-image-sizes.tsv")
+
+    /** 语料版本指纹：data-version.txt 内容 + data-digest.txt 的 mtime/长度；更新包/随包换版即变化。 */
+    private fun currentToken(): String {
+        return runCatching {
+            val ver = File(File(gameRoot, "update"), "data-version.txt").readText().trim()
+            val digest = File(File(gameRoot, "update"), "data-digest.txt")
+            "$ver:${digest.lastModified()}:${digest.length()}"
+        }.getOrDefault("unknown")
+    }
+
+    private fun ensureLoaded() {
+        if (loaded) return
+        synchronized(lock) {
+            if (loaded) return
+            val token = currentToken()
+            runCatching {
+                val f = file
+                if (f.isFile) {
+                    f.forEachLine { line ->
+                        if (line.isBlank()) return@forEachLine
+                        if (line.startsWith("#")) {
+                            trusted = line == "# eratw-resource-image-sizes v2 $token"
+                            return@forEachLine
+                        }
+                        val p = line.split('\t')
+                        if (p.size != 4) return@forEachLine
+                        val len = p[1].toLongOrNull() ?: return@forEachLine
+                        val w = p[2].toIntOrNull() ?: return@forEachLine
+                        val h = p[3].toIntOrNull() ?: return@forEachLine
+                        if (len >= 0 && w > 0 && h > 0) entries[p[0]] = Entry(len, w, h)
+                    }
+                }
+            }
+            // 旧口径缓存（v1/换版）本轮逐条校验长度后把头部重写为当前指纹，下次启动才可零 stat 直信。
+            if (!trusted && entries.isNotEmpty()) dirty = true
+            loaded = true
+        }
+    }
+
+    /** 语料指纹未变时直接信缓存（零 stat）：安装器 fast path 已校验过摘要内所有文件长度。 */
+    fun getTrusted(path: String): IntArray? {
+        ensureLoaded()
+        if (!trusted) return null
+        val e = entries[path] ?: return null
+        return intArrayOf(e.width, e.height)
+    }
+
+    fun get(path: String, length: Long): IntArray? {
+        ensureLoaded()
+        val e = entries[path] ?: return null
+        if (!trusted && e.length != length) return null
+        return intArrayOf(e.width, e.height)
+    }
+
+    fun put(path: String, length: Long, width: Int, height: Int) {
+        ensureLoaded()
+        entries[path] = Entry(length, width, height)
+        dirty = true
+    }
+
+    fun flush() {
+        synchronized(lock) {
+            if (!dirty) return
+            runCatching {
+                val f = file
+                f.parentFile?.mkdirs()
+                val tmp = File(f.parentFile, f.name + ".tmp")
+                val sb = StringBuilder(entries.size * 64)
+                sb.append("# eratw-resource-image-sizes v2 ").append(currentToken()).append('\n')
+                for ((path, e) in entries) {
+                    sb.append(path).append('\t').append(e.length).append('\t')
+                        .append(e.width).append('\t').append(e.height).append('\n')
+                }
+                tmp.writeText(sb.toString())
+                if (!tmp.renameTo(f)) {
+                    f.delete()
+                    if (!tmp.renameTo(f)) return@runCatching
+                }
+                dirty = false
+                trusted = true
+            }
+        }
+    }
+}
+
+/** 轻量图片头宽高读取：PNG / WebP（VP8、VP8L、VP8X）；不认识的格式返回 null 回退 BitmapFactory。 */
+internal object ImageHeaderSize {
+    private fun be32(b: ByteArray, o: Int): Int =
+        ((b[o].toInt() and 0xFF) shl 24) or ((b[o + 1].toInt() and 0xFF) shl 16) or
+            ((b[o + 2].toInt() and 0xFF) shl 8) or (b[o + 3].toInt() and 0xFF)
+
+    private fun le32(b: ByteArray, o: Int): Int =
+        (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8) or
+            ((b[o + 2].toInt() and 0xFF) shl 16) or ((b[o + 3].toInt() and 0xFF) shl 24)
+
+    private fun le16(b: ByteArray, o: Int): Int =
+        (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8)
+
+    private fun le24(b: ByteArray, o: Int): Int =
+        (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8) or
+            ((b[o + 2].toInt() and 0xFF) shl 16)
+
+    fun read(file: File): IntArray? {
+        val b = ByteArray(32)
+        val n = runCatching { FileInputStream(file).use { it.read(b) } }.getOrNull() ?: return null
+        if (n < 24) return null
+        // PNG: 8B signature + IHDR width/height big-endian at 16/20.
+        if ((b[0].toInt() and 0xFF) == 0x89 && b[1].toInt() == 0x50 && b[2].toInt() == 0x4E && b[3].toInt() == 0x47) {
+            val w = be32(b, 16)
+            val h = be32(b, 20)
+            if (w > 0 && h > 0) return intArrayOf(w, h)
+            return null
+        }
+        if (n < 30) return null
+        // WebP: RIFF....WEBP
+        if (b[0].toInt() == 'R'.code && b[1].toInt() == 'I'.code && b[2].toInt() == 'F'.code && b[3].toInt() == 'F'.code &&
+            b[8].toInt() == 'W'.code && b[9].toInt() == 'E'.code && b[10].toInt() == 'B'.code && b[11].toInt() == 'P'.code
+        ) {
+            val t = String(b, 12, 4, Charsets.US_ASCII)
+            if (t == "VP8X") {
+                val w = le24(b, 24) + 1
+                val h = le24(b, 27) + 1
+                return if (w > 0 && h > 0) intArrayOf(w, h) else null
+            }
+            if (t == "VP8L" && (b[20].toInt() and 0xFF) == 0x2F) {
+                val bits = le32(b, 21)
+                val w = (bits and 0x3FFF) + 1
+                val h = ((bits ushr 14) and 0x3FFF) + 1
+                return intArrayOf(w, h)
+            }
+            if (t == "VP8 " && (b[23].toInt() and 0xFF) == 0x9D && (b[24].toInt() and 0xFF) == 0x01 &&
+                (b[25].toInt() and 0xFF) == 0x2A
+            ) {
+                val w = le16(b, 26) and 0x3FFF
+                val h = le16(b, 28) and 0x3FFF
+                return if (w > 0 && h > 0) intArrayOf(w, h) else null
+            }
+        }
+        return null
     }
 }

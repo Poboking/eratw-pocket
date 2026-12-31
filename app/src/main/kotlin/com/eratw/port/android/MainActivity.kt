@@ -73,6 +73,7 @@ import com.kotera.port.render.view.ScreenRows
 import com.eratw.port.uicontract.ShellMacro
 import com.eratw.port.android.ui.EratwShellDialog
 import java.io.File
+import java.util.zip.ZipFile
 import kotlin.math.abs
 import kotlin.math.floor
 
@@ -3042,6 +3043,9 @@ class MainActivity : ComponentActivity() {
      * 落盘比它多不算异常，比它少 1% 以上才在屏上点出来。
      */
     private fun bundledInventory(assets: GameAssetTree): Inventory {
+        // 随包清单只需数「APK 里有哪些文件/多大」：直接读 APK zip 中央目录（几毫秒）比递归
+        // AssetManager.listDir/fileSize 数千次 JNI（重装后首次冷启实测约 28s）快三个数量级。
+        runCatching { bundledInventoryFromApkZip() }.getOrNull()?.let { return it }
         var entries = 0
         var bytes = 0L
         fun walk(dir: String) {
@@ -3060,6 +3064,27 @@ class MainActivity : ComponentActivity() {
         roots.add(LoadPipeline.ARTIFACT_DIR)
         roots.add(GameAssetInstaller.CONFIG_FILE)
         roots.forEach { walk(it) }
+        return Inventory(entries, bytes)
+    }
+
+    private fun bundledInventoryFromApkZip(): Inventory {
+        val roots = ArrayList(GameAssetInstaller.DATA_DIRS)
+        roots.add(LoadPipeline.ARTIFACT_DIR)
+        var entries = 0
+        var bytes = 0L
+        ZipFile(applicationInfo.sourceDir).use { zip ->
+            val enumeration = zip.entries()
+            while (enumeration.hasMoreElements()) {
+                val e = enumeration.nextElement()
+                if (e.isDirectory) continue
+                val name = e.name
+                val inScope = name == GameAssetInstaller.CONFIG_FILE ||
+                    roots.any { root -> name.startsWith("$root/") }
+                if (!inScope) continue
+                entries++
+                bytes += e.size.coerceAtLeast(0L)
+            }
+        }
         return Inventory(entries, bytes)
     }
 

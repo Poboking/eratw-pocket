@@ -376,6 +376,8 @@ internal object KernelSessionWire {
         val generation: Long,
         val groupId: Int,
         val colorRgb: Int?,
+        val textStart: Int = -1,
+        val textEnd: Int = -1,
     )
 
     data class DisplayImage(
@@ -536,9 +538,11 @@ internal object KernelSessionWire {
             val gen = r.i64()
             val gid = r.i32()
             val crgb = r.i32()
+            val textStart = r.i32()
+            val textEnd = r.i32()
             val value: Any = if (vk == BUTTON_VALUE_INT) iv else sv
             val color = if (crgb < 0) null else crgb
-            return DisplayButton(sc, ec, value, label, gen, gid, color)
+            return DisplayButton(sc, ec, value, label, gen, gid, color, textStart, textEnd)
         }
 
         private fun option(r: Reader): DisplayOption {

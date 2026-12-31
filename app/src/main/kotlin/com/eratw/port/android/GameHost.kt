@@ -2866,7 +2866,9 @@ class GameHost(
         val decoder = aux.slot<ImageDecoderHost>(IMAGE_DECODER_SLOT) { BitmapImageDecoder() }
         val spritePool = aux.slot<SpritePool>(SpriteBitmapSource.SLOT_SPRITE) { SpritePool() }
         val assetOverlay = EraA3AssetOverlay.AssetMap.EMPTY
-        val contents = ResourceContents.load(spritePool, ResourceCsvHost(gameRoot, decoder), assetOverlay)
+        val csvHost = ResourceCsvHost(gameRoot, decoder)
+        val contents = ResourceContents.load(spritePool, csvHost, assetOverlay)
+        csvHost.flushImageSizeCache()
         resourceCensusLine = ResourceContents.censusLine(contents)
         Log.i(TAG, "CSV 资源表：文件=${contents.fileCount} sprite=${contents.spriteCount} 动画=${contents.animeCount}")
         contents.warnings.forEach { Log.w(TAG, "CSV 资源：$it") }
@@ -2950,7 +2952,9 @@ class GameHost(
         // ASSET-OWN-1 L2：本表由会话装配点算一次（`sessionAssetOverlay`），这里**只取不重算** ——
         // 两个实例会让 VM 侧与绘制侧看到不同的胜者（同源判据）。
         val assetOverlay = session.assetOverlay ?: EraA3AssetOverlay.AssetMap.EMPTY
-        val contents = ResourceContents.load(spritePool, ResourceCsvHost(gameRoot, decoder), assetOverlay)
+        val csvHost = ResourceCsvHost(gameRoot, decoder)
+        val contents = ResourceContents.load(spritePool, csvHost, assetOverlay)
+        csvHost.flushImageSizeCache()
         resourceCensusLine = ResourceContents.censusLine(contents)
         Log.i(TAG, "CSV 资源表：文件=${contents.fileCount} sprite=${contents.spriteCount} 动画=${contents.animeCount}")
         contents.warnings.forEach { Log.w(TAG, "CSV 资源：$it") }

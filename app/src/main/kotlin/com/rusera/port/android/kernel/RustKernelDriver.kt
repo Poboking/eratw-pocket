@@ -220,7 +220,7 @@ internal class RustKernelDriver(
         appliedState = st.state
         appliedWaitKind = st.waitKind
         appliedWaitGen = st.waitGen
-        sink.applyExternalFrame(RustDisplayMapper.toDisplayLines(frame, env.fontWidth), frame.clientWidth)
+        sink.applyExternalFrame(RustDisplayMapper.toDisplayLines(frame, env.fontWidth), frame.clientWidth, frame.generation)
         return frame
     }
 
