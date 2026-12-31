@@ -3077,7 +3077,7 @@ class MainActivity : ComponentActivity() {
             while (enumeration.hasMoreElements()) {
                 val e = enumeration.nextElement()
                 if (e.isDirectory) continue
-                val name = e.name
+                val name = e.name.removePrefix("assets/")
                 val inScope = name == GameAssetInstaller.CONFIG_FILE ||
                     roots.any { root -> name.startsWith("$root/") }
                 if (!inScope) continue
@@ -3100,6 +3100,7 @@ class MainActivity : ComponentActivity() {
      * 兜底，本函数**不抛**（它跑在解包线程的第一步，抛出去等于首启直接失败）。
      */
     private fun bundleInventoryStamp(): String {
+        ApkAssetFingerprint.dataStamp(this)?.let { return it }
         val build = BuildConfig.eratwBuildStamp
         return runCatching {
             val updated = packageManager.getPackageInfo(packageName, 0).lastUpdateTime

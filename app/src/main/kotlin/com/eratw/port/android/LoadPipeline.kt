@@ -11,6 +11,8 @@ import com.eratw.port.platform.storage.GameAssetInstaller
 import com.eratw.port.platform.storage.GameStorage
 import com.kotera.port.render.canvas.CanvasConsoleView
 import java.io.File
+import java.security.MessageDigest
+import java.util.zip.ZipFile
 
 /**
  * 资源解包与产物定位（W3 自 GameHost 拆出）：首启解包、镜像数据包应用、数据版本闭环、
@@ -59,8 +61,15 @@ internal class LoadPipeline(
 
     fun installProgress(): GameAssetInstaller.Progress? = lastInstallProgress
 
-    /** 与 MainActivity 的随包清单缓存同一失效键：构建标识 + 本次安装 lastUpdateTime。 */
+    /**
+     * 随包资产指纹：只按 APK 里数据资产（DATA_DIRS + erbc.v1 + emuera.conf）的条目名/大小/CRC
+     * 求摘要，不含代码与安装 lastUpdateTime。
+     *
+     * 这样同一份资产的 APK 重新安装后，安装器 fast path 与随包清单缓存仍然有效；资产一旦
+     * 变化（即使长度相同）CRC 改变、指纹随之改变，仍会回退完整 plan 逐文件核对。
+     */
     private fun bundleInstallStamp(): String {
+        ApkAssetFingerprint.dataStamp(context)?.let { return it }
         val build = BuildConfig.eratwBuildStamp
         return runCatching {
             val updated = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
@@ -263,4 +272,61 @@ internal class LoadPipeline(
     }
 
     private fun bytesToMiB(bytes: Long): Long = if (bytes <= 0L) 0L else bytes / BYTES_PER_MIB
+}
+
+/**
+ * APK 内数据资产指纹（[LoadPipeline.bundleInstallStamp] 与随包清单缓存共用）：
+ * 只取 `DATA_DIRS + erbc.v1 + emuera.conf` 的 zip 条目名/未压缩大小/CRC32 做 SHA-256，
+ * 结果按 APK 路径+长度+mtime 缓存在 SharedPreferences，热启动零重算。
+ */
+internal object ApkAssetFingerprint {
+    private const val PREFS = "eratw_apk_asset_fingerprint"
+    private const val KEY_PATH = "apk"
+    private const val KEY_STAMP = "stamp"
+    private const val STAMP_HEX_BYTES = 12
+
+    fun dataStamp(context: Context): String? = runCatching {
+        val app = context.applicationContext ?: context
+        val apk = File(app.applicationInfo.sourceDir)
+        if (!apk.isFile) return@runCatching null
+        val key = "${apk.absolutePath}:${apk.length()}:${apk.lastModified()}"
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getString(KEY_PATH, null) == key) {
+            prefs.getString(KEY_STAMP, null)?.let { return@runCatching it }
+        }
+        val computed = compute(apk) ?: return@runCatching null
+        prefs.edit().putString(KEY_PATH, key).putString(KEY_STAMP, computed).apply()
+        computed
+    }.getOrNull()
+
+    private fun compute(apk: File): String? {
+        val roots = ArrayList(GameAssetInstaller.DATA_DIRS)
+        roots.add(LoadPipeline.ARTIFACT_DIR)
+        val rows = ArrayList<String>()
+        ZipFile(apk).use { zip ->
+            val enumeration = zip.entries()
+            while (enumeration.hasMoreElements()) {
+                val e = enumeration.nextElement()
+                if (e.isDirectory) continue
+                val name = e.name.removePrefix("assets/")
+                val inScope = name == GameAssetInstaller.CONFIG_FILE ||
+                    roots.any { root -> name.startsWith("$root/") }
+                if (!inScope) continue
+                rows.add("$name\t${e.size}\t${e.crc}\n")
+            }
+        }
+        if (rows.isEmpty()) return null
+        rows.sort()
+        val md = MessageDigest.getInstance("SHA-256")
+        for (row in rows) md.update(row.toByteArray(Charsets.UTF_8))
+        val digest = md.digest()
+        val hex = buildString(STAMP_HEX_BYTES * 2) {
+            for (i in 0 until STAMP_HEX_BYTES) {
+                val v = digest[i].toInt() and 0xFF
+                append("0123456789abcdef"[v ushr 4])
+                append("0123456789abcdef"[v and 0x0F])
+            }
+        }
+        return "v1:${rows.size}:$hex"
+    }
 }
