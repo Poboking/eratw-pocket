@@ -82,7 +82,7 @@ class UpdateDownloadL4WiringTest {
         assertTrue("downloadOnce 必须走 HttpsRedirects.follow（逐跳 https 闸）", once.contains("HttpsRedirects.follow("))
         assertTrue("downloadOnce 找不到终态响应码读数", once.contains("hop.status"))
         // 顺序判据落在唯一实现里：每一跳先过 https 闸再接连接；终态响应码读完后再核一次落点。
-        val redirects = runtimeCodeLines("com/eratw/port/platform/net/HttpsRedirects.kt")
+        val redirects = runtimeCodeLines("com/kotera/port/platform/net/HttpsRedirects.kt")
         val hopPolicy = redirects.indexOf("policy(current)?.let")
         val openAt = redirects.indexOf("open(URL(current))")
         assertTrue("逐跳闸必须先于发请求（否则中间明文跳已经带着头出去）", hopPolicy in 0 until openAt)

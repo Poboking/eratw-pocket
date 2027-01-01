@@ -44,13 +44,13 @@ class EraA3AssetMapTest {
     fun `坏侧车一律 fail-closed 空表不部分采信`() {
         val good = entry(ModDx3AssetMap.Kind.SPRITE, "A_1", "resources/a.png")
         val cases = listOf(
-            "ERATW-ASSETMAP/1\nkojo-abc12345\n0\n", // 合法空表基线（对照组）
+            "KOTERA-ASSETMAP/1\nkojo-abc12345\n0\n", // 合法空表基线（对照组）
             "WRONG-MAGIC\nkojo-abc12345\n1\nSPRITE\tA_1\tresources/a.png\n",
-            "ERATW-ASSETMAP/1\nkojo-abc12345\n2\nSPRITE\tA_1\tresources/a.png\n", // 条目数不符
-            "ERATW-ASSETMAP/1\nkojo-abc12345\n1\nSPRITE\t../evil\tresources/a.png\n", // 非法官方名
-            "ERATW-ASSETMAP/1\nkojo-abc12345\n1\nSPRITE\tA_1\t..\\evil\n", // 反斜杠非法
-            "ERATW-ASSETMAP/1\nkojo-abc12345\n2\nSPRITE\tA_1\ta.png\nSPRITE\tA_1\tb.png\n", // 重复声明
-            "ERATW-ASSETMAP/1\nkojo-abc12345\n1\nUNKNOWN\tA_1\ta.png\n", // 未知 kind
+            "KOTERA-ASSETMAP/1\nkojo-abc12345\n2\nSPRITE\tA_1\tresources/a.png\n", // 条目数不符
+            "KOTERA-ASSETMAP/1\nkojo-abc12345\n1\nSPRITE\t../evil\tresources/a.png\n", // 非法官方名
+            "KOTERA-ASSETMAP/1\nkojo-abc12345\n1\nSPRITE\tA_1\t..\\evil\n", // 反斜杠非法
+            "KOTERA-ASSETMAP/1\nkojo-abc12345\n2\nSPRITE\tA_1\ta.png\nSPRITE\tA_1\tb.png\n", // 重复声明
+            "KOTERA-ASSETMAP/1\nkojo-abc12345\n1\nUNKNOWN\tA_1\ta.png\n", // 未知 kind
         )
         assertEquals("对照组应采信空表", 0, ModDx3AssetMap.decode(cases[0]).entries.size)
         assertTrue("对照组必须 ok", ModDx3AssetMap.decode(cases[0]).ok)

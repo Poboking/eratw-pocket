@@ -103,7 +103,7 @@ class AsyncSavePipelineStructureTest {
 
         assertTrue("snapshot 必须在调用 requestSave 的线程（VM 模拟线程）上执行", snapshotThread === callerThread)
         assertTrue("io 写盘必须在另一个线程", ioThread !== callerThread)
-        assertTrue("io 线程名应为 eratw-io，实得 ${ioThread?.name}", ioThread?.name?.startsWith("eratw-io") == true)
+        assertTrue("io 线程名应为 kotera-io，实得 ${ioThread?.name}", ioThread?.name?.startsWith("kotera-io") == true)
         assertTrue(target.isFile)
     }
 

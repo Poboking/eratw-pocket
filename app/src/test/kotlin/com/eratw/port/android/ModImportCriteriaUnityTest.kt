@@ -180,7 +180,7 @@ class ModImportCriteriaUnityTest {
         const val WHITELIST_FILE = "mod-runtime/src/main/kotlin/com/eratw/port/android/ModImportMediaAssets.kt"
         const val CONFLICT_FILE = WHITELIST_FILE
         const val IDENTITY_FILE = "mod-runtime/src/main/kotlin/com/eratw/port/android/ModPackageIds.kt"
-        const val MODGEN_WHITELIST_FILE = "tools/modgen/src/main/kotlin/com/eratw/port/modgen/PackModResources.kt"
+        const val MODGEN_WHITELIST_FILE = "tools/modgen/src/main/kotlin/com/kotera/port/modgen/PackModResources.kt"
         const val PREVIEW_FILE = "app/src/main/kotlin/com/eratw/port/android/ModImportPreview.kt"
         const val CONTROLLER_FILE = "app/src/main/kotlin/com/eratw/port/android/ModImportController.kt"
         const val OUTCOMES_FILE = "app/src/main/kotlin/com/eratw/port/android/ModImportOutcomes.kt"

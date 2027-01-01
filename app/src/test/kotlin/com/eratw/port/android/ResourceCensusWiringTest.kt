@@ -47,8 +47,8 @@ class ResourceCensusWiringTest {
     fun `装载后把读数写进宿主取证槽且只写一处`() {
         val host = codeLines("GameHost.kt")
         assertEquals(
-            "装配点只许一处，多处赋值会让报告读到不同代的读数",
-            1,
+            "装配点只许每条主链一处（Rust 内核路径与 Kotlin 会话路径各一处），多处赋值会让报告读到不同代的读数",
+            2,
             host.countOccurrences("resourceCensusLine = ResourceContents.censusLine(contents)"),
         )
         assertTrue(

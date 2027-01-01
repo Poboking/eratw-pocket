@@ -391,7 +391,7 @@ class ModSaveStateIntegrityE2ETest {
             // InteractionPipeline.kt:181/:194）。夹具此前只挂 MAIN，读档后
             // `resumedContext` 永远是 null —— 那是**夹具相位过时**，不是续体丢了：
             // 同一次跑的日志面 `mod.rt2 restore ok chunks=1 packages=1 active=1`
-            // 与段内容 `[__eratw.durable-story.v1, __eratw.pkgHash, __eratw.pkgVersion]`
+            // 与段内容 `[__kotera.durable-story.v1, __kotera.pkgHash, __kotera.pkgVersion]`
             // 都证明续体已随档恢复。这里把捕获同时挂到 AFTER_MAIN 两段。
             context.interactions.registerHook(InteractionPhase.POST) {
                 resumedContext = it.interaction
@@ -434,7 +434,7 @@ class ModSaveStateIntegrityE2ETest {
         assertEquals("暂停点 = 第一次选择提交前：一个输入都没消费", 0, inputA.consumed)
         val savedCheckpoint = requireNotNull(sessionA.storage.apiFor(PA).get(DURABLE_STORY_KEY))
         assertTrue(
-            "暂停点必须已把续体落进保留键（ERATWDS1 魔数头）",
+            "暂停点必须已把续体落进保留键（KOTERADS1 魔数头）",
             savedCheckpoint.startsWith(DURABLE_CHECKPOINT_MAGIC_HEX),
         )
         saveSlot(storeOf(sessionA), root)
@@ -479,7 +479,7 @@ class ModSaveStateIntegrityE2ETest {
             inputSink = RecordingInput().apply { feed(0L, 0L) },
         )
         modA.run(contextOf(sessionA, PA))
-        assertEquals("", sessionA.storage.apiFor(PA).get("__eratw.durable-story.v1"))
+        assertEquals("", sessionA.storage.apiFor(PA).get("__kotera.durable-story.v1"))
         saveSlot(storeOf(sessionA), sourceRoot)
         sessionA.shutdown()
 
@@ -496,7 +496,7 @@ class ModSaveStateIntegrityE2ETest {
         slotOps(storeOf(sessionB), targetRoot).loadDataCrossDevice(SLOT_NO)
         sessionB.notifySaveLoaded()
         assertTrue(consoleB.lines.isEmpty())
-        assertEquals("", sessionB.storage.apiFor(PA).get("__eratw.durable-story.v1"))
+        assertEquals("", sessionB.storage.apiFor(PA).get("__kotera.durable-story.v1"))
         sessionB.shutdown()
     }
 
@@ -559,7 +559,7 @@ class ModSaveStateIntegrityE2ETest {
         )
         val sourceActor = requireNotNull(modA.createdActor)
         assertThrows(PauseForSave::class.java) { modA.run(contextOf(sessionA, PA)) }
-        sessionA.storage.putReservedKey(PA, "__eratw.durable-story.v1", "00")
+        sessionA.storage.putReservedKey(PA, "__kotera.durable-story.v1", "00")
         saveSlot(storeOf(sessionA), sourceRoot)
         sessionA.shutdown()
 
@@ -840,11 +840,11 @@ class ModSaveStateIntegrityE2ETest {
         assertNull("A 不得读到 B 的键（分段隔离）", ctxA2.storage.get("beta"))
         assertNull("B 不得读到 A 的键（分段隔离）", ctxB2.storage.get("alpha"))
         assertNull("删除的键读档后仍不存在（段内容随档一致）", ctxA2.storage.get("gone"))
-        // Wave 2G（20c4056e0）起每段另有宿主记账键 __eratw.pkgHash（防串档，读侧不隐藏：
+        // Wave 2G（20c4056e0）起每段另有宿主记账键 __kotera.pkgHash（防串档，读侧不隐藏：
         // 设计裁决「keys 报的键与 get 读得到的一一对应」，见 ModStorageStore.kt 的 BoundStorage
         // KDoc）。断「分段隔离」要看作者面，宿主记账键单独按前缀排除，断言不许因此放宽。
-        val authorKeysA = contextOf(sessionB, PA).storage.keys().filterNot { it.startsWith("__eratw.") }.toSet()
-        val authorKeysB = contextOf(sessionB, PB).storage.keys().filterNot { it.startsWith("__eratw.") }.toSet()
+        val authorKeysA = contextOf(sessionB, PA).storage.keys().filterNot { it.startsWith("__kotera.") }.toSet()
+        val authorKeysB = contextOf(sessionB, PB).storage.keys().filterNot { it.startsWith("__kotera.") }.toSet()
         assertEquals("A 的键集必须与存档前逐项一致（作者面）", setOf("alpha", "shared"), authorKeysA)
         assertEquals("B 的键集必须与存档前逐项一致（作者面）", setOf("beta", "shared"), authorKeysB)
         assertTrue("A 分段读档后活跃", sessionB.storage.isActive(PA))
@@ -1101,10 +1101,10 @@ class ModSaveStateIntegrityE2ETest {
         const val DRAW_BOUND: Int = 1000
 
         /** 剧情续体保留键（core `DURABLE_STORY_STORAGE_KEY` 同值；app 测试面拿不到 internal 常量）。 */
-        const val DURABLE_STORY_KEY: String = "__eratw.durable-story.v1"
+        const val DURABLE_STORY_KEY: String = "__kotera.durable-story.v1"
 
-        /** 续体十六进制编码头 = "ERATWDS1" 魔数的 ASCII 十六进制（钉暂停档形状用）。 */
-        const val DURABLE_CHECKPOINT_MAGIC_HEX: String = "4552415457445331"
+        /** 续体十六进制编码头 = "KOTERADS1" 魔数的 ASCII 十六进制（钉暂停档形状用）。 */
+        const val DURABLE_CHECKPOINT_MAGIC_HEX: String = "4b4f54455241445331"
 
         /** 原版 ERB 输入面合成函数名（PRINT → INPUT → WAIT）。 */
         const val ENGINE_INPUT_FUNC: String = "INP"

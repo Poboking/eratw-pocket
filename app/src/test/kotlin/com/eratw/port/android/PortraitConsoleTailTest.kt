@@ -149,7 +149,7 @@ class PortraitConsoleTailTest {
         )
         assertTrue(
             "consoleTail 必须委托 consoleTailOf，单测才和生产走同一份尾窗口径",
-            host.contains("consoleTailOf(session?.console, limit)"),
+            host.contains("consoleTailOf(kernel.consoleSink ?: session?.console, limit)"),
         )
         assertTrue(
             "debugSession 必须原样保留（DevTools / ModImport 还要完整会话）",

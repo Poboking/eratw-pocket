@@ -252,11 +252,11 @@ class ModPackageGcRiskMatrixTest {
             assertNotNull("删源 ≠ 卸载：完整包保留（删除意图只从显式卸载来）", after)
             assertPackageIntact(root, pkg)
             assertKeptTrace(pkg)
-            // 取证行仍落在存档取证面（[eratw][save]）：玩家删除当时零屏上提示。
+            // 取证行仍落在存档取证面（[kotera][save]）：玩家删除当时零屏上提示。
             assertTrue(
                 "保留取证行仍走存档取证通道",
                 SaveDiagnostics.snapshot().any {
-                    it.contains("MOD_PKG_GC") && it.startsWith("[eratw][save]")
+                    it.contains("MOD_PKG_GC") && it.startsWith("[kotera][save]")
                 },
             )
 

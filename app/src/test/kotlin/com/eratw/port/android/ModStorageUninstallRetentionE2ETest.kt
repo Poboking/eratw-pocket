@@ -258,7 +258,7 @@ class ModStorageUninstallRetentionE2ETest {
         val root = tempGameRoot()
         val live = attach(root, listOf(PA to SeedingMod(mapOf("gold" to "100", "note" to "keep"))))
         assertTrue("装配后包必须激活", live.session.storage.isActive(PA))
-        // Wave 2G（20c4056e0）起每段另有宿主记账键 __eratw.pkgHash（实现指纹、防串档，
+        // Wave 2G（20c4056e0）起每段另有宿主记账键 __kotera.pkgHash（实现指纹、防串档，
         // core-vm ModStorageFingerprint.kt:14）：sizeOf 报的是容器条目（含它），作者面
         // 读数走 authorKeysOf —— 两侧口径分开断，才既能盯住作者数据、又能盯住记账键还在。
         assertEquals("onLoad 写入必须落段（作者面）", 2, live.session.storage.authorKeysOf(PA)?.size)
@@ -428,9 +428,9 @@ class ModStorageUninstallRetentionE2ETest {
         val section = sectionOf(rt2After, PA, setOf(PA))!!
         assertEquals("段尾 dataVersion 必须更新为 declared=2", 2, section.dataVersion)
         assertEquals(
-            "旧键数量必须原样（作者面；段里另有宿主记账键 __eratw.pkgHash，不计入）",
+            "旧键数量必须原样（作者面；段里另有宿主记账键 __kotera.pkgHash，不计入）",
             2,
-            section.entries.count { (key, value) -> value != null && !key.startsWith("__eratw.") },
+            section.entries.count { (key, value) -> value != null && !key.startsWith("__kotera.") },
         )
         b.session.shutdown()
     }
