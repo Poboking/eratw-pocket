@@ -111,6 +111,7 @@ internal class KernelSessionController {
                 fontWidth = spec.fontWidth,
                 clockMs = clockMs,
                 onVmTick = onVmTick,
+                perfLog = { android.util.Log.i("RuseraPerf", it) },
             ),
         )
         var started = false

@@ -133,134 +133,222 @@ internal object RustDisplayMapper {
     }
 
     private fun mapSegments(dto: KernelSessionWire.DisplayLineDto, fontWidth: FontDisplayWidth): MappedSegments {
-        val plain = PlainText(dto)
-        val spans = locateButtonSpans(plain.fullText, dto.buttons)
-        val out = MappedSegments(ArrayList(), ArrayList())
-        var col = 0
-        var pos = 0
-        for (span in spans) {
-            val s = span[0]
-            val e = span[1]
-            if (s >= pos) {
-                col += plain.appendRange(pos, s, fontWidth, out.segments)
-                val (seg, btn) = buildButtonSegment(plain, s, dto.buttons[span[2]], col, fontWidth)
-                out.segments.add(seg)
-                out.buttons.add(btn)
-                col += fontWidth.cells(seg.text, seg.fontName).coerceAtLeast(1)
-                pos = e
+        val segs = dto.segments
+        val n = segs.size
+        val buttons = dto.buttons
+        // 无按钮快路径：不拼整行文本、不建逐字符索引、不测宽（列号只服务按钮）。
+        // 动画/地图每帧绝大多数行无按钮，这是每帧分配与 CPU 的最大来源。
+        if (buttons.isEmpty()) {
+            val out = ArrayList<Sink.Segment>(n)
+            for (i in 0 until n) {
+                val seg = segs[i]
+                if (seg.text.isEmpty()) continue
+                val rawKind = KIND_MAP.getOrElse(seg.kind) { Sink.Kind.TEXT }
+                out.add(
+                    Sink.Segment(
+                        text = seg.text,
+                        foreColor = seg.foreColor,
+                        styleMask = seg.styleMask,
+                        fontName = seg.fontName,
+                        kind = if (rawKind == Sink.Kind.BUTTON) Sink.Kind.TEXT else rawKind,
+                        htmlOption = seg.htmlOption,
+                    ),
+                )
             }
+            return MappedSegments(out, ArrayList(0))
         }
-        plain.appendRange(pos, plain.fullText.length, fontWidth, out.segments)
-        return out
-    }
 
-    private fun buildButtonSegment(
-        plain: PlainText,
-        charStart: Int,
-        b: KernelSessionWire.DisplayButton,
-        col: Int,
-        fontWidth: FontDisplayWidth,
-    ): Pair<Sink.Segment, Sink.Button> {
-        val styleSeg = plain.styleAt(charStart)
-        val seg = Sink.Segment(
-            text = b.label,
-            foreColor = b.colorRgb ?: styleSeg.foreColor,
-            styleMask = styleSeg.styleMask,
-            fontName = styleSeg.fontName,
-            kind = Sink.Kind.BUTTON,
-            htmlOption = false,
-        )
-        val width = fontWidth.cells(b.label, styleSeg.fontName).coerceAtLeast(1)
-        val btn = Sink.Button(
-            startCol = col,
-            endCol = col + width,
-            value = b.value,
-            origin = if (b.groupId < 0) OptionOrigin.EXPLICIT else OptionOrigin.HTML,
-            label = b.label,
-            generation = b.generation,
-            groupId = b.groupId,
-            colorRgb = b.colorRgb,
-        )
-        return seg to btn
-    }
+        // 有按钮：用段偏移表定位，避免逐 UTF-16 单元装箱索引与整段 substring。
+        val offsets = IntArray(n + 1)
+        var total = 0
+        for (i in 0 until n) {
+            offsets[i] = total
+            total += segs[i].text.length
+        }
+        offsets[n] = total
 
-    private fun locateButtonSpans(
-        fullText: String,
-        buttons: List<KernelSessionWire.DisplayButton>,
-    ): List<IntArray> {
-        val spans = ArrayList<IntArray>() // [charStart, charEndExclusive, buttonIndex]
+        val spanStart = IntArray(buttons.size)
+        val spanEnd = IntArray(buttons.size)
+        val spanBtn = IntArray(buttons.size)
+        var spanCount = 0
         var cursor = 0
+        var fullText: String? = null
         for ((index, b) in buttons.withIndex()) {
             val exactStart = b.textStart
             val exactEnd = b.textEnd
-            val found: Int
-            val end: Int
-            if (exactStart >= 0 && exactEnd > exactStart && exactEnd <= fullText.length) {
+            var found: Int
+            var end: Int
+            if (exactStart >= 0 && exactEnd > exactStart && exactEnd <= total) {
                 found = exactStart
                 end = exactEnd
             } else {
-                found = if (b.label.isEmpty()) -1 else fullText.indexOf(b.label, cursor)
+                val ft = fullText ?: buildFullText(segs, total).also { fullText = it }
+                found = if (b.label.isEmpty()) -1 else ft.indexOf(b.label, cursor)
                 end = if (found < 0) -1 else found + b.label.length
             }
-            val overlaps = end >= 0 && spans.any { found < it[1] && end > it[0] }
-            if (end >= 0 && !overlaps) {
-                spans.add(intArrayOf(found, end, index))
-                cursor = maxOf(cursor, end)
+            if (end >= 0) {
+                var overlaps = false
+                for (k in 0 until spanCount) {
+                    if (found < spanEnd[k] && end > spanStart[k]) {
+                        overlaps = true
+                        break
+                    }
+                }
+                if (!overlaps) {
+                    spanStart[spanCount] = found
+                    spanEnd[spanCount] = end
+                    spanBtn[spanCount] = index
+                    spanCount++
+                    cursor = maxOf(cursor, end)
+                }
             }
         }
-        spans.sortBy { it[0] }
-        return spans
+        // 按起点稳定排序（按钮条数很少，插入排序足够且零分配）。
+        for (i in 1 until spanCount) {
+            val s = spanStart[i]
+            val e = spanEnd[i]
+            val b = spanBtn[i]
+            var j = i - 1
+            while (j >= 0 && spanStart[j] > s) {
+                spanStart[j + 1] = spanStart[j]
+                spanEnd[j + 1] = spanEnd[j]
+                spanBtn[j + 1] = spanBtn[j]
+                j--
+            }
+            spanStart[j + 1] = s
+            spanEnd[j + 1] = e
+            spanBtn[j + 1] = b
+        }
+
+        val outSegments = ArrayList<Sink.Segment>(n + spanCount)
+        val outButtons = ArrayList<Sink.Button>(spanCount)
+        var col = 0
+        var pos = 0
+        for (s in 0 until spanCount) {
+            val start = spanStart[s]
+            val end = spanEnd[s]
+            if (start >= pos) {
+                col += appendRange(segs, offsets, pos, start, fontWidth, outSegments)
+                val b = buttons[spanBtn[s]]
+                val styleSeg = segAt(segs, offsets, start)
+                val seg = Sink.Segment(
+                    text = b.label,
+                    foreColor = b.colorRgb ?: styleSeg.foreColor,
+                    styleMask = styleSeg.styleMask,
+                    fontName = styleSeg.fontName,
+                    kind = Sink.Kind.BUTTON,
+                    htmlOption = false,
+                )
+                val width = fontWidth.cells(b.label, styleSeg.fontName).coerceAtLeast(1)
+                outSegments.add(seg)
+                outButtons.add(
+                    Sink.Button(
+                        startCol = col,
+                        endCol = col + width,
+                        value = b.value,
+                        origin = if (b.groupId < 0) OptionOrigin.EXPLICIT else OptionOrigin.HTML,
+                        label = b.label,
+                        generation = b.generation,
+                        groupId = b.groupId,
+                        colorRgb = b.colorRgb,
+                    ),
+                )
+                col += width
+                pos = end
+            }
+        }
+        appendRange(segs, offsets, pos, total, fontWidth, outSegments)
+        return MappedSegments(outSegments, outButtons)
     }
 
-    /** 行可见纯文本与每 UTF-16 单元对应的原段索引（供区间切分与按钮样式取样）。 */
-    private class PlainText(dto: KernelSessionWire.DisplayLineDto) {
-        private val sourceSegments = dto.segments
-        private val segIdxAt = ArrayList<Int>()
-        val fullText: String
+    private fun buildFullText(segs: List<KernelSessionWire.DisplaySegment>, total: Int): String {
+        val sb = StringBuilder(total)
+        for (seg in segs) sb.append(seg.text)
+        return sb.toString()
+    }
 
-        init {
-            val sb = StringBuilder()
-            dto.segments.forEachIndexed { idx, seg ->
-                sb.append(seg.text)
-                repeat(seg.text.length) { segIdxAt.add(idx) }
+    private fun segAt(
+        segs: List<KernelSessionWire.DisplaySegment>,
+        offsets: IntArray,
+        charIndex: Int,
+    ): KernelSessionWire.DisplaySegment {
+        var lo = 0
+        var hi = segs.size - 1
+        var best = 0
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            if (offsets[mid] <= charIndex) {
+                best = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
             }
-            fullText = sb.toString()
         }
+        while (best < segs.size - 1 && offsets[best + 1] <= charIndex) best++
+        return segs[best]
+    }
 
-        fun styleAt(charIndex: Int): KernelSessionWire.DisplaySegment = sourceSegments[segIdxAt[charIndex]]
-
-        fun appendRange(
-            start: Int,
-            endExclusive: Int,
-            fontWidth: FontDisplayWidth,
-            out: ArrayList<Sink.Segment>,
-        ): Int {
-            var col = 0
-            var i = start
-            while (i < endExclusive) {
-                val segIdx = segIdxAt[i]
-                var j = i + 1
-                while (j < endExclusive && segIdxAt[j] == segIdx) j++
-                val text = fullText.substring(i, j)
-                if (text.isNotEmpty()) {
-                    val seg = sourceSegments[segIdx]
-                    val rawKind = KIND_MAP.getOrElse(seg.kind) { Sink.Kind.TEXT }
-                    out.add(
-                        Sink.Segment(
-                            text = text,
-                            foreColor = seg.foreColor,
-                            styleMask = seg.styleMask,
-                            fontName = seg.fontName,
-                            kind = if (rawKind == Sink.Kind.BUTTON) Sink.Kind.TEXT else rawKind,
-                            htmlOption = seg.htmlOption,
-                        ),
-                    )
-                    col += fontWidth.cells(text, seg.fontName)
+    private fun appendRange(
+        segs: List<KernelSessionWire.DisplaySegment>,
+        offsets: IntArray,
+        start: Int,
+        endExclusive: Int,
+        fontWidth: FontDisplayWidth,
+        out: ArrayList<Sink.Segment>,
+    ): Int {
+        if (start >= endExclusive) return 0
+        val n = segs.size
+        var i = segAtIndex(segs.size, offsets, start)
+        var col = 0
+        while (i < n && offsets[i] < endExclusive) {
+            val segStart = offsets[i]
+            val segEnd = offsets[i + 1]
+            if (segEnd > start && segStart < endExclusive) {
+                val s = maxOf(start, segStart)
+                val e = minOf(endExclusive, segEnd)
+                if (e > s) {
+                    val src = segs[i]
+                    val text = if (s == segStart && e == segEnd) {
+                        src.text
+                    } else {
+                        src.text.substring(s - segStart, e - segStart)
+                    }
+                    if (text.isNotEmpty()) {
+                        val rawKind = KIND_MAP.getOrElse(src.kind) { Sink.Kind.TEXT }
+                        out.add(
+                            Sink.Segment(
+                                text = text,
+                                foreColor = src.foreColor,
+                                styleMask = src.styleMask,
+                                fontName = src.fontName,
+                                kind = if (rawKind == Sink.Kind.BUTTON) Sink.Kind.TEXT else rawKind,
+                                htmlOption = src.htmlOption,
+                            ),
+                        )
+                        col += fontWidth.cells(text, src.fontName)
+                    }
                 }
-                i = j
             }
-            return col
+            i++
         }
+        return col
+    }
+
+    private fun segAtIndex(n: Int, offsets: IntArray, charIndex: Int): Int {
+        var lo = 0
+        var hi = n - 1
+        var best = 0
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            if (offsets[mid] <= charIndex) {
+                best = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
+        while (best < n - 1 && offsets[best + 1] <= charIndex) best++
+        return best
     }
 
     /**
