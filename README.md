@@ -89,6 +89,22 @@ git submodule update --init --recursive
 ./gradlew :app:assembleDebug -PeratwSkipAssets
 ```
 
+也可以使用统一出包工具（自动预检 Rust 原生库与 erbc 新鲜度、构建并体检 APK、可选归档/发布/安装）：
+
+```bash
+python3 devtools/pack_pocket.py --skip-assets
+python3 devtools/pack_pocket.py --emulator --allow-incomplete --build-erbc
+```
+
+重建随包 Rusera 原生库（需要同级 Rusera 源码与 Android NDK）：
+
+```bash
+python3 devtools/build_rust_kernel.py --check
+python3 devtools/build_rust_kernel.py --crates kernel --abis arm64-v8a,armeabi-v7a,x86_64
+```
+
+详细参数与工作流见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
 GitHub 的 “Download ZIP” 不包含子模块内容，直接构建会报找不到引擎源码，请使用上面的克隆方式。
 
 欢迎通过 [Issue](https://github.com/Poboking/eratw-pocket/issues) 反馈问题，也欢迎提交 [Pull Request](https://github.com/Poboking/eratw-pocket/pulls) 参与改进。如果反馈游戏行为与原版不一致的问题，建议同时提供 PC 版（Emuera）的对照表现，以便更快定位问题。开发约定、构建测试与协助规范见 [CONTRIBUTING.md](CONTRIBUTING.md)；安全问题按 [SECURITY.md](SECURITY.md) 私下报告。

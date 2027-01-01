@@ -574,6 +574,8 @@ abstract class StageGameAssetsTask : DefaultTask() {
                     var bytes = 0L
                     var noExt = 0
                     src.walkTopDown().filter { it.isFile }.forEach { f ->
+                        val rel = f.toRelativeString(src).replace('\\', '/')
+                        if (isHiddenAssetRel(rel)) return@forEach
                         count++
                         bytes += f.length()
                         if (!f.name.contains('.')) noExt++
@@ -590,6 +592,7 @@ abstract class StageGameAssetsTask : DefaultTask() {
                 }
                 src.walkTopDown().filter { it.isFile }.forEach { f ->
                     val rel = f.toRelativeString(src).replace('\\', '/')
+                    if (isHiddenAssetRel(rel)) return@forEach
                     val patched = gameRootPatches["$name/$rel"]
                     if (patched != null) stagedPatchTargets += "$name/$rel"
                     items += StageItem(f, File(outRoot, "$name/$rel"), rel, name, patched, !f.name.contains('.'))
@@ -649,6 +652,7 @@ abstract class StageGameAssetsTask : DefaultTask() {
                         .filter { it.isFile && it.name.endsWith(".ERD", ignoreCase = true) }
                         .forEach { f ->
                             val rel = f.toRelativeString(src).replace('\\', '/')
+                            if (isHiddenAssetRel(rel)) return@forEach
                             erdRels += rel
                             val dst = File(outRoot, "ERB/$rel")
                             if (dst.isFile && sameFile(dst, f)) {
@@ -680,6 +684,7 @@ abstract class StageGameAssetsTask : DefaultTask() {
                 var count = 0
                 var bytes = 0L
                 ktx2SourceDir.walkTopDown().filter { it.isFile }.forEach { f ->
+                    if (isHiddenAssetRel(f.toRelativeString(ktx2SourceDir).replace('\\', '/'))) return@forEach
                     count++
                     bytes += f.length()
                 }
@@ -877,9 +882,9 @@ abstract class StageGameAssetsTask : DefaultTask() {
         // 双根形态（-PeratwFatApk）下大块资产在 bigRoot，两个根都要过闸与计数。
         val bigRootFile = bigRoot.orNull?.asFile
         val files = buildList {
-            addAll(outRoot.walkTopDown().filter { it.isFile }.toList())
+            addAll(collectPackagedFiles(outRoot))
             if (bigRootFile != null && bigRootFile.isDirectory) {
-                addAll(bigRootFile.walkTopDown().filter { it.isFile }.toList())
+                addAll(collectPackagedFiles(bigRootFile))
             }
         }
         files.filter { it.length() > cap }.forEach {
@@ -1244,6 +1249,20 @@ internal fun sameFile(a: File, b: File): Boolean = try {
  * 「出包期会不会往里写」，会写就加进本表。
  */
 internal val OVERLAY_DATA_DIRS: Set<String> = setOf("plugins", "CSV")
+
+/**
+ * Android 资产打包会忽略路径中任何以 `.` 开头的段（如语料夹带的 `.gitignore` / `.gitattributes` /
+ * `.DS_Store`）。staging 计数、落盘与 package.report 必须与 aapt2 同判据，否则「报告比实包多
+ * N 条 / 多 497 B」会让 inspect_apk 判 staging 与打包漂移（2027-01-02 真语料实测）。
+ */
+internal fun isHiddenAssetRel(rel: String): Boolean = rel.split('/').any { it.startsWith(".") }
+
+/** 按打包口径收集随包文件（排除 aapt2 会忽略的隐藏路径）。 */
+internal fun collectPackagedFiles(root: File): List<File> = root.walkTopDown()
+    .filter {
+        it.isFile && !isHiddenAssetRel(it.toRelativeString(root).replace('\\', '/'))
+    }
+    .toList()
 
 /** KTX2 侧车在 staging / APK `assets/` 下的目录名；与 `GameImageFiles.KTX2_DIR` 同口径。 */
 internal const val KTX2_ASSET_DIR = "ktx2"

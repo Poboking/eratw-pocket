@@ -30,6 +30,42 @@ git submodule update --init --recursive
 ./gradlew :app:assembleDebug -PeratwSkipAssets
 ```
 
+### 出包工具链（分仓版）
+
+`devtools/pack_pocket.py` 是当前仓库的统一出包入口，串起工具链定位、Rust 原生库预检、erbc 新鲜度闸、Gradle 构建、APK 体检、归档/发布与 adb 安装：
+
+```bash
+# 无资源小包（开发 / CI 快速验证）
+python3 devtools/pack_pocket.py --skip-assets
+
+# 模拟器调试包：x86_64 + 独立包名；缺 erbc 或 erbc 不新鲜时自动重编
+python3 devtools/pack_pocket.py --emulator --allow-incomplete --build-erbc
+
+# 真机双 ABI 完整调试包（严格完整包另需 --ktx2-dir 与 --seed-qol-db）
+python3 devtools/pack_pocket.py --mode debug --erbc-dir erbc-out \
+    --ktx2-dir build/ktx2-out --seed-qol-db build/seeddb/qol_data.db
+
+# 归档 / 发布玩家友好命名 / 安装到设备
+python3 devtools/pack_pocket.py --emulator --allow-incomplete --archive \
+    --publish-dir /path/to/share --install --launch
+
+# 只体检已有 APK
+python3 devtools/pack_pocket.py --verify-only --apk app/build/outputs/apk/debug/app-debug.apk
+```
+
+- 环境变量：`JAVA_HOME`（JDK 17+）、`ANDROID_HOME`、`GRADLE_USER_HOME`、`ERATW_GAMEDIR`（游戏根，含 `ERB/`）；也可用命令行 `--java-home` / `--android-home` / `--gradle-user-home` / `--game-root` 覆盖。
+- 随仓 Rust 原生库位于 `app/src/main/jniLibs/<abi>/`。校验或重建（Rusera 源码默认取同级 `../Rusera`，NDK 取 SDK 下最新版）：
+
+```bash
+python3 devtools/build_rust_kernel.py --check
+python3 devtools/build_rust_kernel.py --crates kernel --abis arm64-v8a,armeabi-v7a,x86_64
+```
+
+- `pack_pocket.py --archive` 归档到 `build/release-artifacts/`；`--publish-dir` 复制为 `【安卓直装】<游戏名> v<版本号>.apk` 并生成 `.sha256.txt`（debug 默认带日期后缀）。
+- `devtools/pack_release.py` 是从旧 monorepo 迁入的历史脚本，不作为当前分仓结构的出包入口。
+- 语料补丁闸（`Kotera/devtools/rust_manifest_freshness.py`）与 staging 同判据：补丁目标缺席、上游已带修后版、命中 `skip-sha256` 或续套点之前已修时，staging 不写留痕，闸会结合 `corpus-patches-applied.txt` 将其列为 no-op 豁免（261220 语料中的 CB-010/020/021/022/042/050/051 即此情形）；删留痕仍照旧判红。
+- staging 的计数与落盘会跳过以 `.` 开头的隐藏路径（aapt2 不打包 `.gitignore`/`.gitattributes` 等），并按 ABI 数计算 APK 体积余量，避免 `package.report` 与实际 APK 条目/字节漂移。
+
 GitHub 网页「Download ZIP」不含子模块内容，不能直接用来编译。
 
 ## 定向测试与静态检查

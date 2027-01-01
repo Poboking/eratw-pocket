@@ -37,6 +37,7 @@ jobs:
         run: |
           python3 devtools/test_shell_profile.py
           python3 devtools/test_game_versions.py
+          python3 devtools/test_pack_pocket.py
 
   badge-script:
     runs-on: ubuntu-latest

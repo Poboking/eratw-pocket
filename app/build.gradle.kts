@@ -17,7 +17,9 @@ plugins {
 }
 
 // 目标 ABI 白名单：默认只留真机在用的两个 32/64 位 ARM 变体；
-// -PeratwAbi=x86_64 之类的值覆盖它（逗号分隔）。当前无 jniLibs，故不影响现有产物。
+// -PeratwAbi=x86_64 之类的值覆盖它（逗号分隔）。app/src/main/jniLibs 已随仓提供
+// librusera_kernel_ffi / librusera_host_ffi / librusera_wgpu 三件套（见 devtools/build_rust_kernel.py），
+// Kotera 子模块的 liberatw_* 由下方 Sync 任务合入；AGP 会按本表裁掉未请求的 ABI。
 val abiList: List<String> = (providers.gradleProperty("eratwAbi").orNull ?: "arm64-v8a,armeabi-v7a")
     .split(',')
     .map { it.trim() }
@@ -93,11 +95,14 @@ val abiList: List<String> = (providers.gradleProperty("eratwAbi").orNull ?: "arm
 // ===========================================================================
 
 /**
- * APK 里除随包字节之外的固定开销余量（dex + resources.arsc + 签名 + 目录项 + 自带字体）。
- * 实测 5,245,013 B（2026-10-21，718,297,161 − 713,052,148）；给 24 MiB，
- * 够 release 开 minify 与将来加 `.so` 时用。
+ * APK 里除随包字节之外的固定开销余量（dex + resources.arsc + 签名 + 目录项 + 自带字体 + 原生库）。
+ * 实测 5,245,013 B（2026-10-21，718,297,161 − 713,052,148）时还没有 Rust 三件套原生库；
+ * 2027-01-02 分仓 pocket 完整 x86_64 debug 包实测净开销 51,005,130 B（约 48.6 MiB：
+ * 54 MiB `.so` + 21.6 MiB dex + 15 MiB 字体 − 约 40 MiB 随包资产压缩节省）。
+ * 按 ABI 数计费：底噪 48 MiB（dex/字体/资源/签名/目录）+ 每 ABI 48 MiB（Rust 三库与平台 .so），
+ * 单 ABI 96 MiB / 默认双 ABI 144 MiB / 三 ABI fat 192 MiB；仍能挡住误把 staging 打重一倍之类的回归。
  */
-val apkOverheadAllowance = 24L * 1024L * 1024L
+val apkOverheadAllowance = (48L + 48L * abiList.size.coerceAtLeast(1)) * 1024L * 1024L
 
 /** 缺省构建里没有这些产物；显式传了 `-PeratwGameRoot` / `-PeratwErbcDir` 就必须存在（那是用户意图）。 */
 fun requireDir(label: String, path: String): File {
@@ -248,6 +253,9 @@ val bundledErbcDir: File? = when {
     // erbcc 自己的 `--out` 帮助文案写的是 `tools/erbcc/erbc-out/`（Main.kt:60）—— 两处都试，
     // 免得「明明编了却没随包」这种问题要靠人肉猜路径。
     else -> listOf(
+        // 分仓出包工具的规范落点：<repo>/erbc-out/erbc.v1（devtools/pack_pocket.py --build-erbc 写这里）
+        File(rootProject.projectDir, "erbc-out/erbc.v1"),
+        File(projectDir, "../erbc-out/erbc.v1"),
         File(engineHome, "tools/erbcc/build/erbc-out/erbc.v1"),
         File(engineHome, "tools/erbcc/erbc-out/erbc.v1"),
         File(projectDir, "../tools/erbcc/build/erbc-out/erbc.v1"),

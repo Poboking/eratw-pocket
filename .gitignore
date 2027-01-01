@@ -40,3 +40,7 @@ out/
 
 # 临时构建日志（本仓调试产物，不入库）
 .tmp-*.log
+
+# eratw-pocket 出包工具链的本地派生目录（devtools/pack_pocket.py / build_rust_kernel.py）
+corpus-staging/
+erbc-out/
