@@ -1,5 +1,8 @@
 package com.eratw.port.android
 
+import com.kotera.port.core.host.MemoryBudget
+import com.kotera.port.core.host.MemoryTier
+
 /**
  * 运行轨迹的死因判读与可导出诊断文本（「玩着玩着没了、什么报告都没有」的那一类）。
  *
@@ -20,8 +23,12 @@ package com.eratw.port.android
  * - **Java 堆贴顶**：任一行 `used / max ≥ 85%`（512 MiB 机型约 435 MiB）。门槛取 85% 而不是
  *   100%：ART 的 OOM 是「分配这一下失败」，死前最后一行往往还没写满；日志里 free 只剩几百
  *   KB 的那几次，轨迹末行停在 90% 附近。门槛再高就会把最典型的死法漏掉。
- * - **native 高**：峰值 `native ≥ 150 MiB`。位图与画布在 Java 堆外，这项高而 Java 堆不高
- *   ⇒ 内存被图形缓冲吃掉，收 Java 堆没有用。
+ * - **native 高**：峰值 `native` 达到本机的 **native 自认上限**（[nativeHighThresholdMiB]）：
+ *   工作表缓存额 + native 像素住所额（`MemoryBudget` 的约定 ——「两档相加就是我们对进程 native
+ *   预算的自认上限」）。保守档 192 + 堆÷2、放开档 384 + 堆÷2（上限 384），512 MiB 堆分别是
+ *   448 / 640 MiB。位图与画布在 Java 堆外，这项高而 Java 堆不高 ⇒ 内存被图形缓冲吃掉，收 Java
+ *   堆没有用。旧版固定 150 MiB 写在放开档之前：放开档的工作表缓存本身就是 384 MiB 基线，
+ *   150 MiB 会把设计容量冤成「偏高」。
  * - **trim 回收**：`freed=` 只数 Java 堆那坨 `IntArray` 像素，native 侧位图 / 视图缓存的
  *   交还记在同行的 `bitmap=` / `view=` 箭头里（埋点早就在写，见 `NativeTrimPlan.readoutLine`）。
  *   判读必须并读两者，否则「freed=0 但 native 交还 26 MiB」会被冤成「一无所获」。
@@ -95,8 +102,30 @@ internal object RunDiagnostics {
     /** Java 堆「贴顶」门槛（已用 / 上限，百分比）；理由见文件头。 */
     const val HEAP_CEILING_PERCENT = 85L
 
-    /** native「偏高」门槛（MiB）；理由见文件头。 */
+    /** native「偏高」回退门槛（MiB）：堆上限不可知时使用；堆上限可知时按 [nativeHighThresholdMiB] 算。 */
     const val NATIVE_HIGH_MIB = 150L
+
+    private const val MIB = 1024L * 1024L
+
+    /**
+     * 本机 native「偏高」门槛（MiB）= native 自认上限：工作表缓存额 + native 像素住所额。
+     *
+     * 两档额度的单一供给在 `MemoryBudget.capsFor`；这里只取两个常数按同一判式相加，
+     * 不另造数值。放开档看 [MemoryTier.isGenerous]（`sdkInt` 显式传入只为单测能钉住档位边界，
+     * 生产调用走默认的宿主性质读数）。堆上限不可知（`<= 0`）时退回 [NATIVE_HIGH_MIB]。
+     */
+    fun nativeHighThresholdMiB(heapMaxMiB: Long, sdkInt: Int = MemoryTier.sdkInt()): Long {
+        if (heapMaxMiB <= 0L) return NATIVE_HIGH_MIB
+        val heapMax = heapMaxMiB * MIB
+        val nativeCacheBytes = if (MemoryTier.isGenerous(sdkInt, heapMax)) {
+            MemoryBudget.NATIVE_CACHE_GENEROUS_BYTES
+        } else {
+            MemoryBudget.NATIVE_CACHE_CONSERVATIVE_BYTES
+        }
+        val nativePixelsBytes = (heapMax / MemoryBudget.NATIVE_PIXEL_CAP_DIVISOR)
+            .coerceAtMost(MemoryBudget.NATIVE_PIXEL_CAP_CEILING)
+        return ((nativeCacheBytes + nativePixelsBytes) / MIB).coerceAtLeast(NATIVE_HIGH_MIB)
+    }
 
     /** [RunTrail.formatLine] 的逆；阶段名允许为空。 */
     private val TRAIL_LINE =
@@ -159,10 +188,10 @@ internal object RunDiagnostics {
      * 而系统内存那一桶说的正是「不是我们的堆」—— 它必须**先于**排除法判出来，否则 11 份
      * 系统压力死又会掉回「映射或信号」那个什么也说明不了的名字里。
      */
-    fun classify(summary: TrailSummary): DeathMode = when {
+    fun classify(summary: TrailSummary, sdkInt: Int = MemoryTier.sdkInt()): DeathMode = when {
         summary.samples.isEmpty() -> DeathMode.NO_DATA
         summary.peakUsedPercent >= HEAP_CEILING_PERCENT -> DeathMode.JAVA_HEAP
-        summary.peakNativeMiB >= NATIVE_HIGH_MIB -> DeathMode.NATIVE
+        summary.peakNativeMiB >= nativeHighThresholdMiB(summary.peakMaxMiB, sdkInt) -> DeathMode.NATIVE
         isSystemLowMemory(summary) -> DeathMode.SYSTEM_LOW_MEM
         else -> DeathMode.NEITHER
     }
@@ -193,12 +222,12 @@ internal object RunDiagnostics {
         DeathMode.NO_DATA -> "没有轨迹"
     }
 
-    fun modeExplanation(mode: DeathMode): String = when (mode) {
+    fun modeExplanation(mode: DeathMode, nativeHighMiB: Long = NATIVE_HIGH_MIB): String = when (mode) {
         DeathMode.JAVA_HEAP ->
             "峰值已到堆上限的 $HEAP_CEILING_PERCENT% 以上 ⇒ 是 Java 堆不够（图形常驻 + 变量池 + 脚本对象），先降常驻占用。"
         DeathMode.NATIVE ->
-            "Java 堆没有贴顶，但 native 峰值达到 $NATIVE_HIGH_MIB MiB 以上 ⇒ 内存花在位图 / 画布这类堆外驻留，" +
-                "先降堆外常驻占用；系统内存是否也告急另见上面那行读数。"
+            "Java 堆没有贴顶，但 native 峰值达到本机 native 自认上限 $nativeHighMiB MiB 以上（工作表缓存 + native 像素住所额）" +
+                " ⇒ 内存花在位图 / 画布这类堆外驻留，先降堆外常驻占用；系统内存是否也告急另见上面那行读数。"
         DeathMode.SYSTEM_LOW_MEM ->
             "Java 堆与 native 都不高，而死前系统可用内存跌破了本机低内存线 ⇒ 是 lmkd / OEM 按**整机**内存收掉了进程，" +
                 "不是我们的堆不够。修法在「别的应用占了多少」，或在被收掉前把本进程的可重建缓存再收一轮。"
@@ -299,7 +328,7 @@ internal object RunDiagnostics {
         lines += "导出这一趟状态：${liveStateVerdict(foreground)}"
         lines += "本趟资源水位判读：${modeTitle(mode)}（仅内存水位分类，不是死因判词）"
         lines += "读数：${headline(summary)}"
-        lines += modeExplanation(mode)
+        lines += modeExplanation(mode, nativeHighThresholdMiB(summary.peakMaxMiB))
         val previousRun = previous?.takeIf { !it.isEmpty }
         if (previousRun != null) {
             lines += "注意：上面描述的是**导出这一趟**（导出时仍在运行的进程）；上一轮见下面 " +
