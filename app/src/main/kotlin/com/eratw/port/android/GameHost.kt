@@ -1068,6 +1068,7 @@ class GameHost(
      * 只能以懒提供者 `{ sceneImageFiles }` 注入；provider 实际取图发生在绘制期，届时已就绪，
      * 复用同一份资源名索引（不另建第二套 walk 索引 / 预热线程）。
      */
+    @Volatile
     private var sceneImageFiles: GameImageFiles? = null
 
     private fun installAsyncDispatcher(fresh: GameSession) {
@@ -1287,6 +1288,8 @@ class GameHost(
     fun artifactDir(): File = loadPipeline.artifactDir()
 
     fun installProgress(): GameAssetInstaller.Progress? = loadPipeline.installProgress()
+
+    fun installWasFastPath(): Boolean = loadPipeline.installWasFastPath()
 
 
 /**
@@ -2758,7 +2761,8 @@ class GameHost(
         trace: LoadTrace,
         screen: ConsoleScreen,
     ): Boolean {
-        var gfx: GraphicsWiring? = null
+        val gfxRef = java.util.concurrent.atomic.AtomicReference<GraphicsWiring?>(null)
+        val gfxReady = java.util.concurrent.CountDownLatch(1)
         val run = kernel.start(
             spec = KernelStartSpec(
                 programFile = programFile,
@@ -2773,15 +2777,39 @@ class GameHost(
             clockMs = { SystemClock.uptimeMillis() },
             onVmTick = { heartbeat?.markVm(SystemClock.uptimeMillis(), "rust-vm") },
             onBootstrapped = {
-                gfx = runCatching { installRustGraphics(gameRoot) }.onFailure {
-                    Log.w(TAG, "Rust 路径图形帧源装配失败（按纯文本继续）: ${it.message}")
-                }.getOrNull()
+                // Rust 内核装载与 Kotlin CSV 图形资源表互不依赖：放到独立线程并行装配，
+                // 首帧就绪前再汇合，避免 CSV 解析串行挡在 Rust 装载之前。
+                val installer = Thread({
+                    try {
+                        val installed = runCatching { installRustGraphics(gameRoot) }.onFailure {
+                            Log.w(TAG, "Rust 路径图形帧源装配失败（按纯文本继续）: ${it.message}")
+                        }.getOrNull()
+                        gfxRef.set(installed)
+                    } finally {
+                        gfxReady.countDown()
+                    }
+                }, "eratw-rust-gfx")
+                installer.isDaemon = true
+                if (runCatching { installer.start() }.isFailure) {
+                    gfxReady.countDown()
+                }
             },
             onReady = { sink, elapsedMs ->
+                val waitBegan = System.nanoTime()
+                try {
+                    gfxReady.await()
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+                val waitedMs = (System.nanoTime() - waitBegan) / 1_000_000L
+                val gfx = gfxRef.get()
                 trace.mark("ready")
                 graphicsWiring = gfx
                 bootTrace = trace
-                Log.i(TAG, "Rusera 内核主链接管成功：至首帧耗时=${elapsedMs}ms")
+                Log.i(
+                    TAG,
+                    "Rusera 内核主链接管成功：至首帧耗时=${elapsedMs + waitedMs}ms（Rust=${elapsedMs}ms，等待图形=${waitedMs}ms）",
+                )
                 view.post {
                     if (!closed) {
                         attachRustConsoleFeed(sink, gfx, screen)

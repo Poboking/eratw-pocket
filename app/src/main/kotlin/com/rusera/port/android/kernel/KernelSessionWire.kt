@@ -179,9 +179,20 @@ internal object KernelSessionWire {
             require(units >= 0 && units.toLong() * UTF16_BYTES <= remaining) {
                 "bad text units=$units remaining=$remaining"
             }
-            val s = String(buf, pos, units * UTF16_BYTES, Charsets.UTF_16LE)
-            pos += units * UTF16_BYTES
-            return s
+            if (units == 0) return ""
+            // 直接按 UTF-16LE 拷贝 code unit 构造 String：避开 CharsetDecoder/ICU 的逐串
+            // 解码开销（display 回复里每行/每段/每个按钮都会走这里，实测占显示刷新大头）。
+            val chars = CharArray(units)
+            var p = pos
+            var i = 0
+            while (i < units) {
+                chars[i] = (((buf[p].toInt() and BYTE_MASK) or
+                    ((buf[p + 1].toInt() and BYTE_MASK) shl SHIFT_8))).toChar()
+                p += UTF16_BYTES
+                i++
+            }
+            pos = p
+            return String(chars)
         }
 
         /** 带标签的长度取片：长度非法按 wire 格式失败（供事件段复用同一判式）。 */

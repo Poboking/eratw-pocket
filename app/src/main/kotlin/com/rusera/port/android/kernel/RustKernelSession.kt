@@ -134,8 +134,11 @@ internal class RustKernelSession(private val transport: RustKernelTransport) {
         return KernelSessionWire.decodeSessionState(env.reply)
     }
 
-    fun tick(nowMs: Long): KernelSessionWire.SessionState {
-        val env = invoker.invoke(KernelSessionWire.encodeSessionTick(nowMs), KernelSessionWire.REPLY_SESSION_STATE)
+    fun tick(nowMs: Long, maxInstructions: Long = 0L): KernelSessionWire.SessionState {
+        val env = invoker.invoke(
+            KernelSessionWire.encodeSessionTick(nowMs, maxInstructions),
+            KernelSessionWire.REPLY_SESSION_STATE,
+        )
         return KernelSessionWire.decodeSessionState(env.reply)
     }
 

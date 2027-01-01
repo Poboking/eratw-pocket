@@ -47,6 +47,12 @@ internal class LoadPipeline(
     /** 首启解包单次判定（null = 未跑过）。 */
     private var assetsReady: Boolean? = null
 
+    /** 本轮解包是否走快速校验路径（摘要+长度+内容全部核对通过，未做整树 walkTree）。 */
+    @Volatile
+    private var lastInstallFastPath: Boolean = false
+
+    fun installWasFastPath(): Boolean = lastInstallFastPath
+
     @Volatile
     internal var inflightMeta: ParallelTask<BootMetadata>? = null
 
@@ -98,7 +104,7 @@ internal class LoadPipeline(
             // 数据包应用段的真实可达中间态，单信 marker 会把新版语料打回 APK 内旧版。
             val markerVersion = UpdateManager.installedDataVersion(gameRoot)
             val digestVersion =
-                runCatching { GameAssetInstaller.readDataDigest(gameRoot)?.version ?: 0L }.getOrDefault(0L)
+                runCatching { GameAssetInstaller.readFastDigestVersion(gameRoot) ?: 0L }.getOrDefault(0L)
             val diskDataVersion = UpdatePolicy.effectiveDiskDataVersion(markerVersion, digestVersion)
             if (UpdatePolicy.unpackSuppressedByNewerDiskData(diskDataVersion, dataVersionCode)) {
                 Log.i(
@@ -107,6 +113,7 @@ internal class LoadPipeline(
                         "装载相位进入让位档（整轮解包照跑，已在位文件不覆盖）",
                 )
             }
+            val perfInstallStart = System.nanoTime()
             val report = GameAssetInstaller(
                 storage.assetTree(),
                 gameRoot,
@@ -128,6 +135,8 @@ internal class LoadPipeline(
                 }
             }
             lastInstallProgress = null
+            lastInstallFastPath = report.fastPath
+            println("StartupPerf installCall=${(System.nanoTime()-perfInstallStart)/1_000_000}ms fastPath=${report.fastPath}")
             Log.i(
                 TAG,
                 "首启解包完成：写入 ${report.copiedFiles} 个文件 ${bytesToMiB(report.copiedBytes)} MiB，" +
@@ -145,14 +154,15 @@ internal class LoadPipeline(
             }
             report.warnings.forEach { Log.w(TAG, "资产所有权：$it") }
 
-            val recordedDigest = runCatching { GameAssetInstaller.readDataDigest(gameRoot) }.getOrNull()
-            if (report.recordProblem == null && recordedDigest?.version == dataVersionCode) {
+            val recordedDigestVersion =
+                runCatching { GameAssetInstaller.readFastDigestVersion(gameRoot) }.getOrNull()
+            if (report.recordProblem == null && recordedDigestVersion == dataVersionCode) {
                 UpdateManager.rememberInstalledDataVersion(gameRoot, dataVersionCode)
                 Log.i(TAG, "数据版本标记已闭环：update/data-version.txt = $dataVersionCode（与文件级摘要同版）")
             } else {
                 Log.i(
                     TAG,
-                    "数据版本标记不前推：本次要求=$dataVersionCode，摘要版本=${recordedDigest?.version ?: "无"}，" +
+                    "数据版本标记不前推：本次要求=$dataVersionCode，摘要版本=${recordedDigestVersion ?: "无"}，" +
                         "摘要问题=${report.recordProblem ?: "无"}（盘上数据按原标记处理）",
                 )
             }
@@ -247,7 +257,7 @@ internal class LoadPipeline(
         internal fun unpackSuppressed(gameRoot: File, bundledVersionCode: Long): Boolean {
             val markerVersion = UpdateManager.installedDataVersion(gameRoot)
             val digestVersion =
-                runCatching { GameAssetInstaller.readDataDigest(gameRoot)?.version ?: 0L }.getOrDefault(0L)
+                runCatching { GameAssetInstaller.readFastDigestVersion(gameRoot) ?: 0L }.getOrDefault(0L)
             val diskDataVersion = UpdatePolicy.effectiveDiskDataVersion(markerVersion, digestVersion)
             val newerThanBundled = UpdatePolicy.unpackSuppressedByNewerDiskData(diskDataVersion, bundledVersionCode)
             val artifactsPresent = artifactsOnDiskIn(gameRoot)

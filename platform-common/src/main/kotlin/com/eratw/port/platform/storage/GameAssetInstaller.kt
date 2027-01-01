@@ -2,8 +2,12 @@ package com.eratw.port.platform.storage
 
 import com.kotera.port.core.update.UpdatePolicy
 import com.eratw.port.platform.config.ConfigFileStore
+import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
@@ -17,6 +21,8 @@ import java.nio.channels.OverlappingFileLockException
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 首启解包失败（文案可读、直接进宿主失败屏，见 `GameHost.ensureAssetsInstalled`）。
@@ -602,7 +608,10 @@ class GameAssetInstaller(
         val deltaDeletions = deltaDeletionsOrNull()
         if (deltaDeletions != null) requireDeltaArtifactPair()
         var fastPath = false
+        val perfPlanStart = System.nanoTime()
         val steps = fastStepsOrNull()?.also { fastPath = true } ?: plan()
+        println("StartupPerf installPlan=${(System.nanoTime()-perfPlanStart)/1_000_000}ms fast=$fastPath steps=${steps.size}")
+        val perfPostStart = System.nanoTime()
         val pending = steps.filter { it.needed }
         val total = pending.sumOf { it.sources.size }
         var copiedFiles = 0
@@ -685,6 +694,7 @@ class GameAssetInstaller(
             isDelta = deltaDeletions != null,
         )
         if (!fastPath && recordProblem == null) writeFastMarkerIfEligible()
+        println("StartupPerf installPost=${(System.nanoTime()-perfPostStart)/1_000_000}ms")
         val warnings = ArrayList<String>()
         ownership.problem?.let { warnings += "玩家资产清单不可用，本轮按旧口径全量自愈：$it" }
         warnings += deletions.warnings
@@ -702,31 +712,118 @@ class GameAssetInstaller(
         )
     }
 
+    private data class FastContentCacheEntry(val bytes: Long, val mtime: Long)
+
+    private class FastContentCache(
+        val stamp: String,
+        val digestVersion: Long,
+        val includeBadFrames: Boolean,
+        val entries: Map<String, FastContentCacheEntry>,
+    )
+
+    private fun fastContentFile(): File =
+        File(File(gameRoot, UPDATE_DIR), FAST_CONTENT_FILE)
+
+    private fun readFastContentCache(marker: FastMarker, digestVersion: Long): Map<String, FastContentCacheEntry>? =
+        runCatching {
+            val file = fastContentFile()
+            if (!file.isFile) return@runCatching null
+            val text = file.readText(StandardCharsets.UTF_8)
+            var lineStart = 0
+            var nl = text.indexOf('\n', lineStart)
+            if (nl < 0) return@runCatching null
+            val header = text.substring(lineStart, nl)
+            val cols = header.split('\t')
+            if (cols.size != 5 || cols[0] != FAST_CONTENT_FORMAT) return@runCatching null
+            if (cols[1] != marker.stamp) return@runCatching null
+            val dv = cols[2].toLongOrNull() ?: return@runCatching null
+            if (dv != digestVersion) return@runCatching null
+            val bad = cols[3].toBooleanStrictOrNull() ?: return@runCatching null
+            if (bad != includeBadFrames) return@runCatching null
+            val count = cols[4].toIntOrNull() ?: return@runCatching null
+            if (count < 0) return@runCatching null
+            val out = HashMap<String, FastContentCacheEntry>(count * 2)
+            lineStart = nl + 1
+            var parsed = 0
+            while (lineStart < text.length) {
+                nl = text.indexOf('\n', lineStart)
+                if (nl < 0) break
+                if (nl == lineStart) break
+                val line = text.substring(lineStart, nl)
+                lineStart = nl + 1
+                val t1 = line.indexOf('\t')
+                if (t1 <= 0) return@runCatching null
+                val t2 = line.indexOf('\t', t1 + 1)
+                if (t2 <= t1 + 1) return@runCatching null
+                val rel = line.substring(0, t1)
+                val bytes = parseNonNegativeLong(line, t1 + 1, t2) ?: return@runCatching null
+                val mtime = parseSignedLong(line, t2 + 1, line.length) ?: return@runCatching null
+                out[rel] = FastContentCacheEntry(bytes, mtime)
+                parsed++
+            }
+            if (parsed != count) return@runCatching null
+            out
+        }.getOrNull()
+
+    private fun writeFastContentCache(
+        stamp: String,
+        digestVersion: Long,
+        entries: Map<String, FastContentCacheEntry>,
+    ) {
+        runCatching {
+            val file = fastContentFile()
+            ensureDir(file.parentFile)
+            val sb = StringBuilder(entries.size * 64 + 64)
+            sb.append(FAST_CONTENT_FORMAT).append('\t').append(stamp).append('\t')
+                .append(digestVersion).append('\t').append(includeBadFrames).append('\t')
+                .append(entries.size).append('\n')
+            for (rel in entries.keys.sorted()) {
+                val e = entries[rel] ?: continue
+                sb.append(rel).append('\t').append(e.bytes).append('\t').append(e.mtime).append('\n')
+            }
+            val tmp = File(file.parentFile, file.name + TMP_SUFFIX)
+            FileOutputStream(tmp).use { it.write(sb.toString().toByteArray(StandardCharsets.UTF_8)) }
+            if (!tmp.renameTo(file)) {
+                file.delete()
+                if (!tmp.renameTo(file)) tmp.delete()
+            }
+        }
+    }
+
     /** 快速路径：摘要 + 当前 APK 标识全部吻合时跳过整棵资产树 walkTree；任一不适配返回 null 回退完整 plan。 */
     private fun fastStepsOrNull(): List<Step>? {
+        val perfT0 = System.nanoTime()
         if (forceReplace || bundleStamp == null || recordDataVersion < 0L) return null
         val marker = readFastMarker() ?: return null
         if (marker.stamp != bundleStamp || marker.recordVersion != recordDataVersion ||
             marker.includeBadFrames != includeBadFrames
         ) return null
-        val digest = readDataDigest(gameRoot) ?: return null
+        val digest = readFastDigestIndex(gameRoot) ?: return null
+        val perfDigest = System.nanoTime()
         if (digest.version != marker.digestVersion || digest.version < recordDataVersion || digest.entries.isEmpty()) {
             return null
         }
-        for ((rel, entry) in digest.entries) {
-            val target = File(gameRoot, rel)
-            if (!target.isFile || target.length() != entry.bytes) return null
+        val checkContent = !defersToNewerDisk
+        val contentCache = if (checkContent) readFastContentCache(marker, digest.version) else null
+        val freshContent = ConcurrentHashMap<String, FastContentCacheEntry>()
+        if (contentCache != null) freshContent.putAll(contentCache)
+        val contentDirty = AtomicBoolean(false)
+        val verifyOk = verifyFastEntries(
+            digest.entries,
+            checkContent = checkContent,
+            contentCache = contentCache,
+            freshContent = freshContent,
+            contentDirty = contentDirty,
+        )
+        if (!verifyOk) return null
+        if (checkContent && contentDirty.get() && marker.stamp == bundleStamp) {
+            writeFastContentCache(
+                stamp = bundleStamp!!,
+                digestVersion = digest.version,
+                entries = freshContent,
+            )
         }
-        // 与完整 plan 同口径：CSV/plugins 每轮做内容对账（语料等长换代的唯一保护）。
-        if (!defersToNewerDisk) {
-            for (rel in digest.entries.keys) {
-                if (!CONTENT_CHECK_DIRS.any { rel == it || rel.startsWith("$it/") }) continue
-                val target = File(gameRoot, rel)
-                val apkBytes = runCatching { assets.openFile(rel)?.use { it.readBytes() } }.getOrNull() ?: return null
-                val diskBytes = runCatching { target.readBytes() }.getOrNull() ?: return null
-                if (!diskBytes.contentEquals(apkBytes)) return null
-            }
-        }
+        val perfContent = System.nanoTime()
         val steps = ArrayList<Step>()
         val configTarget = File(gameRoot, CONFIG_FILE)
         if (!configTarget.isFile) {
@@ -741,7 +838,167 @@ class GameAssetInstaller(
         }
         planBuiltinRt2Manifests(steps)
         ownedKeptFiles = applyOwnership(steps)
+        println(
+            "StartupPerf fastSteps digest=${(perfDigest-perfT0)/1_000_000}ms " +
+                "verify=${(perfContent-perfDigest)/1_000_000}ms " +
+                "tail=${(System.nanoTime()-perfContent)/1_000_000}ms",
+        )
         return steps
+    }
+
+    private fun isContentCheckPath(rel: String): Boolean {
+        for (dir in CONTENT_CHECK_DIRS) {
+            if (rel == dir) return true
+            if (rel.length > dir.length && rel.startsWith(dir) && rel[dir.length] == '/') return true
+        }
+        return false
+    }
+
+    /**
+     * 快速路径逐条核对摘要内文件：长度全量 + 内容文件（CSV/plugins）字节对账。
+     * 长度按全量条目均匀分 4 份并行；内容校验单独按内容条目列表均匀分 4 份并行（旧实现
+     * 按摘要原序切块，269 个 CSV 全挤在 worker0 上、其余 3 个线程空转）。
+     * 内容对账结果（长度+文件 mtime）落 `update/install-fast-content.txt` 侧车，后续启动
+     * 只 stat mtime 即跳过重读 APK/CSV 字节；文件修改、换包或摘要版本变化自动失效重验。
+     */
+    private fun verifyFastEntries(
+        items: List<FastDigestEntry>,
+        checkContent: Boolean,
+        contentCache: Map<String, FastContentCacheEntry>?,
+        freshContent: ConcurrentHashMap<String, FastContentCacheEntry>,
+        contentDirty: AtomicBoolean,
+    ): Boolean {
+        val count = items.size
+        val procs = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+        val workers = minOf(12, maxOf(4, procs * 2), count.coerceAtLeast(1))
+        if (workers <= 1 || count < 64) {
+            if (!verifySizeChunk(items, 0, count)) return false
+            if (!checkContent) return true
+            val contentItems = collectContentItems(items)
+            return verifyContentChunk(
+                contentItems, 0, contentItems.size,
+                contentCache, freshContent, contentDirty,
+            )
+        }
+        if (!runParallelVerify(workers, "sizes", count) { worker, from, to ->
+                verifySizeChunk(items, from, to)
+            }
+        ) return false
+        if (!checkContent) return true
+        val contentItems = collectContentItems(items)
+        if (contentItems.isEmpty()) return true
+        return runParallelVerify(workers, "content", contentItems.size) { worker, from, to ->
+            verifyContentChunk(
+                contentItems, from, to,
+                contentCache, freshContent, contentDirty,
+            )
+        }
+    }
+
+    private fun collectContentItems(
+        items: List<FastDigestEntry>,
+    ): List<FastDigestEntry> {
+        val out = ArrayList<FastDigestEntry>()
+        for (item in items) {
+            if (isContentCheckPath(item.rel)) out += item
+        }
+        return out
+    }
+
+    private fun runParallelVerify(
+        workers: Int,
+        phase: String,
+        count: Int,
+        body: (worker: Int, from: Int, to: Int) -> Boolean,
+    ): Boolean {
+        val failed = AtomicBoolean(false)
+        val failure = java.util.concurrent.atomic.AtomicReference<Throwable?>()
+        val latch = java.util.concurrent.CountDownLatch(workers)
+        val chunk = (count + workers - 1) / workers
+        for (worker in 0 until workers) {
+            val from = worker * chunk
+            val to = minOf(count, from + chunk)
+            val thread = Thread({
+                try {
+                    val startedAt = System.nanoTime()
+                    val ok = failed.get() || from >= to || body(worker, from, to)
+                    if (!ok) failed.set(true)
+                    if (phase == "sizes" || phase == "content") {
+                        println(
+                            "StartupPerf verify-$phase-$worker range=$from..$to " +
+                                "ms=${(System.nanoTime() - startedAt) / 1_000_000}ms",
+                        )
+                    }
+                } catch (t: Throwable) {
+                    failure.compareAndSet(null, t)
+                    failed.set(true)
+                } finally {
+                    latch.countDown()
+                }
+            }, "eratw-fast-verify-$phase-$worker")
+            thread.isDaemon = true
+            thread.start()
+        }
+        try {
+            latch.await()
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return false
+        }
+        failure.get()?.let { throw it }
+        return !failed.get()
+    }
+
+    private fun verifySizeChunk(
+        items: List<FastDigestEntry>,
+        from: Int,
+        to: Int,
+    ): Boolean {
+        for (index in from until to) {
+            val item = items[index]
+            val target = File(gameRoot, item.rel)
+            if (!target.isFile || target.length() != item.bytes) return false
+        }
+        return true
+    }
+
+    private fun verifyContentChunk(
+        items: List<FastDigestEntry>,
+        from: Int,
+        to: Int,
+        contentCache: Map<String, FastContentCacheEntry>?,
+        freshContent: ConcurrentHashMap<String, FastContentCacheEntry>,
+        contentDirty: AtomicBoolean,
+    ): Boolean {
+        for (index in from until to) {
+            val item = items[index]
+            val rel = item.rel
+            val expectedBytes = item.bytes
+            val cached = contentCache?.get(rel)
+            if (cached != null && cached.bytes == expectedBytes) {
+                if (cached.mtime == -1L) continue
+                val cachedTarget = File(gameRoot, rel)
+                if (cachedTarget.isFile && cachedTarget.length() == expectedBytes &&
+                    cachedTarget.lastModified() == cached.mtime
+                ) continue
+            }
+            // APK 里没有的条目（更新包/运行期生成或修改的文件，如 plugins 下的本地库与
+            // 扩展资料）不在随包对账范围：完整 plan 按「读不到 APK 字节交回长度判据」
+            // 跳过；这里必须同样 continue，否则摘要里只要有一条外部文件，快速路径就
+            // 每轮必退化为整棵 APK 资产树 walkTree（冷启十几秒的直接根因）。
+            val apkBytes = runCatching { assets.openFile(rel)?.use { it.readBytes() } }.getOrNull()
+            if (apkBytes == null) {
+                freshContent[rel] = FastContentCacheEntry(expectedBytes, -1L)
+                contentDirty.set(true)
+                continue
+            }
+            val target = File(gameRoot, rel)
+            val diskBytes = runCatching { target.readBytes() }.getOrNull() ?: return false
+            if (!diskBytes.contentEquals(apkBytes)) return false
+            freshContent[rel] = FastContentCacheEntry(expectedBytes, target.lastModified())
+            contentDirty.set(true)
+        }
+        return true
     }
 
     private fun fastMarkerFile(): File = File(File(gameRoot, UPDATE_DIR), FAST_MARKER_FILE)
@@ -760,7 +1017,7 @@ class GameAssetInstaller(
     private fun writeFastMarkerIfEligible() {
         val stamp = bundleStamp ?: return
         if (forceReplace || recordDataVersion < 0L) return
-        val digest = readDataDigest(gameRoot) ?: return
+        val digest = readFastDigestIndex(gameRoot) ?: return
         if (digest.entries.isEmpty() || digest.version < recordDataVersion) return
         runCatching {
             val file = fastMarkerFile()
@@ -1063,6 +1320,7 @@ class GameAssetInstaller(
      * 而「顺手回收空父目录」要再判一遍「这目录是不是别人还有用」，赔进去的复杂度不值。
      */
     private fun applyDeltaDeletions(paths: List<String>?): DeletionOutcome {
+        if (paths.isNullOrEmpty()) return DeletionOutcome(0, 0, emptyList(), emptyList())
         val rootPath = canonicalRootPath()
         val digest = readDataDigest(gameRoot)
         val owned = ownership.entries
@@ -1202,9 +1460,9 @@ class GameAssetInstaller(
         isDelta: Boolean,
     ): String? {
         if (recordDataVersion < 0L) return null
+        if (written.isEmpty() && deletedPaths.isEmpty()) return null
         val previous = readDataDigest(gameRoot)
         if (isDelta && previous == null) return null
-        if (written.isEmpty() && deletedPaths.isEmpty()) return null
         val merged = LinkedHashMap<String, DataDigestEntry>()
         previous?.let { merged.putAll(it.entries) }
         merged.putAll(written)
@@ -1251,6 +1509,17 @@ class GameAssetInstaller(
             if (!tmp.renameTo(file)) {
                 file.delete()
                 if (!tmp.renameTo(file)) throw AssetInstallException("无法落盘 ${file.absolutePath}")
+            }
+            writeFastDigestIndex(gameRoot, version, entries, file.length(), file.lastModified())
+            synchronized(fastDigestCacheLock) {
+                fastDigestCachePath = null
+                fastDigestCacheValue = null
+            }
+            synchronized(digestCacheLock) {
+                digestCachePath = file.absolutePath
+                digestCacheBytes = file.length()
+                digestCacheMtime = file.lastModified()
+                digestCacheValue = DataDigest(version, entries)
             }
         } catch (e: Throwable) {
             tmp.delete()
@@ -1474,7 +1743,7 @@ class GameAssetInstaller(
      */
     private fun compressedPairStale(): Boolean {
         if (recordDataVersion < 0L) return false
-        val diskVersion = readDataDigest(gameRoot)?.version
+        val diskVersion = readFastDigestVersion(gameRoot)
         if (diskVersion != null && diskVersion > recordDataVersion) return false
         val apkSha = declaredProgramSha() ?: return false
         val diskSha = diskDeclaredProgramSha() ?: return true
@@ -2388,8 +2657,23 @@ class GameAssetInstaller(
          * = 空输出；2026-11-03 补上 ERB 复测仍空输出），所以按段判既不挡任何合法删除，又能挡住「表里写 `CSV/sav/x.txt` 这类
          * 名字撞车的条目」。宁可用一条更严的规则，也不要在删除面上赌「这个二级目录大概不是存档」。
          */
-        internal fun deletionIsProtected(relPath: String): Boolean =
-            relPath.split('/').any { it in NEVER_DELETE_SEGMENTS }
+        internal fun deletionIsProtected(relPath: String): Boolean {
+            var start = 0
+            val n = relPath.length
+            while (start <= n) {
+                val slash = relPath.indexOf('/', start)
+                val end = if (slash < 0) n else slash
+                val len = end - start
+                for (protected in NEVER_DELETE_SEGMENTS) {
+                    if (protected.length == len && relPath.regionMatches(start, protected, 0, len)) {
+                        return true
+                    }
+                }
+                if (slash < 0) break
+                start = slash + 1
+            }
+            return false
+        }
 
         /**
          * 删除目标必须落在**解包器自己会落盘的范围**之内：[ARTIFACT_DIR] 或 [DATA_DIRS] 之一打头。
@@ -2400,8 +2684,15 @@ class GameAssetInstaller(
          * 玩家的中文字体没了」这种事故。范围外的一律计受阻、不执行、不抛。
          */
         internal fun deletionWithinAssetUniverse(relPath: String): Boolean {
-            val head = relPath.substringBefore('/')
-            return head == ARTIFACT_DIR || DATA_DIRS.contains(head)
+            val slash = relPath.indexOf('/')
+            val headLen = if (slash < 0) relPath.length else slash
+            if (headLen == ARTIFACT_DIR.length && relPath.regionMatches(0, ARTIFACT_DIR, 0, headLen)) {
+                return true
+            }
+            for (dir in DATA_DIRS) {
+                if (dir.length == headLen && relPath.regionMatches(0, dir, 0, headLen)) return true
+            }
+            return false
         }
 
         /**
@@ -2451,6 +2742,10 @@ class GameAssetInstaller(
         const val FAST_MARKER_FILE = "install-fast.txt"
         private const val FAST_MARKER_FORMAT = "eratw-install-fast-v1"
 
+        /** 快速路径内容对账侧车（文件长度+mtime 缓存，在 [UPDATE_DIR] 下）。 */
+        const val FAST_CONTENT_FILE = "install-fast-content.txt"
+        private const val FAST_CONTENT_FORMAT = "eratw-fast-content-v1"
+
         /** 摘要文件第 1 行的魔数（格式号另起一列，见 [encodeDataDigest]）。 */
         const val DIGEST_MAGIC = "eratw-data-digest"
 
@@ -2473,17 +2768,192 @@ class GameAssetInstaller(
          * 摘要会让体检报「盘上就是第 N 版」，而差量恰恰是在这句话之上才敢只下几 MB。
          * 判 null 的代价是「这次改走全量（≈680 MiB）」，永远比「缝出一份自洽却不对的语料」便宜。
          */
+        private val digestCacheLock = Any()
+        private var digestCachePath: String? = null
+        private var digestCacheBytes = -1L
+        private var digestCacheMtime = -1L
+        private var digestCacheValue: DataDigest? = null
+
         fun readDataDigest(gameRoot: File): DataDigest? = try {
             val file = dataDigestFile(gameRoot)
-            if (!file.isFile || file.length() > DIGEST_MAX_BYTES) {
+            val length = file.length()
+            val mtime = file.lastModified()
+            if (!file.isFile || length > DIGEST_MAX_BYTES) {
                 null
             } else {
-                parseDataDigest(file.readText(StandardCharsets.UTF_8))
+                val path = file.absolutePath
+                val cached = synchronized(digestCacheLock) {
+                    if (digestCachePath == path && digestCacheBytes == length &&
+                        digestCacheMtime == mtime
+                    ) {
+                        digestCacheValue
+                    } else {
+                        null
+                    }
+                }
+                if (cached != null) {
+                    cached
+                } else {
+                    val parseStartedAt = System.nanoTime()
+                    val parsed = parseDataDigest(file.readText(StandardCharsets.UTF_8))
+                    println("StartupPerf digestParse=${(System.nanoTime() - parseStartedAt) / 1_000_000}ms")
+                    if (parsed != null) {
+                        writeFastDigestIndex(gameRoot, parsed.version, parsed.entries, length, mtime)
+                    }
+                    synchronized(digestCacheLock) {
+                        digestCachePath = path
+                        digestCacheBytes = length
+                        digestCacheMtime = mtime
+                        digestCacheValue = parsed
+                    }
+                    parsed
+                }
             }
         } catch (_: Throwable) {
             // 读不出/超上限/权限问题：一律按「没记过」处理，见 readDataDigest 的 KDoc。
             null
         }
+
+        class FastDigestEntry(val rel: String, val bytes: Long)
+
+        class FastDigestIndex(val version: Long, val entries: List<FastDigestEntry>)
+
+        private const val FAST_DIGEST_FILE = "data-digest-fast.bin"
+        private const val FAST_DIGEST_MAGIC = 0x45524644 // "ERFD"
+        private const val FAST_DIGEST_FORMAT = 1
+        private const val FAST_DIGEST_PREFIX = 64
+
+        private val fastDigestCacheLock = Any()
+        private var fastDigestCachePath: String? = null
+        private var fastDigestCacheLength = -1L
+        private var fastDigestCacheMtime = -1L
+        private var fastDigestCacheValue: FastDigestIndex? = null
+
+        private fun readDigestPrefix(file: File): ByteArray? = runCatching {
+            val length = minOf(file.length(), FAST_DIGEST_PREFIX.toLong()).toInt()
+            if (length <= 0) return@runCatching ByteArray(0)
+            val out = ByteArray(length)
+            FileInputStream(file).use { ins ->
+                var off = 0
+                while (off < length) {
+                    val n = ins.read(out, off, length - off)
+                    if (n <= 0) break
+                    off += n
+                }
+                if (off != length) return@runCatching null
+            }
+            out
+        }.getOrNull()
+
+        private fun writeFastDigestIndex(
+            gameRoot: File,
+            version: Long,
+            entries: Map<String, DataDigestEntry>,
+            sourceLength: Long,
+            sourceMtime: Long,
+        ) {
+            runCatching {
+                val digestFile = dataDigestFile(gameRoot)
+                val prefix = readDigestPrefix(digestFile) ?: return@runCatching
+                val target = File(digestFile.parentFile, FAST_DIGEST_FILE)
+                target.parentFile?.let { dir ->
+                    if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) return@runCatching
+                }
+                val tmp = File(target.parentFile, target.name + TMP_SUFFIX)
+                DataOutputStream(FileOutputStream(tmp).buffered(64 * 1024)).use { out ->
+                    out.writeInt(FAST_DIGEST_MAGIC)
+                    out.writeInt(FAST_DIGEST_FORMAT)
+                    out.writeLong(sourceLength)
+                    out.writeLong(sourceMtime)
+                    out.writeInt(prefix.size)
+                    out.write(prefix)
+                    out.writeLong(version)
+                    out.writeInt(entries.size)
+                    for (rel in entries.keys) {
+                        val e = entries[rel] ?: continue
+                        out.writeUTF(rel)
+                        out.writeLong(e.bytes)
+                    }
+                }
+                if (!tmp.renameTo(target)) {
+                    target.delete()
+                    if (!tmp.renameTo(target)) tmp.delete()
+                }
+            }
+        }
+
+        /**
+         * 冷启快速摘要索引：只含 version + (路径,字节数)，不解析/不校验 64 位 SHA 文本。
+         * 二进制侧车由严格解析 [parseDataDigest] 或 [writeDataDigestAtomic] 成功时写出，
+         * 读侧校验源摘要文件长度/mtime/头部前缀，任何不符回退严格解析并重建侧车。
+         */
+        fun readFastDigestIndex(gameRoot: File): FastDigestIndex? {
+            try {
+                val digestFile = dataDigestFile(gameRoot)
+                val length = digestFile.length()
+                val mtime = digestFile.lastModified()
+                if (!digestFile.isFile || length > DIGEST_MAX_BYTES) return null
+                val path = digestFile.absolutePath
+                synchronized(fastDigestCacheLock) {
+                    if (fastDigestCachePath == path && fastDigestCacheLength == length &&
+                        fastDigestCacheMtime == mtime && fastDigestCacheValue != null
+                    ) {
+                        return fastDigestCacheValue
+                    }
+                }
+                val bin = File(digestFile.parentFile, FAST_DIGEST_FILE)
+                val fromBin = if (bin.isFile) readFastDigestBin(bin, digestFile, length, mtime) else null
+                val index = fromBin ?: run {
+                    val strict = readDataDigest(gameRoot) ?: return null
+                    val list = ArrayList<FastDigestEntry>(strict.entries.size)
+                    for ((rel, value) in strict.entries) {
+                        list += FastDigestEntry(rel, value.bytes)
+                    }
+                    FastDigestIndex(strict.version, list)
+                }
+                synchronized(fastDigestCacheLock) {
+                    fastDigestCachePath = path
+                    fastDigestCacheLength = length
+                    fastDigestCacheMtime = mtime
+                    fastDigestCacheValue = index
+                }
+                return index
+            } catch (_: Throwable) {
+                return null
+            }
+        }
+
+        private fun readFastDigestBin(
+            bin: File,
+            digestFile: File,
+            sourceLength: Long,
+            sourceMtime: Long,
+        ): FastDigestIndex? = runCatching {
+            val prefix = readDigestPrefix(digestFile) ?: return@runCatching null
+            DataInputStream(BufferedInputStream(FileInputStream(bin), 64 * 1024)).use { din ->
+                if (din.readInt() != FAST_DIGEST_MAGIC) return@runCatching null
+                if (din.readInt() != FAST_DIGEST_FORMAT) return@runCatching null
+                if (din.readLong() != sourceLength || din.readLong() != sourceMtime) return@runCatching null
+                val prefixLen = din.readInt()
+                if (prefixLen != prefix.size) return@runCatching null
+                val storedPrefix = ByteArray(prefixLen)
+                din.readFully(storedPrefix)
+                if (!storedPrefix.contentEquals(prefix)) return@runCatching null
+                val version = din.readLong()
+                val count = din.readInt()
+                if (count < 0 || count > 2_000_000) return@runCatching null
+                val entries = ArrayList<FastDigestEntry>(count)
+                for (i in 0 until count) {
+                    val rel = din.readUTF()
+                    val bytes = din.readLong()
+                    entries += FastDigestEntry(rel, bytes)
+                }
+                FastDigestIndex(version, entries)
+            }
+        }.getOrNull()
+
+        /** 只要版本号时的快速读口（优先二进制侧车；缺失/失效回落严格解析）。 */
+        fun readFastDigestVersion(gameRoot: File): Long? = readFastDigestIndex(gameRoot)?.version
 
         /**
          * 摘要的**唯一合法形状**（发布侧 `devtools/emit_update.py` 要产出同样形状的东西时，
@@ -2540,34 +3010,107 @@ class GameAssetInstaller(
          * 在 Windows 上手搓一份表是很常见的事故，形状判据不该把它变成「读不出」。
          */
         internal fun parseDataDigest(text: String): DataDigest? {
-            val lines = text.split('\n')
-            if (lines.size < 4) return null
-            if (lines[0].removeSuffix("\r") != "$DIGEST_MAGIC $DIGEST_FORMAT") return null
-            val versionLine = lines[1].removeSuffix("\r")
-            if (!versionLine.startsWith("version ")) return null
-            val version = versionLine.substring("version ".length).toLongOrNull() ?: return null
-            val countLine = lines[2].removeSuffix("\r")
-            if (!countLine.startsWith("entries ")) return null
-            val count = countLine.substring("entries ".length).toIntOrNull() ?: return null
-            if (count < 0 || lines.size - 3 < count) return null
+            val n = text.length
+            var nl = text.indexOf('\n')
+            if (nl < 0) return null
+            var lineEnd = nl
+            if (lineEnd > 0 && text[lineEnd - 1] == '\r') lineEnd--
+            if (text.substring(0, lineEnd) != "$DIGEST_MAGIC $DIGEST_FORMAT") return null
+            val versionStart = nl + 1
+            nl = text.indexOf('\n', versionStart)
+            if (nl < 0) return null
+            lineEnd = nl
+            if (lineEnd > versionStart && text[lineEnd - 1] == '\r') lineEnd--
+            if (!text.regionMatches(versionStart, "version ", 0, 8)) return null
+            val version = text.substring(versionStart + 8, lineEnd).toLongOrNull() ?: return null
+            val countStart = nl + 1
+            nl = text.indexOf('\n', countStart)
+            if (nl < 0) return null
+            lineEnd = nl
+            if (lineEnd > countStart && text[lineEnd - 1] == '\r') lineEnd--
+            if (!text.regionMatches(countStart, "entries ", 0, 8)) return null
+            val count = text.substring(countStart + 8, lineEnd).toIntOrNull() ?: return null
+            if (count < 0) return null
             val entries = LinkedHashMap<String, DataDigestEntry>(count)
-            for (index in 3 until 3 + count) {
-                val line = lines[index].removeSuffix("\r")
-                val columns = line.split('\t')
-                if (columns.size != 3) return null
-                val rel = columns[0]
-                val bytes = columns[1].toLongOrNull() ?: return null
-                val sha = columns[2]
-                if (bytes < 0L || !isDigestSha(sha)) return null
+            var pos = nl + 1
+            for (index in 0 until count) {
+                nl = text.indexOf('\n', pos)
+                val rawEnd = if (nl < 0) n else nl
+                var end = rawEnd
+                if (end > pos && text[end - 1] == '\r') end--
+                if (pos >= end) return null
+                val tab1 = text.indexOf('\t', pos)
+                if (tab1 <= pos || tab1 >= end) return null
+                val tab2 = text.indexOf('\t', tab1 + 1)
+                if (tab2 < 0 || tab2 >= end) return null
+                val tab3 = text.indexOf('\t', tab2 + 1)
+                if (tab3 >= 0 && tab3 < end) return null
+                val bytes = parseNonNegativeLong(text, tab1 + 1, tab2) ?: return null
+                if (!isDigestShaRange(text, tab2 + 1, end)) return null
+                val rel = text.substring(pos, tab1)
                 if (!isRecordablePath(rel)) return null
                 if (entries.containsKey(rel)) return null
-                entries[rel] = DataDigestEntry(bytes, sha)
+                entries[rel] = DataDigestEntry(bytes, text.substring(tab2 + 1, end))
+                if (nl < 0) {
+                    if (index != count - 1) return null
+                    pos = n
+                } else {
+                    pos = nl + 1
+                }
             }
-            // 数据段之后不许再有非空行（半行残留 = 写坏了，整份作废）。
-            for (index in 3 + count until lines.size) {
-                if (lines[index].removeSuffix("\r").isNotEmpty()) return null
+            while (pos < n) {
+                nl = text.indexOf('\n', pos)
+                val rawEnd = if (nl < 0) n else nl
+                var end = rawEnd
+                if (end > pos && text[end - 1] == '\r') end--
+                if (end > pos) return null
+                pos = if (nl < 0) n else nl + 1
             }
             return DataDigest(version, entries)
+        }
+
+        private fun parseNonNegativeLong(text: String, start: Int, end: Int): Long? {
+            if (start >= end) return null
+            var value = 0L
+            for (i in start until end) {
+                val c = text[i]
+                if (c < '0' || c > '9') return null
+                val digit = c - '0'
+                if (value > (Long.MAX_VALUE - digit) / 10L) return null
+                value = value * 10L + digit
+            }
+            return value
+        }
+
+        private fun parseSignedLong(text: String, start: Int, end: Int): Long? {
+            if (start >= end) return null
+            var negative = false
+            var from = start
+            val first = text[from]
+            if (first == '-') {
+                negative = true
+                from++
+                if (from >= end) return null
+            }
+            var value = 0L
+            for (i in from until end) {
+                val c = text[i]
+                if (c < '0' || c > '9') return null
+                val digit = c - '0'
+                if (value > (Long.MAX_VALUE - digit) / 10L) return null
+                value = value * 10L + digit
+            }
+            return if (negative) -value else value
+        }
+
+        private fun isDigestShaRange(text: String, start: Int, end: Int): Boolean {
+            if (end - start != 64) return false
+            for (i in start until end) {
+                val c = text[i]
+                val ok = (c in '0'..'9') || (c in 'a'..'f') || (c in 'A'..'F')
+                if (!ok) return false
+            }
+            return true
         }
 
         /** 形状合格的摘要列：64 位小写十六进制（大写也读得进 ⇒ 归一到小写再判）。 */
@@ -2583,8 +3126,18 @@ class GameAssetInstaller(
          */
         private fun isRecordablePath(relPath: String): Boolean {
             if (!recordedInDigest(relPath) || relPath.startsWith("/") || relPath.endsWith("/")) return false
-            val segments = relPath.split('/')
-            if (segments.any { it.isEmpty() || it == "." || it == ".." }) return false
+            var start = 0
+            val n = relPath.length
+            while (start <= n) {
+                val slash = relPath.indexOf('/', start)
+                val end = if (slash < 0) n else slash
+                val len = end - start
+                if (len == 0) return false
+                if (len == 1 && relPath[start] == '.') return false
+                if (len == 2 && relPath[start] == '.' && relPath[start + 1] == '.') return false
+                if (slash < 0) break
+                start = slash + 1
+            }
             if (deletionIsProtected(relPath)) return false
             return deletionWithinAssetUniverse(relPath)
         }

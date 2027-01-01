@@ -132,13 +132,18 @@ internal class RustKernelDriver(
      */
     fun run(onReady: () -> Unit) {
         try {
+            val perfLoadBegan = System.nanoTime()
             session.load(env.erbcFilePath, env.writeRootPath, sink.clientWidth)
+            val perfLoadDone = System.nanoTime()
+            env.perfLog("session.load ${(perfLoadDone - perfLoadBegan) / 1_000_000}ms")
             // 首帧前：反复 tick 直到有内容 / 终局 / 超时；无内容且没终局就按等待形态歇一拍再来。
             val deadline = env.clockMs() + READY_TIMEOUT_MS
             var hasContent = false
             var finished = false
             var active = true
+            var startupTicks = 0
             while (active) {
+                startupTicks++
                 val tickBegan = System.nanoTime()
                 val st = session.tick(env.clockMs())
                 val tickTook = System.nanoTime() - tickBegan
@@ -154,9 +159,10 @@ internal class RustKernelDriver(
                 val faultWire = drained?.wire ?: session.consumeLastFaultV2()
                 val fault = drained?.message ?: session.consumeLastFault()
                 val frame = refreshDisplayIfChanged(st, force = true)
-                // 已有控制台内容（或已产生结果值）即可交给界面；旧实现从未置位 hasContent，
-                // 导致每次冷启动都要空等满 READY_TIMEOUT_MS 才 onReady（白耗 15s）。
-                if (st.consoleSeq > 0L || st.hasValue != 0) hasContent = true
+                // 有可渲染内容即可交给界面：除控制台序号/结果值外，首帧本身（标题页文本或输入项）
+                // 已经是可见画面；旧实现漏判 frame 内容，导致首拍空等满 READY_TIMEOUT_MS 才 onReady。
+                val frameHasContent = frame.lines.isNotEmpty() || frame.options.isNotEmpty()
+                if (st.consoleSeq > 0L || st.hasValue != 0 || frameHasContent) hasContent = true
                 if (st.state == KernelSessionWire.STATE_FINISHED || st.state == KernelSessionWire.STATE_FAULT) finished = true
                 if (fault != null || faultWire != null || st.state == KernelSessionWire.STATE_FAULT) {
                     throw RustKernelException(fault ?: faultWire?.message ?: "Rust 会话启动期进入 Fault 状态", null, faultWire)
@@ -164,11 +170,13 @@ internal class RustKernelDriver(
                 if (!hasContent && !finished && st.budgetExhausted == 0) {
                     val wait = nextWaitMs(frame, false, env.clockMs()).coerceAtLeast(MIN_PARK_MS)
                     val left = (deadline - env.clockMs()).coerceAtLeast(MIN_PARK_MS)
-                    // 无限等待也要被启动 deadline 截断，避免无内容的首屏把加载页挂死。
-                    parkUntilWake(if (wait == Long.MAX_VALUE) left else wait.coerceAtMost(left))
+                    // 无内容阶段只做短轮询（50ms 上限）：旧实现把 WAIT_INPUT 的 Long.MAX_VALUE
+                    // 截成整段 15s 启动 deadline，直接白睡 15 秒才交给界面。
+                    parkUntilWake(wait.coerceAtMost(left).coerceAtMost(50L))
                 }
                 active = !stopRequested && !(hasContent || finished) && env.clockMs() < deadline
             }
+            env.perfLog("startup ticks=$startupTicks tickTotal=${perfTickNanos / 1_000_000}ms")
             onReady()
             driveLoop()
         } finally {
@@ -232,8 +240,19 @@ internal class RustKernelDriver(
         }
         if (stopRequested) return false
         val tickBegan = System.nanoTime()
-        val st = session.tick(activeNow)
+        // 长任务分片：每拍最多执行 30 万条语句后让出返回驱动层，避免单次 JNI tick 独占
+        // VM 线程数百毫秒；中间拍只续跑不刷帧，输入队列在拍间立刻被驱动层收取，总耗时不变。
+        val st = session.tick(activeNow, TICK_SLICE_INSTRUCTIONS)
         val tickTook = System.nanoTime() - tickBegan
+        val deltaExec = if (st.executed >= lastSessionExecuted) st.executed - lastSessionExecuted else st.executed
+        lastSessionExecuted = st.executed
+        if (tickTook > 25_000_000L) {
+            env.perfLog(
+                "tick slice=%.1fms exec=%d state=%d exh=%d".format(
+                    tickTook / 1e6, deltaExec, st.state, st.budgetExhausted,
+                ),
+            )
+        }
         perfTicks++
         perfTickNanos += tickTook
         if (tickTook > perfTickMaxNanos) perfTickMaxNanos = tickTook
@@ -243,28 +262,66 @@ internal class RustKernelDriver(
         perfDrainNanos += System.nanoTime() - drainBegan
         val faultWire = drained?.wire ?: session.consumeLastFaultV2()
         val fault = drained?.message ?: session.consumeLastFault()
-        val frame = refreshDisplayIfChanged(st, force = touched)
+        // 预算耗尽但状态仍为 Running：这只是同一逻辑拍的中间态，驱动会立即续跑下一 tick。
+        // 此时若先 refreshDisplay 会把半成品画面解码/排版/上屏一遍（白耗 ~150ms 且闪中间页），
+        // 直接合并到续跑后的最终等待帧再显示；输入延迟日志也累计到最终帧一起报。
+        val intermediate = st.state == KernelSessionWire.STATE_RUNNING && st.budgetExhausted != 0
         if (touched && inputSince != 0L) {
-            val totalMs = (System.nanoTime() - inputSince) / 1_000_000.0
-            env.perfLog(
-                "input->apply %.1fms (tick=%.1f display=%.1f map=%.1f apply=%.1f seq=${st.consoleSeq} state=${st.state})".format(
-                    totalMs, tickTook / 1e6, lastDisplayNs / 1e6, lastMapNs / 1e6, lastApplyNs / 1e6,
-                ),
-            )
+            pendingInputStartNs = inputSince
+            pendingInputTickNs = 0L
+            pendingInputSlices = 0
+            pendingInputExec = 0L
+        }
+        if (pendingInputStartNs != 0L) {
+            pendingInputSlices++
+            pendingInputExec += deltaExec
+        }
+        if (intermediate) {
+            if (pendingInputStartNs != 0L) pendingInputTickNs += tickTook
+        } else {
+            val frame = refreshDisplayIfChanged(st, force = touched)
+            if (pendingInputStartNs != 0L) {
+                pendingInputTickNs += tickTook
+                val totalMs = (System.nanoTime() - pendingInputStartNs) / 1_000_000.0
+                env.perfLog(
+                    "input->apply %.1fms (tick=%.1f slices=%d exec=%d display=%.1f map=%.1f apply=%.1f seq=${st.consoleSeq} state=${st.state})".format(
+                        totalMs, pendingInputTickNs / 1e6, pendingInputSlices, pendingInputExec,
+                        lastDisplayNs / 1e6, lastMapNs / 1e6, lastApplyNs / 1e6,
+                    ),
+                )
+                pendingInputStartNs = 0L
+                pendingInputTickNs = 0L
+                pendingInputSlices = 0
+                pendingInputExec = 0L
+            }
+            if (fault != null || faultWire != null || st.state == KernelSessionWire.STATE_FAULT) {
+                throw RustKernelException(fault ?: faultWire?.message ?: "Rust 会话进入 Fault 状态", null, faultWire)
+            }
+            env.onVmTick()
+            val running = st.state != KernelSessionWire.STATE_FINISHED
+            if (running) {
+                val waitMs = nextWaitMs(frame, st.budgetExhausted != 0, activeNow)
+                perfParks++
+                perfMaybeFlush()
+                parkUntilWake(waitMs)
+            }
+            return running
         }
         if (fault != null || faultWire != null || st.state == KernelSessionWire.STATE_FAULT) {
             throw RustKernelException(fault ?: faultWire?.message ?: "Rust 会话进入 Fault 状态", null, faultWire)
         }
         env.onVmTick()
-        val running = st.state != KernelSessionWire.STATE_FINISHED
-        if (running) {
-            val waitMs = nextWaitMs(frame, st.budgetExhausted != 0, activeNow)
-            perfParks++
-            perfMaybeFlush()
-            parkUntilWake(waitMs)
-        }
-        return running
+        perfParks++
+        perfMaybeFlush()
+        parkUntilWake(nextWaitMs(lastFrame, true, activeNow))
+        return true
     }
+
+    private var pendingInputStartNs = 0L
+    private var pendingInputTickNs = 0L
+    private var pendingInputSlices = 0
+    private var pendingInputExec = 0L
+    private var lastSessionExecuted = 0L
 
     private var lastDisplayNs = 0L
     private var lastMapNs = 0L
@@ -350,6 +407,8 @@ internal class RustKernelDriver(
         private const val READY_TIMEOUT_MS = 15_000L
         private const val MIN_PARK_MS = 10L
         private const val PAUSE_POLL_MS = 50L
+        /** 长任务每拍语句预算：约数十毫秒一片，拍间检查输入/停止/暂停并让出线程。 */
+        private const val TICK_SLICE_INSTRUCTIONS = 300_000L
 
         /** 计算下一次 tick 前的最长休眠毫秒；0 表示立即继续 tick（Running 或预算耗尽继续步进）。 */
         fun nextWaitMs(

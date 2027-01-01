@@ -259,6 +259,8 @@ class MainActivity : ComponentActivity() {
      * 只看 [ShellState.awaitingAnyKey] 无法区分「这一条还没被消费」与「已经换到新等待」。
      */
     private var lastAutoSkipWaitGen: Long = -1L
+    /** 上一次已为「取值等待（STR/INT）」自动展开输入条的等待代（每个等待只展开一次，玩家收起后不抢开）。 */
+    private var lastValueWaitAutoOpenGen: Long = -1L
 
     /**
      * 本次 Activity 实例建 [consoleView] 时用的**列数守护下限**（同一个 SharedPreferences
@@ -2780,10 +2782,17 @@ class MainActivity : ComponentActivity() {
             // 同一条线程天然保序，再往下传给最终文案，不破坏 ticker「解包中不数盘」的口径。
             val stamp = bundleInventoryStamp()
             val cached = readCachedBundleInventory(stamp)
+            val perfT0 = System.nanoTime()
             val expected = cached ?: bundledInventory(storage.assetTree()).also {
                 writeCachedBundleInventory(stamp, it)
             }
-            val landedBefore = landedInventory(gameRoot)
+            Log.i("StartupPerf", "inventory=${(System.nanoTime()-perfT0)/1_000_000}ms cached=${cached != null}")
+            // 已存在安装快速标记（同包重复启动的常见路径）时，不再为 UI 文案预先全盘
+            // walk 一遍 landedInventory：数万次 File 属性调用在 debug 解释器下要 1~2 秒，
+            // 而真正的完整性由解包器的摘要+长度+CSV/plugins 内容对账判定。直接用 expected
+            // 作为读数占位；标记不存在（首次安装/换包）才实扫一次作为落盘进度基准。
+            val fastMarkerHint = File(File(gameRoot, GameAssetInstaller.UPDATE_DIR), GameAssetInstaller.FAST_MARKER_FILE).isFile
+            val landedBefore = if (fastMarkerHint) expected else landedInventory(gameRoot)
             runOnUiThread {
                 if (!ticking || destroyed || isFinishing) return@runOnUiThread
                 val copy = ShellFailureCopy.of(UiPrefs.settingsLanguage(this))
@@ -2829,15 +2838,17 @@ class MainActivity : ComponentActivity() {
                 while (ticking) {
                     // 解包**正在跑**时不要去数盘：那会给同一个存储再加一路随机小 I/O，还会和
                     // 解包器抢同一批目录项。解包器自己就有 `copied/total`，读它零成本。
+                    // 规划/快速校验阶段 `progress` 为 null：此时不做 landedInventory 全盘 walk
+                    // （旧实现在每 800ms 的 tick 里各扫一遍 4700 个文件，debug 解释器下白耗
+                    // 1~2 秒 CPU 并与装载线程抢主核）；屏上保持「正在检查数据」占位即可。
                     val progress = candidate.installProgress()
-                    // 数盘本身也会抛（`File.walkTopDown` 遇到不可读目录抛 AccessDeniedException、
-                    // 底层 IO 错抛 UncheckedIOException）。这条 ticker 线程没有别的守卫，
-                    // 抛一次就是进程死 —— 而它跑的正是「玩家第一次启动」那段。数不出来就退成
-                    // null（屏上少一行盘上读数），解包照旧往下走。
-                    val landed = if (progress == null) {
-                        runCatching { landedInventory(gameRoot) }.getOrNull()
-                    } else {
-                        null
+                    if (progress == null) {
+                        try {
+                            Thread.sleep(TICK_MS)
+                        } catch (_: InterruptedException) {
+                            return@Thread
+                        }
+                        continue
                     }
                     runOnUiThread {
                         if (!ticking || destroyed || isFinishing) return@runOnUiThread
@@ -2851,12 +2862,12 @@ class MainActivity : ComponentActivity() {
                                     candidate.artifactDir(),
                                     gameRoot,
                                     expected,
-                                    landed,
+                                    null,
                                     copy.unpackingApkLine,
                                     progress,
                                 ),
                             )
-                            syncLoading(copy.unpackingDataLine, progress, landed)
+                            syncLoading(copy.unpackingDataLine, progress, null)
                         } catch (t: RuntimeException) {
                             logUiFault("解包进度", t)
                         }
@@ -2869,9 +2880,13 @@ class MainActivity : ComponentActivity() {
                 }
             }, "eratw-unpack-ticker")
             ticker.start()
+            val perfBeforeInstall = System.nanoTime()
             val available = candidate.artifactsAvailable()
+            Log.i("StartupPerf", "install=${(System.nanoTime()-perfBeforeInstall)/1_000_000}ms")
             ticking = false
-            val landed = landedInventory(gameRoot)
+            val perfBeforeLanded = System.nanoTime()
+            val landed = if (candidate.installWasFastPath()) expected else landedInventory(gameRoot)
+            Log.i("StartupPerf", "landedPost=${(System.nanoTime()-perfBeforeLanded)/1_000_000}ms fast=${candidate.installWasFastPath()}")
             runOnUiThread {
                 // 解包期间 Activity 被销毁（Back / finish）时 onDestroy 早已跑完，[host] 还是
                 // null，关不到这个 candidate。这里若照旧 host = candidate 再 start()，VM 会在
@@ -3943,6 +3958,19 @@ class MainActivity : ComponentActivity() {
         // WIRE-5：当前等待请求的宏预填开关镜像进壳层（单一来源 = InputRequest.macroEnabled；
         // state.macroEnabled 由 InputBarState.of 从 pending.macroEnabled 推导，壳层不另存真源）。
         shell.macroEnabled = state.macroEnabled
+        // 仅「取值等待（INPUT/INPUTS 字符串或整数）」自动展开输入条一次：原版文本框常驻，
+        // 但本移植输入条空闲 15s 自动收起，选完私室/选项后玩家看不到填值入口（以为卡死）。
+        // 任意键/选项页（pendingRequest 为 ENTER_KEY 或 null）不展开，避免遮挡「是/否」选项。
+        // 每个等待代只展开一次，玩家手动收起后同一等待内不反复抢开。
+        if (state.submit == InputBarState.Submit.NORMAL && state.textConsumed &&
+            host?.pendingRequest()?.form == InputRequest.RequestForm.VALUE
+        ) {
+            val waitGen = host!!.inputWaitGeneration()
+            if (waitGen != lastValueWaitAutoOpenGen) {
+                lastValueWaitAutoOpenGen = waitGen
+                if (!shell.inputVisible) shell.inputVisible = true
+            }
+        }
         // IME 单主（W4B A2）：每帧推导一次，且**必须**在下面 250ms 节流早退之前 —— 那一段每帧
         // 早退，放后面会让键盘归属慢一拍。TAKEOVER 时输入条不再建可获焦节点（ShellUi 侧只读），
         // 这里顺手把旧的聚焦态收掉：留着的话 Compose 重组仍会把键盘弹回来。回到 INPUT_BAR

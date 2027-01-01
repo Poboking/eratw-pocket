@@ -41,6 +41,37 @@ class ResourceCsvHost(
     private val decoder: ImageDecoderHost,
 ) : ResourceFileHost {
 
+    override val supportsParallelLoad: Boolean get() = true
+
+    private val resourceCacheFile: File
+        get() = File(File(gameRoot, "update"), "resource-table-cache.bin")
+
+    override fun resourceCacheKey(): String? {
+        val digest = File(File(gameRoot, "update"), "data-digest.txt")
+        if (!digest.isFile) return null
+        val sizes = File(File(gameRoot, "update"), "resource-image-sizes.tsv")
+        return "${digest.length()}:${digest.lastModified()}:${sizes.length()}:${sizes.lastModified()}"
+    }
+
+    override fun readResourceCache(): ByteArray? = runCatching {
+        val f = resourceCacheFile
+        if (f.isFile) f.readBytes() else null
+    }.getOrNull()
+
+    override fun writeResourceCache(bytes: ByteArray) {
+        runCatching {
+            val f = resourceCacheFile
+            val dir = f.parentFile ?: return@runCatching
+            if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) return@runCatching
+            val tmp = File(dir, f.name + ".tmp")
+            tmp.writeBytes(bytes)
+            if (!tmp.renameTo(f)) {
+                f.delete()
+                if (!tmp.renameTo(f)) tmp.delete()
+            }
+        }
+    }
+
     /**
      * 覆盖素材安全闸（宿主唯一实现）：与 SoundResourcePaths / EraA3AssetOverlay 聚合口
      * 共用 resolveSafePackageAsset 单源判据 —— 符号链接逃逸、canonical 越界、超字节上限
@@ -49,8 +80,7 @@ class ResourceCsvHost(
     override fun isOverrideAssetSafe(packageId: String, modName: String): Boolean =
         resolveSafePackageAsset(gameRoot, packageId, modName) != null
 
-    override fun listCsvFiles(): List<String> {
-        val root = File(gameRoot, RESOURCES_DIR)
+    override fun listCsvFiles(): List<String> {        val root = File(gameRoot, RESOURCES_DIR)
         if (!root.isDirectory) return emptyList()
         // 根路径只取一次：`walkTopDown()` 每命中一个文件都要一次 `absolutePath`，
         // 原先的 `relative()` 每次都重算 `gameRoot.absolutePath`（扫盘 134 张图时纯属重复）。
