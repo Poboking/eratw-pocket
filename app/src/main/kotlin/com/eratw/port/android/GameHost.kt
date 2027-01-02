@@ -3715,7 +3715,7 @@ class GameHost(
     fun currentOptions(): List<ConsoleOption> {
         kernel.query.options()?.let { return it }
         val s = session ?: return emptyList()
-        return if (s.inputSink.isAwaiting) s.console.currentOptions() else s.console.publishedOptions()
+        return if (s.inputSink.isAwaiting) s.console.currentOptions() else s.console.idleOptions()
     }
 
     /**
@@ -3751,7 +3751,9 @@ class GameHost(
             ?: (session?.console?.isCurrentGeneration(value) ?: false)
 
     fun awaitingAnyKey(): Boolean =
-        kernel.query.awaitingAnyKey() ?: (session?.inputSink?.awaitingAnyKey == true)
+        kernel.query.awaitingAnyKey() ?: session?.let {
+            it.console.awaitingAnyKeyPage(it.inputSink.awaitingAnyKey)
+        } ?: false
 
     /** 当前任意键等待是否禁止跳过（`FORCEWAIT` 的 `stopMesSkip`）；取值等待/无等待 = false。 */
     fun awaitingAnyKeyStopsSkip(): Boolean =

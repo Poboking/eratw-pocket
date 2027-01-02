@@ -3958,17 +3958,22 @@ class MainActivity : ComponentActivity() {
         // WIRE-5：当前等待请求的宏预填开关镜像进壳层（单一来源 = InputRequest.macroEnabled；
         // state.macroEnabled 由 InputBarState.of 从 pending.macroEnabled 推导，壳层不另存真源）。
         shell.macroEnabled = state.macroEnabled
-        // 仅「取值等待（INPUT/INPUTS 字符串或整数）」自动展开输入条一次：原版文本框常驻，
-        // 但本移植输入条空闲 15s 自动收起，选完私室/选项后玩家看不到填值入口（以为卡死）。
-        // 任意键/选项页（pendingRequest 为 ENTER_KEY 或 null）不展开，避免遮挡「是/否」选项。
+        // 仅「无按钮的取值等待（INPUT/INPUTS 字符串或整数）」自动展开输入条一次：原版文本框常驻，
+        // 但本移植输入条空闲 15s 自动收起，纯填值页（没有可点选项）玩家看不到入口（以为卡死）。
+        // 标题页与各类选项页（pendingRequest 为 VALUE 但 currentOptions 非空）不展开：
+        // 这些页的按钮已经能完成选择，自动展开的输入条只会反复盖住画面。
         // 每个等待代只展开一次，玩家手动收起后同一等待内不反复抢开。
-        if (state.submit == InputBarState.Submit.NORMAL && state.textConsumed &&
-            host?.pendingRequest()?.form == InputRequest.RequestForm.VALUE
+        val activeHost = host
+        val pending = activeHost?.pendingRequest()
+        if (activeHost != null && state.submit == InputBarState.Submit.NORMAL && state.textConsumed &&
+            pending?.form == InputRequest.RequestForm.VALUE
         ) {
-            val waitGen = host!!.inputWaitGeneration()
+            val waitGen = activeHost.inputWaitGeneration()
             if (waitGen != lastValueWaitAutoOpenGen) {
                 lastValueWaitAutoOpenGen = waitGen
-                if (!shell.inputVisible) shell.inputVisible = true
+                if (!shell.inputVisible && activeHost.currentOptions().isEmpty()) {
+                    shell.inputVisible = true
+                }
             }
         }
         // IME 单主（W4B A2）：每帧推导一次，且**必须**在下面 250ms 节流早退之前 —— 那一段每帧
