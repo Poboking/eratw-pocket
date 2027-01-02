@@ -142,6 +142,10 @@ class GradleArgsTests(unittest.TestCase):
         self.assertNotIn("SEKRET", printed)
         self.assertIn("PeratwReportToken=***", printed)
 
+    def test_kernel_flag(self):
+        self.assertIn("-PeratwUseRustKernel=1", self._base())
+        self.assertIn("-PeratwUseRustKernel=0", self._base(kernel="kotlin"))
+
 
 class BadgingTests(unittest.TestCase):
     def test_parse_aapt2_badging(self):

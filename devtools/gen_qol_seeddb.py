@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T11：出包期现场生成 261111 口径的 qol_data.db（真引擎 + 确定性与结构校验）。
+"""T11：出包期现场生成 261230 口径的 qol_data.db（真引擎 + 确定性与结构校验）。
 
 用法（在 eratw-android 下）::
 
@@ -8,14 +8,14 @@
 
 做什么：
 1. 从 project 根跑 `gradlew.bat --no-daemon --offline --console=plain --configure-on-demand
-   :tools:vmdbg:bootChainProfile`，env 追加 ERATW_ERBC_DIR / ERATW_GAMEDIR /
-   ERATW_BCP_WORK=<work>/run1 / ERATW_BCP_FRESH=1 / ERATW_BCP_STOP_AFTER=1。
-   探针停在 TITLE 首个等待点（TITLE.ERB:28 CALL QOL_DB_INIT 之后、标题 INPUT 处），
-   因此产物 `<work>/run1/sandbox/sql/plugins/qol_data.db` 已含完整建图链。
+   :tools:vmdbg:qolSeedDb`，env 追加 KOTERA_ERBC_DIR / KOTERA_GAMEDIR /
+   KOTERA_BCP_WORK=<work>/run1 / KOTERA_BCP_FRESH=1 / KOTERA_BCP_STOP_AFTER=1。
+   生产者停在 TITLE 首个等待点（TITLE.ERB:28 CALL QOL_DB_INIT 之后、标题 INPUT 处），
+   因此产物 `<work>/run1/sandbox/sql/plugins/qol_data.db` 已含完整 QOL 数据表。
 2. 再跑一次（run2 独立 work 目录）验证确定性：两次 db 的 sha256 必须相等。
-3. 校验：12 张表齐全 / `_meta.graph_schema_version` == 语料 `ERB/DIM.ERH` 的 NOW_VERSION /
-   GRAPH_DISTANCE=36418 / integrity_check=ok / journal_mode=delete / page_size=4096 /
-   无 -wal/-shm 侧车。
+3. 校验：7 张 QOL 表 + `_meta` 齐全 / `_meta` 各模块版本键对齐语料 `ERB/DIM.ERH` 的
+   NOW_VERSION / integrity_check=ok / journal_mode=delete / page_size=4096 /
+   无 -wal/-shm 侧车。寻路图 4 表自 261230 起迁至静态库 plugins/qol_graph.db，不在本库。
 4. 可选 `--compare <261017 qol_data.db>`：只读 URI ATTACH，四张图双向 EXCEPT 判空。
 5. 落 `build/seeddb/{qol_data.db,seed.json}`；seed.json 与 program/meta/db 摘要全部对得上时
    默认直接 exit 0（`--force` 重跑）。
@@ -42,10 +42,6 @@ import time
 
 SCHEMA = 1
 REQUIRED_TABLES = (
-    "GRAPH_CROSS_MAP_EDGE",
-    "GRAPH_DISTANCE",
-    "GRAPH_EDGE",
-    "GRAPH_NODE_ATTR",
     "QOL_CRAFT_RECIPE",
     "QOL_DISH_DB",
     "QOL_FISH_DB",
@@ -56,7 +52,13 @@ REQUIRED_TABLES = (
     "_meta",
 )
 GRAPH_TABLES = ("GRAPH_EDGE", "GRAPH_DISTANCE", "GRAPH_CROSS_MAP_EDGE", "GRAPH_NODE_ATTR")
-EXPECTED_GRAPH_DISTANCE = 36418
+REQUIRED_META_VERSION_KEYS = (
+    "item_schema_version",
+    "pharma_schema_version",
+    "mushi_schema_version",
+    "wood_schema_version",
+    "fish_data_version",
+)
 EXPECTED_JOURNAL_MODE = "delete"
 EXPECTED_PAGE_SIZE = 4096
 NOW_VERSION_RE = re.compile(r"#\s*DIM\s+CONST\s+NOW_VERSION\s*=\s*(\d+)", re.IGNORECASE)
@@ -64,7 +66,7 @@ NOW_VERSION_RE = re.compile(r"#\s*DIM\s+CONST\s+NOW_VERSION\s*=\s*(\d+)", re.IGN
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
 DEFAULT_JAVA_HOME = r"/nonexistent/work-root\jdk17"
 DEFAULT_GRADLE_USER_HOME = r"/nonexistent/work-root\gradle-home"
-GRADLE_TASK = ":tools:vmdbg:bootChainProfile"
+GRADLE_TASK = ":tools:vmdbg:qolSeedDb"
 
 
 # ---------------------------------------------------------------------------
@@ -124,7 +126,6 @@ def validate_db(
     db_path: pathlib.Path,
     now_version: str,
     expected_tables: tuple = REQUIRED_TABLES,
-    expected_graph_distance: int = EXPECTED_GRAPH_DISTANCE,
 ) -> list:
     """结构校验，返回问题列表（空 = 通过）。只读，不修改 db。"""
     problems = []
@@ -138,15 +139,19 @@ def validate_db(
     missing = [name for name in expected_tables if name not in actual]
     if missing:
         problems.append("缺表: " + ", ".join(missing))
-    graph_version = facts["meta"].get("graph_schema_version")
-    if graph_version != now_version:
+    meta = facts["meta"]
+    for key in REQUIRED_META_VERSION_KEYS:
+        value = meta.get(key)
+        if value != now_version:
+            problems.append(f"_meta.{key}={value!r}，应等于语料 NOW_VERSION={now_version!r}")
+    dish_version = meta.get("dish_schema_version")
+    if not dish_version or dish_version.split("/", 1)[0] != now_version:
         problems.append(
-            f"_meta.graph_schema_version={graph_version!r}，应等于语料 NOW_VERSION={now_version!r}"
+            f"_meta.dish_schema_version={dish_version!r}，应以语料 NOW_VERSION={now_version!r} 开头"
         )
-    if facts["graph-distance-rows"] != expected_graph_distance:
-        problems.append(
-            f"GRAPH_DISTANCE 行数={facts['graph-distance-rows']}，应为 {expected_graph_distance}"
-        )
+    fish_schema = meta.get("fish_schema_version")
+    if not fish_schema:
+        problems.append("_meta.fish_schema_version 缺失")
     if facts["integrity-check"] != "ok":
         problems.append(f"integrity_check={facts['integrity-check']!r}，应为 ok")
     if facts["journal-mode"] != EXPECTED_JOURNAL_MODE:
@@ -323,13 +328,13 @@ def run_generation(
     log_path: pathlib.Path | None = None,
     env: dict | None = None,
 ) -> tuple:
-    """跑一次 bootChainProfile；返回 (exit_code, db_path, elapsed_seconds, log_text)。"""
+    """跑一次 :tools:vmdbg:qolSeedDb；返回 (exit_code, db_path, elapsed_seconds, log_text)。"""
     merged = gradle_env(env)
-    merged["ERATW_ERBC_DIR"] = str(erbc_dir)
-    merged["ERATW_GAMEDIR"] = str(game_root)
-    merged["ERATW_BCP_WORK"] = str(work_run_dir)
-    merged["ERATW_BCP_FRESH"] = "1"
-    merged["ERATW_BCP_STOP_AFTER"] = "1"
+    merged["KOTERA_ERBC_DIR"] = str(erbc_dir)
+    merged["KOTERA_GAMEDIR"] = str(game_root)
+    merged["KOTERA_BCP_WORK"] = str(work_run_dir)
+    merged["KOTERA_BCP_FRESH"] = "1"
+    merged["KOTERA_BCP_STOP_AFTER"] = "1"
     # :tools:vmdbg 归引擎仓（Kotera）：子模块布局下在引擎根内原生调用，避免壳层根工程找不到 project 'tools'。
     gradle_root = project_root
     if not (gradle_root / "tools" / "vmdbg").is_dir() and (gradle_root / "Kotera" / "tools" / "vmdbg").is_dir():

@@ -220,7 +220,10 @@ def build_gradle_args(
     release_store_password: str,
     release_key_alias: str,
     release_key_password: str,
+    kernel: str = "rust",
 ) -> list[str]:
+    if kernel not in ("rust", "kotlin"):
+        raise PackError(f"未知内核：{kernel}")
     task = ":app:assembleDebug" if mode == "debug" else ":app:assembleRelease"
     args: list[str] = ["--configure-on-demand", "--console=plain", task]
     if offline:
@@ -233,6 +236,7 @@ def build_gradle_args(
 
     args.append(f"-PeratwAbi={','.join(abis)}")
     args.append(f"-PeratwBuildStamp={stamp}")
+    args.append(f"-PeratwUseRustKernel={0 if kernel == 'kotlin' else 1}")
     if app_id:
         args.append(f"-PeratwApplicationId={app_id}")
     if version_name:
@@ -576,6 +580,7 @@ def verify_apk(
     expected_app_id: str = "",
     expected_version_name: str = "",
     expected_version_code: str = "",
+    expected_kernel: str = "",
 ) -> dict:
     if not apk.is_file():
         raise PackError(f"APK 不存在：{apk}")
@@ -676,6 +681,22 @@ def verify_apk(
                 errors.append(
                     f"APK versionCode={badging.get('version_code')}，期望 {expected_version_code}"
                 )
+            if expected_kernel:
+                res = subprocess.run(
+                    [str(aapt2), "dump", "resources", str(apk)],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace",
+                )
+                if res.returncode == 0:
+                    m = re.search(r'string/eratw_kernel\b[^\n]*\n(?:[^\n]*\n){0,4}?[^\n]*?"([^"]+)"', res.stdout)
+                    actual = m.group(1) if m else ""
+                    if actual != expected_kernel:
+                        errors.append(
+                            f"APK 内核资源 string/eratw_kernel={actual or '缺失'}，期望 {expected_kernel}"
+                        )
+                    else:
+                        notes.append(f"内核={actual}")
+                else:
+                    notes.append(f"aapt2 dump resources 失败（exit={res.returncode}），跳过内核回读")
         else:
             notes.append(f"aapt2 dump badging 失败（exit={proc.returncode}），跳过包名/版本文凭核对")
     else:
@@ -785,6 +806,8 @@ def build_parser() -> argparse.ArgumentParser:
         description="eratw-pocket 一键出包 / 校验 / 归档工具（Rust 内核 + Kotera 子模块分仓版）",
     )
     ap.add_argument("--mode", choices=("debug", "release"), default="debug")
+    ap.add_argument("--kernel", choices=("rust", "kotlin"), default="rust",
+                    help="主链内核（缺省 rust；kotlin 走 -PeratwUseRustKernel=0）")
     ap.add_argument("--abis", "--abi", dest="abis", default=None,
                     help="目标 ABI，逗号分隔；缺省真机=arm64-v8a,armeabi-v7a，--emulator=x86_64")
     ap.add_argument("--emulator", action="store_true",
@@ -991,6 +1014,7 @@ def main(argv: list[str] | None = None) -> int:
                 release_store_password=args.release_store_password,
                 release_key_alias=args.release_key_alias,
                 release_key_password=args.release_key_password,
+                kernel=args.kernel,
             )
             if args.python:
                 gradle_args.append(f"-PeratwPython={args.python}")
@@ -1060,6 +1084,7 @@ def main(argv: list[str] | None = None) -> int:
             expected_app_id=args.app_id,
             expected_version_name=args.version_name,
             expected_version_code=str(args.version_code or ""),
+            expected_kernel=args.kernel,
         )
         badging = result.get("badging") or {}
         version_name = inferred_version_name or badging.get("version_name") or "unknown"

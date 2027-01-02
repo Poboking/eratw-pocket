@@ -1,6 +1,7 @@
 package com.rusera.port.android.kernel
 
 import android.util.Log
+import com.eratw.port.android.BuildConfig
 
 /**
  * app 主链 Rust 内核的 JNI 桥（Rust feature `android-jni`，随包打进默认 APK）。
@@ -62,10 +63,15 @@ internal object KernelBoot {
     @JvmStatic
     external fun lastError(handle: Long): String?
 
-    /** 系统属性开关：默认开启 Rust 内核；显式设为 `rusera.kernel.boot=0` 时回退 Kotlin 主链。 */
+    /**
+     * 缺省开关来自构建期 `BuildConfig.eratwUseRustKernel`（`-PeratwUseRustKernel=0` 固定 Kotlin）；
+     * 系统属性 `rusera.kernel.boot=0` 可运行期强制回退 Kotlin 主链。
+     */
     @JvmStatic
-    fun isEnabled(): Boolean =
-        runCatching { System.getProperty(PROP_ENABLE) != "0" }.getOrDefault(true)
+    fun isEnabled(): Boolean {
+        val override = runCatching { System.getProperty(PROP_ENABLE) }.getOrNull()
+        return if (override == null) BuildConfig.eratwUseRustKernel else override != "0"
+    }
 
     /**
      * 引导：被 `rusera.kernel.boot=0` 关闭时返回 null；否则装载 `.so`、校验 ABI、按配置 [open]。

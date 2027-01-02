@@ -186,6 +186,11 @@ val wgpuRenderOptOut = providers.gradleProperty("eratwWgpuRender").orNull
     ?.trim()?.lowercase() in setOf("0", "false", "off", "no")
 val wgpuRenderEnabled = !wgpuRenderOptOut
 
+// 主链内核构建期开关：缺省 Rust；`-PeratwUseRustKernel=0`（或 false/off/no）改走 Kotlin 主链。
+// 运行期仍可用系统属性 `rusera.kernel.boot=0/1` 覆盖这一缺省。
+val useRustKernel = providers.gradleProperty("eratwUseRustKernel").orNull
+    ?.trim()?.lowercase() !in setOf("0", "false", "off", "no")
+
 // NativePlugin 装配层：逗号分隔的插件 id。
 // **缺省 = 账本派生**（`specs/native-plugins.enabled.txt`，由 devtools/gen_native_plugins.py
 // 从 native-plugins.input.yaml 的 `enabled` 生成）。Gradle 配置期读不到 core-vm 的 Kotlin
@@ -649,6 +654,11 @@ android {
         // WGPU-RENDER 总开关（见脚本前部 wgpuRenderEnabled 的口径）：构建期常量，
         // 运行时只读一次 —— 关态连 WgpuConsoleMount 都不构造。
         buildConfigField("boolean", "eratwWgpuRender", wgpuRenderEnabled.toString())
+
+        // 主链内核读数（见脚本前部 useRustKernel）：KernelBoot 读 BuildConfig 决定缺省主链，
+        // resValue 供出包体检回读。
+        buildConfigField("boolean", "eratwUseRustKernel", useRustKernel.toString())
+        resValue("string", "eratw_kernel", if (useRustKernel) "rust" else "kotlin")
 
 
         // M10-CLOUD 取证装置（androidTest）需要；uiautomator 钉 2.3.0（W3 前因 2.4.0 的 minSdk 23

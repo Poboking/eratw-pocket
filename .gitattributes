@@ -17,3 +17,6 @@ devtools/fixtures/engine-compat/** text eol=lf
 *.ttf filter=lfs diff=lfs merge=lfs -text
 *.otf filter=lfs diff=lfs merge=lfs -text
 *.ttc filter=lfs diff=lfs merge=lfs -text
+
+# 语料补丁资产（devtools/corpus-patches）的摘要按逐字节帧计算，补丁正文须保持 LF。
+devtools/corpus-patches/** text eol=lf
