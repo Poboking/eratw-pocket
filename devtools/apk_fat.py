@@ -356,6 +356,10 @@ def main() -> int:
             for fn in filenames:
                 src = Path(dirpath) / fn
                 rel = src.relative_to(root).as_posix()
+                # 与 StageGameAssetsTask.isHiddenAssetRel 同口径：aapt2 忽略隐藏路径，
+                # 这里不过滤就会让 package.report 的 entries/bytes 与实包漂移。
+                if any(part.startswith(".") for part in rel.split("/")):
+                    continue
                 big.append((args.entry_prefix + rel, src))
     big.sort()
     log(f"待追加 {len(big)} 件（{sum(p.stat().st_size for _, p in big) / 1048576:.1f} MiB），"
