@@ -19,8 +19,8 @@
     # 模拟器可玩调试包：x86_64、避免覆盖正式包名，缺 erbc 时自动重编
     python devtools/pack_pocket.py --emulator --build-erbc --allow-incomplete
 
-    # 真机双 ABI 完整调试包（严格完整性需要 ktx2 / 预置 qol_data.db）
-    python devtools/pack_pocket.py --mode debug --erbc-dir erbc-out --ktx2-dir build/ktx2-out \
+    # 真机双 ABI 完整调试包（严格完整性需要预置 qol_data.db；KTX2 侧车为可选）
+    python devtools/pack_pocket.py --mode debug --erbc-dir erbc-out \
         --seed-qol-db build/seeddb/qol_data.db
 
     # 仅校验已有 APK
@@ -49,7 +49,7 @@ from pathlib import Path
 SUPPORTED_ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64")
 ELF_MACHINE = {"x86_64": 62, "arm64-v8a": 183, "armeabi-v7a": 40}
 RUST_LIBS = ("librusera_kernel_ffi.so", "librusera_host_ffi.so", "librusera_wgpu.so")
-# 完整随包的必要资产类（KTX2 / 预置 qol 库由 Gradle -PeratwRequireComplete 另行校验）
+# 完整随包的必要资产类（KTX2 为可选侧车；预置 qol 库由 Gradle -PeratwRequireComplete 另行校验）
 CORE_ASSET_DIRS = ("CSV", "resources", "sound", "plugins")
 
 
@@ -655,7 +655,7 @@ def verify_apk(
                     errors.append("package.report 的 erbc-freshness=no-erbc-dir：打包时未定位到 erbc")
             ktx2_count = sum(1 for n in names if n.startswith("assets/ktx2/"))
             if ktx2_count == 0:
-                notes.append("未随包 assets/ktx2（运行期回落 RGBA8 位图；正式完整包应显式给 --ktx2-dir）")
+                notes.append("未随包 assets/ktx2（运行期回落 RGBA8 位图；KTX2 为可选侧车）")
         else:
             notes.append("skip-assets 小包：按设计不校验随包资产")
 
@@ -814,7 +814,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="模拟器快捷档：ABI=x86_64；debug 缺省包名 com.eratw.port.rusera.debug")
     ap.add_argument("--skip-assets", action="store_true", help="不随包资源（小包，走 -PeratwSkipAssets=1）")
     ap.add_argument("--allow-incomplete", action="store_true",
-                    help="随包但不加 -PeratwRequireComplete=1（缺 ktx2 / seed db 时用于调试包）")
+                    help="随包但不加 -PeratwRequireComplete=1（缺 seed db 时用于调试包）")
     ap.add_argument("--game-root", default="", help="游戏根（含 ERB/）；缺省 ERATW_GAMEDIR / ERATW_CORPUS")
     ap.add_argument("--erbc-dir", default="", help="erbc.v1 或其父目录；缺省自动发现或 --build-erbc")
     ap.add_argument("--erbc-out", default="", help="--build-erbc 的输出父目录（缺省 <repo>/erbc-out）")
@@ -972,8 +972,6 @@ def main(argv: list[str] | None = None) -> int:
                 complete = not args.allow_incomplete
                 if complete:
                     missing_hint: list[str] = []
-                    if ktx2_dir is None:
-                        missing_hint.append("KTX2 侧车（--ktx2-dir <ktx2-out> 或 ERATW_KTX2_DIR）")
                     if seed_qol_db is None:
                         missing_hint.append("预置 qol_data.db（--seed-qol-db <qol_data.db> 或 ERATW_SEED_QOL_DB）")
                     if missing_hint:

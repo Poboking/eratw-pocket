@@ -869,6 +869,19 @@ abstract class StageGameAssetsTask : DefaultTask() {
         val apkCeiling = stagedBytes + apkOverheadAllowance + alignSlack
         report["align-slack-bytes"] = alignSlack.toString()
         report["apk-ceiling-bytes"] = apkCeiling.toString()
+        // ZIP32 硬上限（AGP zipflinger/apk_fat 都在 2^32-1 处拒绝）：提前 fail-fast，
+        // 避免 staging/compress/package 十几分钟后才在 packaging 阶段报错。
+        val zip32SafeLimit = 0xFFFFFFFFL - 64L * 1024L * 1024L
+        if (apkCeiling > zip32SafeLimit) {
+            val topDirs = stagedDirs.entries.sortedByDescending { it.value.second }
+                .joinToString("、") { "${it.key}=${it.value.second}" }
+            throw GradleException(
+                "APK 体积上限 ${b(apkCeiling)} B（${mb(apkCeiling)}）超过 ZIP32 安全闸 " +
+                    "${b(zip32SafeLimit)} B（4 GiB - 64 MiB）：staged=$stagedBytes B；$topDirs。" +
+                    "请去掉未压缩 KTX2 侧车（-PeratwKtx2Dir / ERATW_KTX2_DIR / build/ktx2-out）" +
+                    "或改用压缩后的纹理侧车。",
+            )
+        }
         // cb001 接线②：写盘前把产物侧自证的语料补丁独立列落进自述面。列必须始终存在
         // （无补丁取空形状 "-"，不是缺列）——出包脚本的严格闸据此判「产物是否自己能自证」。
         report[APPLIED_CORPUS_PATCHES_KEY] = appliedCorpusPatchesValue
@@ -902,17 +915,8 @@ abstract class StageGameAssetsTask : DefaultTask() {
                 val ok = candidates.any { it.isDirectory && it.walkTopDown().any { f -> f.isFile } }
                 if (!ok) missing += "$name/"
             }
-            // 全量 KTX2 口径：正式包必须带 KTX2 侧车（运行时图片走 KTX2）。第三方语料不强制。
-            if (!foreignCorpusEnabled) {
-                val ktx2Candidates = listOfNotNull(
-                    File(outRoot, KTX2_ASSET_DIR),
-                    bigRootFile?.let { File(it, KTX2_ASSET_DIR) },
-                )
-                val ktx2Ok = ktx2Candidates.any { it.isDirectory && it.walkTopDown().any { f -> f.isFile } }
-                if (!ktx2Ok) {
-                    missing += "$KTX2_ASSET_DIR/（-PeratwKtx2Dir=<ktx2-out>；先跑 ktx2_pack 生成全量 KTX2 侧车）"
-                }
-            }
+            // KTX2 是可选侧车（缺省运行时回落 RGBA8），不纳入完整包硬闸：
+            // 当前未压缩侧车会撞 ZIP32 4 GiB 上限，上方体积闸会提前拒绝。
             if (!File(outRoot, "emuera.config").isFile) missing += "emuera.config"
             // 正式包缺预置库 = 玩家首启回落到真机建图（36418 行 INSERT + VACUUM，秒级卡顿）；
             // 第三方语料自带自己的图，不做这条要求。

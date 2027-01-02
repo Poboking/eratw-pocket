@@ -41,9 +41,9 @@ python3 devtools/pack_pocket.py --skip-assets
 # 模拟器调试包：x86_64 + 独立包名；缺 erbc 或 erbc 不新鲜时自动重编
 python3 devtools/pack_pocket.py --emulator --allow-incomplete --build-erbc
 
-# 真机双 ABI 完整调试包（严格完整包另需 --ktx2-dir 与 --seed-qol-db）
+# 真机双 ABI 完整调试包（严格完整包另需 --seed-qol-db；KTX2 侧车可选）
 python3 devtools/pack_pocket.py --mode debug --erbc-dir erbc-out \
-    --ktx2-dir build/ktx2-out --seed-qol-db build/seeddb/qol_data.db
+    --seed-qol-db build/seeddb/qol_data.db
 
 # 归档 / 发布玩家友好命名 / 安装到设备
 python3 devtools/pack_pocket.py --emulator --allow-incomplete --archive \
