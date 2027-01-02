@@ -3751,6 +3751,13 @@ class GameHost(
             ?: (session?.console?.isCurrentGeneration(value) ?: false)
 
     fun awaitingAnyKey(): Boolean =
+        kernel.query.awaitingAnyKey() ?: (session?.inputSink?.awaitingAnyKey == true)
+
+    /**
+     * 右栏与「继续」脚钮专用：WAIT 页之间脚本继续打印的间隙仍保持等待态，
+     * 避免连续口上页之间按钮/脚钮/提示反复显隐。输入判定仍读 [awaitingAnyKey] 实时值。
+     */
+    fun railAwaitingAnyKey(): Boolean =
         kernel.query.awaitingAnyKey() ?: session?.let {
             it.console.awaitingAnyKeyPage(it.inputSink.awaitingAnyKey)
         } ?: false

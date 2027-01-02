@@ -3932,13 +3932,15 @@ class MainActivity : ComponentActivity() {
      */
     private fun refreshShell() {
         val state = inputBarState()
+        // WAIT 页间执行间隙的右栏呈现态：与实时等待解耦，避免连续口上页之间闪动。
+        val railAwaitingAnyKey = host?.let { it.isRunning() && it.railAwaitingAnyKey() } == true
         // 四档提示语收在 [InputHint]（platform 层纯函数，可 JVM 单测）：
         // 2026-10-29 玩家反馈「没有退出键、也没提示」里那半个「没提示」，
         // 根因就是这里原先没有 WAIT 系（PRINTW / PRINTFORMW）这一档，
         // 玩家停在「按任意键继续」页上看到的仍是「输入后回车提交」。
         // 2026-10-25 执行期闸之后，非等待期的提交不会再落输入队列（防跨屏错位）；
         // 它只作为「文本框 + 回车沿变」交给 AWAIT_UI 轮询（地图/外出）。
-        val hint = InputHint.of(state)
+        val hint = if (railAwaitingAnyKey) InputHint.CONTINUE else InputHint.of(state)
         // 只在等待态**本身**翻转时才覆写提示：pump 每帧都跑这里，无条件写会把
         // [submitInput] 刚写的失败提示（「游戏未运行，无法提交」）在十几毫秒内冲掉，
         // 玩家等于什么都没看到；顺带省下每帧一次的字符串拼接与重组判等。
@@ -3953,7 +3955,7 @@ class MainActivity : ComponentActivity() {
         // WAIT 系页面的「继续」脚钮闸门（见 ShellUi.ContinueButton）：
         // 每帧无条件刷（mutableStateOf 值不变不触发重组），不能放在下面 250ms 的
         // 选项扫描节流之后 —— 那一段每帧早退，会让脚钮的出现/消失慢半拍。
-        shell.awaitingAnyKey = state.awaitingAnyKey
+        shell.awaitingAnyKey = railAwaitingAnyKey
         autoSkipTick(state)
         // WIRE-5：当前等待请求的宏预填开关镜像进壳层（单一来源 = InputRequest.macroEnabled；
         // state.macroEnabled 由 InputBarState.of 从 pending.macroEnabled 推导，壳层不另存真源）。
@@ -4001,7 +4003,7 @@ class MainActivity : ComponentActivity() {
         // 判据是纯函数、每帧零分配（见 [RailScanGate] 的 KDoc）；**只**在身份变化的那一帧
         // 绕过节流，同页重试与 AWAIT 轮询重印照旧 250ms —— 不能退回每帧重扫，
         // 那是 2026-10-31 真机 OOM 现场（热路径上几十枚候选的指纹分配）。
-        val waitSignature = RailScanGate.waitSignature(host?.pendingRequest(), state.awaitingAnyKey)
+        val waitSignature = RailScanGate.waitSignature(host?.pendingRequest(), railAwaitingAnyKey)
         val waitPageChanged = RailScanGate.mustScanNow(waitSignature, lastWaitSignature)
         lastWaitSignature = waitSignature
         if (!waitPageChanged && now - optionScanAt < OPTION_SCAN_MS) return
